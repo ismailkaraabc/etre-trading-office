@@ -1,0 +1,43 @@
+# Bu dosyayı "config.yaml" olarak kopyalayıp düzenleyin. Belirtmediğiniz değerler varsayılan kalır.
+
+fomo:
+  traders:            # takip edilecek fomo handle'ları (@ olmadan)
+    - ornek_trader1
+    - ornek_trader2
+  chains: [solana, bsc, robinhood]   # solana, bsc, base, eth, robinhood, monad
+
+sim:
+  start_balance_usd: 1000     # sanal başlangıç bakiyesi
+  size_mode: fixed            # fixed = her işlemde sabit tutar | ratio = trader'ın işleminin oranı
+  position_size_usd: 20       # fixed modunda tutar
+  size_ratio: 0.01            # ratio modunda: 0.01 = trader'ın işleminin 1/100'ü
+  min_position_usd: 5         # hesaplanan tutar bundan küçükse işleme girme
+  max_position_usd: 100       # ratio modunda üst sınır
+  extra_latency_sec: 3        # trader'dan sonra bizim tx'in girmesi için simüle gecikme (gerçekçi tutun, düşürmeyin)
+  network_fee_usd: 0.05       # her alım/satımda öncelik ücreti tahmini
+  fee_by_chain: {eth: 2.0, bsc: 0.1}   # zincire özel ücret (listede olmayanlar için yukarıdaki)
+
+risk:
+  min_trader_usd: 50          # trader bundan küçük işlem yaparsa kopyalama
+  max_open_positions: 5
+  max_entry_slippage_pct: 8   # bizim fill referans fiyattan bu kadar kötüyse alma
+  max_round_trip_loss_pct: 20 # al-sat maliyeti bunu aşıyorsa (ince likidite/honeypot) alma
+  daily_loss_limit_usd: 50    # günlük zarar bu tutarı geçerse yeni alım durur
+  stop_loss_pct: 30
+  take_profit_pct: 100        # yalnızca take_initial_multiple: 0 iken geçerli
+  take_initial_multiple: 2    # değer maliyetin 2 katına çıkınca ana parayı çek, kalanı tut (0 = kapalı)
+  moonbag_follow_trader_sell: true   # kalan kısım trader satınca da kapansın
+  max_hold_hours: 24
+  reentry_cooldown_min: 30
+
+monitor:
+  check_interval_sec: 20
+
+pricing:
+  min_liquidity_usd: 15000    # Solana dışı zincirlerde havuz likiditesi bundan azsa girme
+  dex_fee_pct: 0.3            # Solana dışı zincirlerde havuz işlem ücreti tahmini
+
+notify:
+  telegram_enabled: false     # true yapıp token/chat_id girerseniz giriş/çıkış + kâr-zarar Telegram'a bildirilir
+  telegram_token: ""          # @BotFather'dan alınan bot token'ı
+  telegram_chat_id: ""        # bildirimlerin gideceği sohbet/grup id'si

@@ -1,0 +1,5 @@
+httpx>=0.27
+websockets>=12
+aiohttp>=3.9
+solders>=0.21
+matplotlib>=3.8

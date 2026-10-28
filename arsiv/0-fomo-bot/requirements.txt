@@ -1,0 +1,4 @@
+httpx>=0.27
+websockets>=12
+pyyaml>=6
+sv-ttk>=2.6

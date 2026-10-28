@@ -1,0 +1,22 @@
+# --- GİZLİ: asla commit etme / SECRETS: never commit ---
+settings.json
+settings*.json
+!settings.example.json
+.env
+*.dat
+wallet*.json
+wallets.json
+veri/
+data/
+disa_aktarim/
+
+# --- ortam / environment ---
+.venv/
+venv/
+__pycache__/
+*.pyc
+pip.log
+*.log
+
+# yarım kalan atomik görsel yazımları
+etre2/web/.*.tmp

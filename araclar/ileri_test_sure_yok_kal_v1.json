@@ -1,0 +1,27 @@
+{
+ "ad": "sure_yok_kal_v1",
+ "kayit": "2026-10-26 23:30 TSİ, pencere başlamadan önce yazıldı. Bu dosya pencere bitene dek DEĞİŞMEZ; ölçüt değişirse v2 + yeni pencere.",
+ "kullanici_karari": "26 Eki: 'Kaldıraç lab'ına süreli stop'suz sure_yok kolunu ekle ve ön kayıt dosyasını yaz.' Canlı (ana masa) kural bu test için değiştirilmez.",
+ "soru": "Kaldıraçta süreli stop (12 sa −%25 / 24 sa −%15 / 48 sa −%5 marj) kopya sonucunu iyileştiriyor mu, yoksa kurtulabilecek işlemleri zararda mı kesiyor?",
+ "kaynak_analiz": "26 Eki ana masa sim: 303 kapanış −1,08$ (elle kâr alma +25,3$ dahil; sistem ≈ −26$); sureli_stop 22 işlem −39,2$ (%0 kazanma); 6–24 sa tutulan işlemler −%11,4 (n43). Lab kolları (10-23 sonrası): ana −%0,16 n861, ayna_saf −%0,70 (süreli stop + diğer çıkışlar yok). Süreli stop kendi başına ölçülmemişti.",
+ "kol": "kurallar.kaldirac_kollar 'sure_yok' = ana kural, yalnız sureli_stop=() (süreli kâr, stop %50 marj, ana para, zirve, maks_saat 168 aynı)",
+ "pencere": {"bas": "2026-10-27 00:00", "bit": "2026-11-03 00:00", "aciklama": "bu aralıkta AÇILAN kaldıraç lab gölgeleri (yerel saat)"},
+ "karar_zamani": "En erken 2026-11-10 00:00 TSİ (maks_saat 168: pencerenin son gölgeleri de kapansın). O zaman hâlâ açık olan çift sayılmaz.",
+ "olcum": "lab_sonuc taraf='kaldirac', kaynak 'v2' ya da NULL, aynı pozisyon_id için kol='ana' ve kol='sure_yok' ikisi de yazılmış (eşli). Her sonuç [-1, +1] kırpılır; d = sure_yok − ana. Gün = gölgenin açılış günü.",
+ "olcutler": [
+  "n(eşli) >= 1000",
+  "ort(d) > 0 ve trader kümelenmiş %95 GA alt sınırı > 0",
+  "en az 20 eşli gölgesi olan günlerin >= %60'ında ort(d) > 0 (en az 5 gün)"
+ ],
+ "bilgi_amacli": "ana kolu 'sureli_stop' ile kapanan alt kümede ort(d) ve n; trader çıkarınca (en büyük katkılı) fark. Karara girmez.",
+ "karar": {
+  "gecti": "Üç ölçüt birlikte geçerse: kullanıcıya önce SİM ana masada kaldirac.sureli_stop = [] önerilir; uygulama kullanıcı onayıyla.",
+  "red": "GA üst sınırı < 0 ise süreli stop doğrulanır, kural kalır.",
+  "belirsiz": "Diğer durumlar: kural kalır; kol ölçülmeye devam eder, istenirse v2 yeni pencereyle."
+ },
+ "kurallar": [
+  "Ara bakış serbest, erken karar YOK.",
+  "Pencere içinde kaldıraç ana kuralı değişirse 'ana' ve 'sure_yok' birlikte değişir (eşli karşılaştırma bozulmaz) ama bu dosyaya not düşülmez; değerlendirmede söylenir."
+ ],
+ "degerlendirici": "araclar/ileri_test_sure_yok_kal.py"
+}

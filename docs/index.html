@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ETRE v2 · Trading Office</title>
+<meta name="description" content="İzometrik bir piksel ofiste çalışan, kâğıt üzerinde öğrenen açık kaynak kopya-trade botu. Solana spot + Hyperliquid kaldıraç.">
+<meta property="og:title" content="ETRE v2 · Trading Office">
+<meta property="og:description" content="Piksel ofiste çalışan açık kaynak kopya-trade botu. Solana spot + Hyperliquid kaldıraç. GPL-3.0.">
+<meta property="og:image" content="https://ismailkaraabc.github.io/etre-trading-office/img/sosyal.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@yavruetre_tr">
+<link rel="icon" href="img/simge.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --gece:#1d1a2e; --gece2:#2a2640; --kagit:#f3efe6; --kagit2:#e8e2d4; --metin:#1f1d2b; --soluk:#6b6778;
+  --spot:#16a37a; --kal:#6e4bd8; --altin:#f2b632; --kirmizi:#d2453c; --cizgi:#d6cfbf;
+  --maks:1120px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--kagit);color:var(--metin);font:16px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+img{max-width:100%;height:auto;display:block}
+a{color:inherit}
+.p{font-family:VT323,ui-monospace,monospace;letter-spacing:.02em}
+.kap{max-width:var(--maks);margin:0 auto;padding:0 16px}
+
+/* üst çubuk */
+.cubuk{background:var(--gece);color:#fff;position:sticky;top:0;z-index:5}
+.cubuk .kap{display:flex;align-items:center;gap:16px;height:52px}
+.logo{font-size:28px;color:var(--altin);text-decoration:none;line-height:1}
+.logo small{font-size:18px;color:#9bd3ff}
+.cubuk nav{display:flex;gap:6px;margin-left:auto;flex-wrap:nowrap;overflow-x:auto}
+.cubuk nav a{font-size:14px;text-decoration:none;padding:6px 10px;border-radius:4px;white-space:nowrap;color:#d9d6e6}
+.cubuk nav a:hover{background:var(--gece2);color:#fff}
+.cubuk nav a.x{background:var(--altin);color:var(--gece);font-weight:700}
+
+/* kahraman */
+.kahraman{background:var(--gece);color:#fff;padding:56px 0 0;overflow:hidden}
+.kahraman h1{font-size:clamp(44px,8vw,88px);line-height:.95;margin:0 0 14px;color:var(--altin);font-weight:400}
+.kahraman h1 span{color:#fff}
+.kahraman p.alt{font-size:clamp(17px,2.2vw,21px);max-width:680px;color:#d9d6e6;margin:0 0 26px}
+.rozetler{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:28px}
+.rozet{font-size:20px;padding:2px 10px;border-radius:3px;color:#fff}
+.rozet.s{background:var(--spot)}.rozet.k{background:var(--kal)}.rozet.t{background:#2f8f5a}.rozet.g{background:#4a4566}
+.dugmeler{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:40px}
+.dugme{display:inline-flex;align-items:center;gap:8px;padding:11px 18px;border-radius:6px;text-decoration:none;font-weight:700;font-size:15px}
+.dugme.ana{background:var(--altin);color:var(--gece)}
+.dugme.ikinci{border:1.5px solid #5d577c;color:#fff}
+.dugme:hover{filter:brightness(1.08)}
+.vitrin{border:6px solid var(--gece2);border-bottom:0;border-radius:10px 10px 0 0;box-shadow:0 -10px 60px rgba(242,182,50,.12)}
+
+/* bölümler */
+section{padding:72px 0}
+.etiket{font-size:22px;color:var(--soluk);margin:0 0 4px}
+h2{font-size:clamp(28px,4vw,40px);line-height:1.15;margin:0 0 18px}
+.uyari{background:#fff6e0;border:1.5px solid var(--altin);border-left:6px solid var(--altin);padding:16px 18px;border-radius:6px;margin:0}
+.uyari b{color:#8a5a00}
+
+.izgara{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
+.kart{background:#fff;border:1px solid var(--cizgi);border-radius:8px;padding:18px}
+.kart h3{margin:0 0 6px;font-size:17px}
+.kart p{margin:0;color:#45414f;font-size:15px}
+.kart .p{font-size:22px;display:block;margin-bottom:6px}
+.kart.s{border-top:4px solid var(--spot)}.kart.k{border-top:4px solid var(--kal)}.kart.a{border-top:4px solid var(--altin)}
+
+.galeri{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.galeri figure{margin:0;background:#fff;border:1px solid var(--cizgi);border-radius:8px;overflow:hidden}
+.galeri figcaption{padding:10px 14px;font-size:14px;color:var(--soluk)}
+.galeri .genis{grid-column:1/-1}
+.yan{display:grid;grid-template-columns:1.1fr .9fr;gap:28px;align-items:start}
+.yan .tg{max-height:640px;overflow:hidden;border-radius:8px;border:1px solid var(--cizgi);position:relative}
+.yan .tg::after{content:"";position:absolute;left:0;right:0;bottom:0;height:90px;background:linear-gradient(transparent,var(--kagit))}
+
+.koyu{background:var(--gece);color:#fff}
+.koyu .etiket{color:#9b96b3}
+.zaman{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;counter-reset:k}
+.zaman div{background:var(--gece2);border-radius:8px;padding:16px;border-top:3px solid #5d577c}
+.zaman div:last-child{border-top-color:var(--altin)}
+.zaman .p{font-size:26px;color:var(--altin);display:block}
+.zaman small{color:#9b96b3;display:block;margin-bottom:6px}
+.zaman p{margin:0;font-size:14px;color:#d9d6e6}
+
+pre{background:var(--gece);color:#e7e4f2;padding:18px;border-radius:8px;overflow-x:auto;font:14px/1.6 ui-monospace,Consolas,monospace;margin:0}
+pre .y{color:#8a85a3}
+.adimlar{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+.adimlar ol{margin:0;padding-left:20px}
+.adimlar li{margin-bottom:10px}
+code{background:var(--kagit2);padding:1px 6px;border-radius:4px;font:14px ui-monospace,Consolas,monospace}
+
+footer{background:var(--gece);color:#9b96b3;padding:32px 0;font-size:14px}
+footer .kap{display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+footer a{color:#fff}
+
+@media (max-width:760px){
+  .galeri,.yan,.adimlar{grid-template-columns:1fr}
+  .zaman{grid-template-columns:1fr 1fr}
+  .cubuk nav a:not(.x){display:none}
+  section{padding:52px 0}
+}
+</style>
+</head>
+<body>
+
+<header class="cubuk">
+  <div class="kap">
+    <a class="logo p" href="#">ETRE<small>V2</small></a>
+    <nav>
+      <a href="#ne">Ne yapar</a>
+      <a href="#ofis">Ofis</a>
+      <a href="#tarihce">Tarihçe</a>
+      <a href="#kurulum">Kurulum</a>
+      <a href="#katki">Katkı</a>
+      <a class="x" href="https://x.com/yavruetre_tr">𝕏 @yavruetre_tr</a>
+    </nav>
+  </div>
+</header>
+
+<div class="kahraman">
+  <div class="kap">
+    <h1 class="p">TRADING <span>OFFICE</span></h1>
+    <p class="alt">Başarılı trader'ları izleyen, küçük tutarla kopyalayan ve her kararını ölçen açık kaynak bot. Arayüzü kodla
+      çizilmiş bir piksel ofis: her departman bir oda, her trader bir masa.</p>
+    <div class="rozetler p">
+      <span class="rozet s">SPOT · SOLANA</span>
+      <span class="rozet k">KALDIRAÇ · HYPERLIQUID</span>
+      <span class="rozet t">TELEGRAM</span>
+      <span class="rozet g">GPL-3.0</span>
+    </div>
+    <div class="dugmeler">
+      <a class="dugme ana" href="https://github.com/ismailkaraabc/etre-trading-office">GitHub'da incele</a>
+      <a class="dugme ikinci" href="#kurulum">Kurulum</a>
+      <a class="dugme ikinci" href="https://x.com/yavruetre_tr">𝕏 Takip et</a>
+    </div>
+    <img class="vitrin" src="img/panel.jpg" alt="ETRE v2 paneli: solda spot ve kaldıraç kasaları, sağda izometrik ofis" width="1920" height="1080">
+  </div>
+</div>
+
+<section id="ne">
+  <div class="kap">
+    <p class="etiket p">01 · NE YAPAR</p>
+    <h2>Kopyalar, ölçer, kanıt gelmeden gerçek paraya geçmez.</h2>
+    <p class="uyari"><b>Finansal tavsiye değildir.</b> Varsayılan mod simülasyondur. Hiçbir kuralın kalıcı kâr ettiği henüz
+      kanıtlanmadı. Bu sayfadaki görseller gerçek, düzenlenmemiş simülasyon sonuçlarıdır ve ikisi de şu an eksidedir.
+      Meme token ve kaldıraç, paranın tamamını kaybettirebilir.</p>
+    <div style="height:22px"></div>
+    <div class="izgara">
+      <div class="kart s"><span class="p">SPOT</span><h3>Solana meme token</h3><p>FOMO ve zincir akışından gelen alımları Jupiter üzerinden kopyalar. Ana parayı 1,5x'te çeker, kalanını kâr merdiveniyle satar.</p></div>
+      <div class="kart k"><span class="p">KALDIRAÇ</span><h3>Hyperliquid perps</h3><p>Liderlik tablosundaki trader'ların pozisyonlarını izler. Kaldıraç tavanı, teminat stopu ve likidasyon mesafesi kurallarıyla girer.</p></div>
+      <div class="kart a"><span class="p">TRADER ODASI</span><h3>En iyi 20 masada</h3><p>Trader'lar ölçülen gerçek sonuçlarına göre odaya girer ve çıkar. Adaylar sırada bekler, her birinin karnesi vardır.</p></div>
+      <div class="kart a"><span class="p">LAB</span><h3>Gölge testler</h3><p>Her kural farklı kollardan kâğıt üzerinde aynı anda denenir. Değişiklik yalnızca ölçütleri önceden dondurulmuş ileri testten geçince uygulanır.</p></div>
+      <div class="kart"><span class="p">GERÇEKÇİ SİM</span><h3>Kâğıt kârı yanıltmasın</h3><p>Gerçek Jupiter teklifleri, ölçülmüş kayma ve ücretler, hesap kirası, funding ve likidasyon hesaba katılır.</p></div>
+      <div class="kart"><span class="p">CANLI GELİŞTİRME</span><h3>Motor durmaz</h3><p>Ayarlar 2 saniyede uygulanır. Kod değişince gözetmen önce test eder; geçerse yeniden başlatır, geçmezse eski motor çalışmaya devam eder.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="ofis" style="padding-top:0">
+  <div class="kap">
+    <p class="etiket p">02 · OFİS</p>
+    <h2>Her piksel kodla çizilir.</h2>
+    <p style="max-width:720px;margin:0 0 22px;color:#45414f">Lisanslı görsel kullanılmaz: karolar, mobilyalar ve çalışanlar <code>etre2/gorsel/</code> içinde üretilir. Ofisin gündüz, akşam ve gece vardiyası vardır. Bir odaya tıklayınca o departmanın sayfası açılır.</p>
+    <div class="galeri">
+      <figure class="genis"><img src="img/ofis.jpg" alt="Ofisin tamamı, akşam vardiyası" loading="lazy" width="1920" height="1040"><figcaption>Tam ekran ofis: Makam, Sekreterlik, Finans, Haberleşme, Denetim, Arşiv, iki trader odası, iki masa, iki lab</figcaption></figure>
+      <figure><img src="img/izo_gun.jpg" alt="Gündüz vardiyası" loading="lazy" width="1432" height="792"><figcaption>Gündüz vardiyası</figcaption></figure>
+      <figure><img src="img/izo_aksam.jpg" alt="Akşam vardiyası" loading="lazy" width="1432" height="792"><figcaption>Akşam vardiyası</figcaption></figure>
+      <figure><img src="img/ofis_yakin.jpg" alt="Spot trader odası ve spot lab yakın plan" loading="lazy" width="800" height="450"><figcaption>Spot masası, trader odası ve lab</figcaption></figure>
+      <figure><img src="img/ofis_yakin2.jpg" alt="Kaldıraç masası ve trader odası yakın plan" loading="lazy" width="720" height="405"><figcaption>Kaldıraç tarafı</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="kap yan">
+    <div>
+      <p class="etiket p">03 · TELEGRAM</p>
+      <h2>Ofis cebinde.</h2>
+      <p style="color:#45414f">Her 5 dakikada bir durum kartı gelir: iki kasa, açık işlemler, son kapananlar. Her alım ve satışın
+        teknik ayrıntısı (gecikme, kayma, ücret, neden), gün sonu özeti ve odaya giren çıkan trader'lar da bildirilir.</p>
+      <p style="color:#45414f">Komutlar: <code>/durum</code> <code>/spot</code> <code>/kaldirac</code> <code>/oda</code> <code>/trader</code> <code>/kasa</code> <code>/kurallar</code> <code>/dur</code> <code>/devam</code></p>
+      <p style="color:#45414f">Anahtarlar ve gerçek-para modu Telegram'dan değiştirilemez. Para ve ayar komutları yalnızca
+        tanımlı yöneticiye açıktır.</p>
+    </div>
+    <div class="tg"><img src="img/telegram_kart.jpg" alt="Telegram 5 dakikalık durum kartı" loading="lazy" width="900" height="2122"></div>
+  </div>
+</section>
+
+<section id="tarihce" class="koyu">
+  <div class="kap">
+    <p class="etiket p">04 · TARİHÇE</p>
+    <h2>Dört kuşak, bir ayda.</h2>
+    <p style="color:#d9d6e6;max-width:720px;margin:0 0 24px">Her kuşak bir öncekinin hatasından doğdu. Hepsi depoda, <code style="background:var(--gece2);color:#fff">arsiv/</code> klasöründe duruyor.</p>
+    <div class="zaman">
+      <div><span class="p">0 · FOMO-BOT</span><small>Ekim başı</small><p>Kâğıt üzerinde kopya simülatörü. "Kopyalasaydım ne olurdu?" sorusunu ölçmeyi öğrendik.</p></div>
+      <div><span class="p">1 · FOMOKILLER</span><small>9–17 Ekim</small><p>Gerçek cüzdan, kadro, lab ve Telegram. Ders: gecikme ve kayma, kâğıttaki kârı eritiyor.</p></div>
+      <div><span class="p">2 · ETRE V1</span><small>15–19 Ekim</small><p>Ayrı süreç olarak piksel ofis ve ajanlar. Ders: ofis ve motor tek tasarımda olmalı.</p></div>
+      <div><span class="p">3 · ETRE V2</span><small>19 Ekim →</small><p>Sıfırdan yeniden yazım. Spot ve kaldıraç tek motorda, kanıt kapısı, ileri testler.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="kurulum">
+  <div class="kap adimlar">
+    <div>
+      <p class="etiket p">05 · KURULUM</p>
+      <h2>Beş dakikada simülasyonda.</h2>
+      <ol>
+        <li>Windows 10/11 ve Python 3.12+ gerekir.</li>
+        <li>Depoyu indir, sanal ortamı kur ve paketleri yükle.</li>
+        <li><code>settings.example.json</code> dosyasını <code>settings.json</code> olarak kopyala. Bütün API anahtarları isteğe bağlıdır.</li>
+        <li>Testleri çalıştır, sonra uygulamayı aç. Panel <code>127.0.0.1:8800</code> adresinde açılır.</li>
+      </ol>
+      <p style="color:var(--soluk);font-size:14px">Cüzdan anahtarları Windows DPAPI ile şifrelenir, bu yüzden bot şimdilik yalnızca Windows'ta çalışır.</p>
+    </div>
+<pre><span class="y"># indir</span>
+git clone https://github.com/ismailkaraabc/etre-trading-office.git
+cd etre-trading-office
+
+<span class="y"># ortam</span>
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+copy settings.example.json settings.json
+
+<span class="y"># test + aç</span>
+.venv\Scripts\python.exe -X utf8 tests\hepsi.py
+.venv\Scripts\pythonw.exe EtreV2.pyw</pre>
+  </div>
+</section>
+
+<section id="katki" style="padding-top:0">
+  <div class="kap">
+    <p class="etiket p">06 · KATKI</p>
+    <h2>Birlikte geliştirelim.</h2>
+    <div class="izgara">
+      <div class="kart"><h3>1 · Issue aç</h3><p>Hata, fikir ya da soru. Büyük bir değişiklikten önce konuşalım.</p></div>
+      <div class="kart"><h3>2 · Fork et, simde çalış</h3><p>Kendi dalında, kendi anahtarlarınla ve simülasyon modunda geliştir.</p></div>
+      <div class="kart"><h3>3 · Test et</h3><p><code>tests/hepsi.py</code> geçmeli. Strateji değişikliği ileri test kanıtıyla gelir.</p></div>
+      <div class="kart"><h3>4 · Pull Request</h3><p>Para yoluna dokunan her satır ayrıca incelenir. Gizli veri asla commit edilmez.</p></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="kap">
+    <span class="p" style="font-size:22px;color:var(--altin)">ETRE V2 · TRADING OFFICE</span>
+    <span>GPL-3.0 · Finansal tavsiye değildir · <a href="https://x.com/yavruetre_tr">𝕏 @yavruetre_tr</a> · <a href="https://github.com/ismailkaraabc/etre-trading-office">GitHub</a></span>
+  </div>
+</footer>
+
+</body>
+</html>

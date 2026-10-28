@@ -1,0 +1,201 @@
+﻿==============================================================
+  FOMO KOPYA-TRADE SİMÜLATÖRÜ — KURULUM REHBERİ
+==============================================================
+
+Bu program, FOMO uygulamasında seçtiğin trader'ların alım/satımlarını
+izler ve onları KAĞIT ÜZERİNDE (sanal parayla) kopyalar. Hiçbir cüzdana,
+private key'e ya da gerçek paraya dokunmaz; gerçek işlem yapmaz.
+Amaç: "Bu trader'ı kopyalasaydım kazanır mıydım?" sorusunu risksiz
+cevaplamak. Yatırım tavsiyesi değildir.
+
+
+--------------------------------------------------------------
+1) GEREKENLER
+--------------------------------------------------------------
+- Windows 10 veya 11 bilgisayar, internet bağlantısı
+- fomoapi.io'dan ücretsiz API anahtarı (aşağıda anlatılıyor)
+- İsteğe bağlı ama ÖNERİLİR: Helius (Solana) ve Alchemy (Robinhood)
+  ücretsiz anahtarları -> işlemleri saniyeler içinde yakalar
+- İsteğe bağlı: Telegram (bildirimler ve raporlar için)
+
+
+--------------------------------------------------------------
+2) PROGRAMI ÇALIŞTIRMA
+--------------------------------------------------------------
+1. Klasörü masaüstü gibi bir yere çıkar (zip içinden çalıştırma).
+2. "baslat.bat" dosyasına çift tıkla.
+   - Python yüklü değilse program sorar; "E" yazıp Enter'a bas,
+     Windows'un kendi paket yöneticisiyle kurar. Kurulum bitince
+     pencereyi kapatıp baslat.bat'a TEKRAR çift tıkla.
+   - Otomatik kurulum olmazsa: https://www.python.org/downloads/
+     adresinden Python'u kur, ilk ekranda "Add python.exe to PATH"
+     kutusunu MUTLAKA işaretle.
+3. İlk açılışta gerekli paketler kurulur (1-2 dk), sonra program
+   penceresi açılır. Sonraki açılışlar hızlıdır.
+
+Windows "bilinmeyen yayımcı" uyarısı verirse "Ek bilgi" ->
+"Yine de çalıştır" de.
+
+
+--------------------------------------------------------------
+3) fomoapi.io API ANAHTARI (ZORUNLU)
+--------------------------------------------------------------
+1. https://fomoapi.io adresine gir, ücretsiz hesap aç.
+2. Panelde API anahtarını (API key) kopyala.
+3. Programda Ayarlar -> "fomoapi.io API anahtarı" kutusuna yapıştır.
+Not: fomoapi.io resmi FOMO ürünü değildir. Ücretsiz planda aylık
+kredi sınırı var; normal kullanım için yeterli.
+
+
+--------------------------------------------------------------
+4) TAKİP EDİLECEK TRADER'LAR
+--------------------------------------------------------------
+Ayarlar -> "Takip edilecek trader'lar" kutusuna FOMO kullanıcı adlarını virgülle ayırarak
+yaz (@ olmadan). Örnek:   trader1, trader2, trader3
+
+- Bot her trader'ın cüzdanını otomatik bulur ve zincirden izler.
+- Program çalışırken listeyi değiştirebilirsin; yeniden başlatmaya
+  gerek yok (1-2 saniye içinde uygulanır).
+- Kimi takip edeceğini sen seçersin. Az sayıda, iyi bildiğin
+  trader'la başlamak daha anlamlı sonuç verir.
+
+BİZİM TAKİP ETTİĞİMİZ TRADER'LAR
+Aynen kopyalayıp kutuya yapıştırabilirsin:
+
+   CryptoKemal, kioto, glabuz, 0xstanczyk
+
+Simülasyonda gördüklerimiz (2-4 Ekim 2026, az veri, garanti değil):
+   glabuz      En kârlısı ama "piyango" tarzı: işlemlerinin çoğu
+               küçük zararla kapanıyor, arada bir +%500, +%1400
+               gibi çok büyük kazanç geliyor. 2x/kademeli satış/
+               zirve koruması kurallarıyla çok iyi uyuşuyor.
+   CryptoKemal İstikrarlı ve başarılı; Solana + Robinhood'da işlem
+               yapıyor, pozisyonları saatlerce tutabiliyor.
+   kioto       Orta; kazançları daha küçük.
+   0xstanczyk  Yeni ekledik, az işlem yapıyor; henüz yorum için erken.
+
+Bu dört trader'ın doğru cüzdan adresleri klasördeki
+data\wallets.json dosyasında hazır geliyor; bot onları fomoapi'den
+tekrar sorgulamaz (kredi harcamaz) ve ilk dakikadan zincirden izler.
+(CryptoKemal için fomoapi'nin verdiği adres yanlıştı, dosyadaki
+doğrusu.) Listeye yeni biri eklersen onun cüzdanı otomatik bulunur.
+
+
+--------------------------------------------------------------
+5) HIZLI YAKALAMA İÇİN ÜCRETSİZ ANAHTARLAR (ÖNERİLİR)
+--------------------------------------------------------------
+Bu anahtarlar olmadan da çalışır, ama işlemler ~30 sn geç yakalanır
+ve bot 15 sn'den geç gelen alımlara girmez. Anahtarlarla 2-3 sn.
+
+a) Solana — Helius:
+   1. https://helius.dev -> ücretsiz hesap aç.
+   2. Panelde "RPC URL"yi kopyala
+      (https://mainnet.helius-rpc.com/?api-key=... biçiminde).
+   3. Ayarlar -> "Solana RPC" kutusuna yapıştır.
+
+b) Robinhood Chain — Alchemy:
+   1. https://alchemy.com -> ücretsiz hesap aç, yeni uygulama oluştur,
+      ağ olarak "Robinhood Chain Mainnet" seç.
+   2. HTTPS adresini kopyala
+      (https://robinhood-mainnet.g.alchemy.com/v2/... biçiminde).
+   3. Ayarlar -> "Robinhood RPC" kutusuna yapıştır.
+
+
+--------------------------------------------------------------
+6) TELEGRAM BİLDİRİMLERİ (İSTEĞE BAĞLI)
+--------------------------------------------------------------
+Her giriş/çıkış, kâr/zarar, düzenli durum raporu Telegram'a gelir.
+
+1. Telegram'da @BotFather'a yaz -> /newbot -> bota bir isim ve
+   kullanıcı adı ver. Verdiği TOKEN'ı kopyala.
+2. Programda Ayarlar -> Bildirimler -> "Bot token" kutusuna yapıştır
+   (BotFather'ın mesajını komple yapıştırsan da olur, token'ı
+   kendisi ayıklar).
+3. Bildirimleri kendine almak için: Telegram'da kendi botunu aç,
+   "merhaba" yaz.
+   Bir GRUBA almak için: grup oluştur, botu gruba ekle, grupta
+   @botunun_adi merhaba yaz.
+4. Programda "Chat id bul"a bas -> chat id otomatik dolar.
+   ("Chat id bul"u bot DURDURULMUŞKEN kullan.)
+5. "Giriş/çıkış işlemlerini Telegram'a bildir" kutusunu işaretle,
+   "Test et"e bas; Telegram'a test mesajı gelmeli.
+
+Gruba yazabileceğin komutlar (bot çalışırken):
+   /durum        anlık rapor (bakiye, açık işlemler, trader karnesi)
+   /pozisyonlar  açık pozisyonların listesi
+   /analiz       farklı stop-loss seviyelerinde sonuç tahmini
+   /yardim       komut listesi
+
+"Eğlence mesajları" kutularına kâr ve zararda gelecek kendi
+mesajlarını yazabilirsin (her satır bir mesaj).
+
+
+--------------------------------------------------------------
+7) BAŞLATMA
+--------------------------------------------------------------
+Ayarları yaptıktan sonra üstteki "Başlat"a bas.
+- Üst şeritte bakiye, kâr/zarar, nakit ve açık pozisyonlar görünür.
+- Sonuçlar: trader ve zincir bazında başarı tablosu.
+- Pozisyonlar: açık işlemler; buradan elle kapatabilirsin.
+- Kayıt (log): botun ne yaptığı. Bir sorun olursa önce buraya bak.
+  "ZİNCİR: ..." satırları işlemin zincirden kaç saniyede
+  yakalandığını gösterir.
+
+Ayarlar programı kapatıp açınca da hatırlanır; sonraki seferlerde
+sadece Başlat'a basman yeterli.
+
+
+--------------------------------------------------------------
+8) ÖNERİLEN BAŞLANGIÇ AYARLARI
+--------------------------------------------------------------
+Bunlar bizim denemelerimizde iyi sonuç veren ayarlar; istediğin gibi
+değiştirebilirsin:
+
+   Sanal bakiye ............................ 1000 $
+   Sabit tutar (pozisyon tutarı) ...........  50 $
+   Stop-loss ...............................  40 %
+   Ana parayı çıkar ........................   2 (x kat)
+   Kademeli satış .......................... 5:25, 10:25, 20:25
+   Zirveden düşünce sat ....................  50 %
+   Trader'ın işlemi en az ..................  20 $
+   Azami giriş gecikmesi ...................  15 sn
+   Stop olan tokene girme ..................  24 saat
+   Azami açık pozisyon .....................  8-10
+   Kutular: kısmi satışı takip et, bir tokende tek pozisyon = AÇIK
+
+Kısaca strateji: trader alınca 50$'la gir; değer 2 katına çıkınca
+ana parayı geri al, kalanı "bedava" tut; 5x/10x/20x'te kademeli
+kâr al; zirveden %50 düşerse kalanı sat; trader satarsa onunla çık.
+
+
+--------------------------------------------------------------
+9) ÖNEMLİ NOTLAR
+--------------------------------------------------------------
+- Program SADECE bilgisayar açıkken ve uyku modunda değilken çalışır.
+  Uzun süre çalıştıracaksan Windows Ayarlar -> Sistem -> Güç ->
+  "Uyku: Hiçbir zaman" yap (ekran kapanabilir, sorun değil).
+- Anahtarların ve Telegram token'ın "settings.json" dosyasında
+  saklanır. Bu klasörü başkasına gönderirken settings.json'u ve
+  data klasöründeki sim.db / log / backups dosyalarını SİLMEYİ unutma.
+- "Sıfırla" düğmesi tüm simülasyon geçmişini siler. Veriler her gün
+  data\backups klasörüne otomatik yedeklenir (son 7 gün).
+- "data" klasöründeki wallets.json'u silme; trader cüzdanlarını içerir.
+- Sonuçları yorumlamak için en az birkaç hafta ve 30-50 kapanmış
+  işlem bekle. Simülasyonda kâr etmek gerçekte de kâr edeceğin
+  anlamına gelmez: gerçek işlemlerde ek kayma, başarısız işlem ve
+  gecikme olur. Bu program yatırım tavsiyesi değildir.
+
+
+--------------------------------------------------------------
+10) SORUN GİDERME
+--------------------------------------------------------------
+- Program açılmıyor: baslat.bat'ı tekrar çalıştır; hata mesajı
+  çıkarsa ekran görüntüsünü al. ".venv" klasörünü silip baslat.bat'ı
+  çalıştırmak kurulumu baştan yapar.
+- Hiç işlem gelmiyor: Kayıt sayfasında trader adlarının akışta
+  görülüp görülmediğine bak ("akışta HİÇ görülmedi" yazıyorsa adı
+  kontrol et). API anahtarını kontrol et.
+- "Yetersiz bakiye" çok çıkıyor: sanal bakiyeyi artır veya pozisyon
+  tutarını düşür.
+- Telegram "chat not found": botu gruba eklediğinden ve grupta
+  @botunun_adi ile mesaj yazdığından emin ol, sonra "Chat id bul".

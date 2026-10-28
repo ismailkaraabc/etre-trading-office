@@ -1,0 +1,10 @@
+aiohttp>=3.14
+eth-account>=0.14
+httpx>=0.28
+msgpack>=1.2
+numpy>=2.5
+pillow>=11
+pystray>=0.19
+pywebview>=6.2
+solders>=0.29
+websockets>=17

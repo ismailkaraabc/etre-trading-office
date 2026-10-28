@@ -1,0 +1,347 @@
+{
+  "anahtar": {
+    "helius_rpc": "",
+    "rpc2_http": "",
+    "rpc2_ws": "",
+    "fomo_api_key": "",
+    "fomo_api_ek": "",
+    "jupiter_api_key": "",
+    "telegram_token": "",
+    "telegram_chat_id": "",
+    "ana_cuzdan": "",
+    "pumpportal_api_key": ""
+  },
+  "genel": {
+    "mod_spot": "sim",
+    "mod_kaldirac": "sim",
+    "durdur_spot": false,
+    "durdur_kaldirac": false,
+    "baslangic_sol": 2.0
+  },
+  "boyut": {
+    "ref_kasa_usd": 200.0,
+    "ref_islem_usd": 5.2,
+    "us": 0.86,
+    "tavan_kasa_usd": 10000.0,
+    "min_sol": 0.02,
+    "deneme_kat": 0.5,
+    "deneme_maks_oran": 0.25,
+    "trader_maks_oran": 0.25,
+    "maks_acik_oran": 0.9,
+    "rezerv_sol": 0.03,
+    "ikna": [
+      [
+        0,
+        1.0
+      ],
+      [
+        300,
+        1.15
+      ],
+      [
+        1000,
+        1.3
+      ],
+      [
+        3000,
+        1.5
+      ]
+    ]
+  },
+  "spot": {
+    "bant_ust_pct": 3.0,
+    "bant_alt_pct": 5.0,
+    "stop_pct": 30.0,
+    "ana_para_x": 1.5,
+    "ana_para_oran": 0.6667,
+    "merdiven": [
+      [
+        3.0,
+        0.5
+      ],
+      [
+        6.0,
+        0.5
+      ],
+      [
+        12.0,
+        1.0
+      ]
+    ],
+    "zirve_dusus_pct": 0.0,
+    "zirve_kur_x": 1.2,
+    "zirve_ana_para_sonra": true,
+    "sureli_stop": [
+      [
+        6,
+        25
+      ],
+      [
+        12,
+        20
+      ],
+      [
+        18,
+        15
+      ],
+      [
+        24,
+        10
+      ]
+    ],
+    "sureli_kar": [
+      [
+        12,
+        10
+      ],
+      [
+        24,
+        5
+      ],
+      [
+        36,
+        3
+      ],
+      [
+        48,
+        1
+      ]
+    ],
+    "maks_saat": 48,
+    "ayna_satis": true,
+    "tam_satis_oran": 0.9,
+    "min_trader_usd": 20.0,
+    "tekrar_giris_dk": 30,
+    "maks_uzlasi": 0,
+    "uzlasi_dk": 10.0,
+    "oda_kat": 1.0,
+    "maks_gecikme_sn": 120,
+    "akis_maks_gecikme_sn": 15,
+    "akis_yedek_sn": 8,
+    "alim_kayma_bps": 800,
+    "satis_kayma_bps": 1500,
+    "maks_fiyat_etkisi_pct": 3.0,
+    "patlama_n": 8,
+    "patlama_dk": 10,
+    "patlama_ara_dk": 30,
+    "tek_trader_oran": 0.4,
+    "fiyat_dk_sn": 10,
+    "hizli_sn": 3,
+    "hizli_esik": 0.78
+  },
+  "kaldirac": {
+    "bant_ust_pct": 1.0,
+    "bant_alt_pct": 2.0,
+    "maks_kaldirac": 5.0,
+    "stop_marj_pct": 50.0,
+    "ana_para_marj_pct": 100.0,
+    "ana_para_oran": 0.5,
+    "zirve_kur_marj_pct": 40.0,
+    "zirve_dusus_pct": 45.0,
+    "sureli_stop": [
+      [
+        12,
+        25
+      ],
+      [
+        24,
+        15
+      ],
+      [
+        48,
+        5
+      ]
+    ],
+    "sureli_kar": [
+      [
+        24,
+        10
+      ],
+      [
+        48,
+        5
+      ]
+    ],
+    "maks_saat": 168,
+    "ayna_satis": true,
+    "min_notional_usd": 11.0,
+    "ekleme_kat": 2.0,
+    "poz_maks_kasa_pct": 10.0,
+    "maks_marj_oran": 0.0,
+    "trader_maks_poz": 0,
+    "taker_ucret_pct": 0.045,
+    "maks_gecikme_sn": 90,
+    "patlama_n": 8,
+    "patlama_dk": 10,
+    "patlama_ara_dk": 30,
+    "tek_trader_oran": 0.4
+  },
+  "fomo_gecmis": {
+    "acik": true,
+    "tur": 6,
+    "tazele_gun": 7,
+    "min_kredi": 60000
+  },
+  "kalite": {
+    "yetim_pct": 10.0,
+    "yetim_min_n": 30,
+    "kayma_pct": 5.0,
+    "gecikme_sn": 20.0,
+    "gecikme_tek_sn": 60.0,
+    "kopma_saat": 60,
+    "sessiz_dk": 15,
+    "hata_saat": 20,
+    "takilma_sn": 5.0,
+    "yedek_saat": 30.0,
+    "disk_gb": 5.0,
+    "tekrar_dk": 60
+  },
+  "pump_akis": {
+    "acik": true,
+    "ws": "wss://api.mainnet-beta.solana.com",
+    "kesif": true,
+    "pump_baglanti": 2,
+    "amm_baglanti": 2,
+    "yenile_sn": 15,
+    "kesif_min_sol": 0.5,
+    "kesif_min_token": 3,
+    "kesif_min_dk": 30,
+    "kesif_saatlik": 40,
+    "kesif_saat": 6
+  },
+  "kolscan": {
+    "acik": true,
+    "saat": 12,
+    "tur_ekle": 60
+  },
+  "eslesme": {
+    "acik": true,
+    "saatlik": 4,
+    "min_puan": 45,
+    "geriye_tur": 6,
+    "geriye_gun": 3,
+    "geriye_alarm": 8,
+    "toplu_n": 10
+  },
+  "uzun": {
+    "acik": true,
+    "tur_cuzdan": 2,
+    "gunluk_cuzdan": 8,
+    "gt_havuz": 12,
+    "gt_kuyruk_ekle": 30,
+    "gt_saat": 4
+  },
+  "lab_spot": {
+    "izle_max": 800,
+    "aday_max": 150,
+    "oda_max": 20,
+    "oda_min": 10,
+    "deneme_n": 3,
+    "deneme_koltuk": 0,
+    "koltuk_pencere_koru": true,
+    "cuzdansiz_deneme": true,
+    "deneme_kazanma": 0.667,
+    "deneme_izlenen": false,
+    "lider_tur_ekle": 60,
+    "aday_esik": 60.0,
+    "esik_min": 50.0,
+    "esik_max": 80.0,
+    "test_n": 6,
+    "test_kazanma_oran": 0.4,
+    "test_kirp_pct": 100.0,
+    "art_arda_zarar": 2,
+    "art_arda_zarar_pct": 3.0,
+    "bot_gunluk": 60,
+    "scalper_dk": 2.0,
+    "maks_gecikme_sn": 60,
+    "akis_maks_gecikme_sn": 15,
+    "karne_gun": 14,
+    "yenile_dk": 15,
+    "kesif_saat": 3,
+    "ekle_tur": 60,
+    "zincir_aday_max": 100,
+    "zincir_lab_max": 150,
+    "oda_bosta_saat": 24
+  },
+  "lab_kaldirac": {
+    "izle_max": 700,
+    "aday_max": 120,
+    "oda_max": 20,
+    "oda_min": 10,
+    "deneme_n": 2,
+    "deneme_koltuk": 0,
+    "koltuk_pencere_koru": true,
+    "deneme_kazanma": 0.667,
+    "deneme_izlenen": false,
+    "aday_esik": 60.0,
+    "esik_min": 50.0,
+    "esik_max": 80.0,
+    "test_n": 6,
+    "test_kazanma_oran": 0.4,
+    "test_kirp_pct": 100.0,
+    "art_arda_zarar": 2,
+    "art_arda_zarar_pct": 3.0,
+    "hft_gunluk": 150,
+    "scalper_dk": 2.0,
+    "min_hesap_usd": 5000,
+    "oda_bosta_saat": 72,
+    "karne_gun": 14,
+    "yenile_dk": 15,
+    "kesif_saat": 6,
+    "oda_poll_sn": 15,
+    "aday_poll_sn": 60,
+    "lab_poll_sn": 300,
+    "ws_kisi": 10,
+    "gecmis_aktif": true,
+    "gecmis_gun": 14,
+    "gecmis_tur_n": 10,
+    "gecmis_dk": 5,
+    "gecmis_yenile_saat": 72,
+    "gecmis_gecikme_sn": 150,
+    "gecmis_sayfa": 5,
+    "gecmis_agirlik_oran": 0.75
+  },
+  "telegram": {
+    "aktif": false,
+    "durum_dk": 5,
+    "bos_durum_dk": 60,
+    "gun_sonu": "23:55",
+    "soz_gunluk": 35,
+    "sahne_gunluk": 5,
+    "flort_gunluk": 12,
+    "ask_saatlik": true,
+    "gece_az": [
+      1,
+      8
+    ],
+    "sessiz": true,
+    "yonetici": []
+  },
+  "ofis": {
+    "fps": 12,
+    "gunduz": [
+      8,
+      18
+    ],
+    "aksam": [
+      18,
+      2
+    ]
+  },
+  "ml": {
+    "aktif": true,
+    "egit_saat": 3,
+    "min_ornek": 200,
+    "harman_max": 0.5
+  },
+  "rpc": {
+    "helius_saat": 600,
+    "rpc2_saat": 3000,
+    "jup_limit": 10,
+    "jup_pencere": 10,
+    "jup_rezerv": 3
+  },
+  "web": {
+    "port": 8800
+  }
+}
