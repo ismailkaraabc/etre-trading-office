@@ -122,22 +122,54 @@ class M:
 async def ana():
     m = M()
     pa = P.PumpAkis(m)
-    # 27 Eki: göreli yenileme — hepsi eşit yavaşsa kimse yenilenmez; yalnız diğerlerinden 5+ sn geride olan yenilenir
+    # 27 Eki: göreli yenileme — hepsi eşit yavaşsa kimse yenilenmez; yalnız diğerlerinden 15+ sn (3 Kas: 5 -> 15) geride olan
     from collections import deque
     pa._ham_akis = {"pump1": deque([16.0] * 30), "pump2": deque([17.0] * 30), "amm1": deque([16.5] * 30)}
     ok(not any(pa._geride(a) for a in pa._ham_akis), "hepsi 16-17 sn: yenileme yok (kaynak yavaş)")
     pa._ham_akis["amm2"] = deque([25.0] * 30)
-    ok(pa._geride("amm2") and not pa._geride("pump1"), "tek bacak 25 sn: yalnız o yenilenir")
+    ok(not pa._geride("amm2"), "tek bacak 25 sn (diğerlerinden 8-9 sn geride): gürültü sayılır, yenilenmez")
+    pa._ham_akis["amm2"] = deque([35.0] * 30)
+    ok(pa._geride("amm2") and not pa._geride("pump1"), "tek bacak 35 sn: yalnız o yenilenir")
+    ok(not pa._geride("amm2"), "aynı bacak 5 dk dolmadan yeniden yenilenmez")
+    pa._son_yenile = {}
     pa._ham_akis["amm2"] = deque()                 # amm2 yenilendi: ölçümü sıfır ama son medyanı saklı
     ok(not pa._geride("pump2"), "yenilenen bacağın ölçümü yokken de kıyas son medyanlarla (döngü yok)")
-    pa._ham_akis, pa._son_med = {"pump1": deque([4.0] * 30), "pump2": deque([17.0] * 30),
+    pa._ham_akis, pa._son_med = {"pump1": deque([4.0] * 30), "pump2": deque([22.0] * 30),
                                  "amm1": deque([25.0] * 30), "amm2": deque([24.0] * 30)}, {}
     for a in list(pa._ham_akis):
         pa._geride(a)
+    pa._son_yenile = {}
     ok(pa._geride("pump2") and not pa._geride("amm1"), "kıyas aynı aboneliğin eşiyle (pump2 eşinden geride; amm ikisi de yavaş)")
     pa._ham_akis, pa._son_med = {"pump1": deque([20.0] * 30)}, {}
     ok(pa._geride("pump1"), "karşılaştırılacak bacak yoksa mutlak eşik")
-    pa._ham_akis, pa._son_med = {}, {}
+    # 12 Kas: FOMO aktarıcı bacağı (küçük, hızlı) tek bacaklı amm'nin kıyasına girmez; kendisi tüm bacaklarla kıyaslanır
+    pa._son_yenile = {}
+    pa._ham_akis, pa._son_med = {"pump1": deque([20.0] * 30), "pump2": deque([21.0] * 30), "amm1": deque([22.0] * 30),
+                                 "fomo1": deque([2.0] * 30)}, {}
+    for a in list(pa._ham_akis):
+        pa._geride(a)
+    pa._son_yenile = {}
+    ok(not pa._geride("amm1") and not pa._geride("pump1"), "hızlı FOMO bacağı yüzünden pump/amm bacakları yenilenmez")
+    pa._ham_akis["fomo1"] = deque([40.0] * 30)
+    ok(pa._geride("fomo1"), "FOMO bacağı diğerlerinden çok gerideyse yenilenir")
+    pa._ham_akis, pa._son_med, pa._son_yenile = {}, {}, {}
+    # 3 Kas: eşleştirme penceresi — bilinmeyen cüzdanların işlemleri de saniyeye göre saklanır, mint + yön + ±pay süzülür
+    pa.bagli = True
+    T = 1_700_000_500
+    for u, mint, lam, alim, dt in ((70, 80, 2_000_000_000, True, 0), (71, 80, 1_000_000_000, True, 3),
+                                   (72, 80, 1_000_000_000, True, 9), (73, 81, 1_000_000_000, True, 1),
+                                   (74, 80, 1_000_000_000, False, 1), (75, 80, 10_000_000, True, 0)):
+        pa._dagit(P.olay_coz(trade(mint, u, lam, 1_000_000, alim, ts=T + dt)), f"W{u}")
+    pen = await pa.pencere(P.b58(pk(80)), True, T, 4.0)
+    ok(pen == {P.b58(pk(70)): -2.0, P.b58(pk(71)): -1.0},
+       f"pencere: aynı mint + alım + ±4 sn, toz (<0,05 SOL) yok ({pen})")
+    ok(await pa.pencere(P.b58(pk(80)), True, T - 5000, 4.0) is None, "saklanan aralık dışı -> None")
+    pa._havuz[P.b58(pk(90))] = (P.b58(pk(80)), 6)
+    pa._dagit(P.olay_coz(amm("BuyEvent", 90, 76, 1000, 0, 1_000_000_000, ts=T + 2)), "W76")
+    pa._dagit(P.olay_coz(amm("BuyEvent", 90, 77, 1000, 0, 3_000_000_000, ts=T + 2)), "W77")
+    pen = await pa.pencere(P.b58(pk(80)), True, T, 4.0, usd=100.0, sol_usd=100.0)
+    ok(P.b58(pk(76)) in pen and P.b58(pk(77)) not in pen, f"PumpSwap: yalnız tutarı alarma yakın olanın havuzu çözülür ({pen})")
+    pa._saniye, pa.bagli = {}, False
     w = P.b58(pk(2))
     m.kayit.t[w] = {"id": 1, "cuzdan": w, "durum": "izleniyor"}
     await pa._olay(P.olay_coz(trade(1, 2, 1_000_000_000, 4_000_000, True)), "IMZA1")

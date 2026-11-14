@@ -3,51 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ETRE v2 · Trading Office</title>
+<title>etre</title>
 <link rel="icon" href="/web/simge.png">
 <link rel="stylesheet" href="/web/stil.css">
+<link rel="stylesheet" href="/web/terminal.css">
 </head>
 <body>
-<header id="ust">
-  <div class="logo"><img src="/web/logo.png" alt="ETRE v2 · Trading Office"></div>
-  <nav id="menu" aria-label="Bölümler"></nav>
-  <div class="rozetler">
-    <span class="rozet spot" id="r-spot">SPOT · SİM</span>
-    <span class="rozet kal" id="r-kal">KALDIRAÇ · SİM</span>
-    <span class="rozet" id="r-tg" title="Telegram">TELEGRAM</span>
-    <span class="nokta" id="r-saglik" title="Motor bağlantısı"></span>
-  </div>
-  <div class="sag">
-    <span id="vardiya" class="soluk"></span>
-    <span id="saat"></span>
-    <button class="dugme" id="b-ofis" title="Ofis görselini aç/kapat (O tuşu) — kapalıyken RAM/CPU/GPU harcamaz; Telegram etkilenmez">Ofisi kapat</button>
-    <button class="dugme altin" id="b-gercek">Gerçeğe geç</button>
-  </div>
-</header>
-<main>
-  <section id="sol">
-    <div id="canli"></div>
-    <div id="oda-sayfa" hidden>
-      <div class="oda-bas">
-        <h1 id="oda-ad"></h1>
-        <button class="dugme" id="oda-kapat" title="Canlı duruma dön (Esc)">Kapat ✕</button>
+<div id="t-app">
+  <header id="t-ust">
+    <a class="t-marka" href="#" data-git="genel" aria-label="etre · Genel">
+      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><path d="M15 4a12 12 0 0 0 0 24z" fill="#0A0A0A" transform="translate(0 2)"></path><path d="M17 4a12 12 0 0 1 0 24z" fill="#0A0A0A" transform="translate(0 -2)"></path></svg>
+      <b>etre</b>
+    </a>
+    <nav id="t-nav" aria-label="Bölümler"></nav>
+    <div class="t-sag">
+      <div class="t-gost"><small>SOL/USD</small><b id="g-sol">—</b></div>
+      <div class="t-gost"><small>bugün</small><b id="g-bugun">—</b></div>
+      <div class="t-gost"><small>bekçi</small><b id="g-bekci">—</b></div>
+      <div class="t-gost"><b id="g-motor">—</b></div>
+      <div class="t-gost"><b id="g-mod">—</b></div>
+      <div class="t-gost"><b id="g-saat">—</b></div>
+      <div class="t-dugmeler">
+        <button class="t-btn" id="b-ray" aria-pressed="true" title="Sağdaki olay akışını aç/kapat">Akış</button>
+        <button class="t-btn ana" id="b-gercek">Gerçeğe geç</button>
       </div>
-      <div id="oda-icerik"></div>
     </div>
-  </section>
-  <section id="sag">
-    <div id="ofis-kap">
-      <canvas id="ofis"></canvas>
-      <div id="ofis-ipucu" hidden></div>
-    </div>
-  </section>
-</main>
+  </header>
+  <div id="t-govde">
+    <main id="t-ana"></main>
+    <aside id="t-ray">
+      <div style="display:grid;grid-template-rows:auto 1fr;min-height:0">
+        <div class="ray-bas"><h2>Olay akışı</h2>
+          <div class="secici" data-secici="akis"><button data-k="tum" aria-pressed="true">Tümü</button><button data-k="islem" aria-pressed="false">İşlem</button><button data-k="uyari" aria-pressed="false">Uyarı</button></div></div>
+        <div id="t-akis"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<div id="t-cekmece" hidden><div class="perde"></div><div class="ic" role="dialog" aria-label="İşlem ayrıntısı"></div></div>
 <div id="modal" hidden><div class="modal-ic"><div id="modal-icerik"></div></div></div>
 <div id="bildirim"></div>
 <script src="/web/ortak.js"></script>
+<script src="/web/grafik.js"></script>
 <script src="/web/canli.js"></script>
 <script src="/web/odalar.js"></script>
-<script src="/web/ofis.js"></script>
-<script src="/web/uygulama.js"></script>
+<script src="/web/terminal.js"></script>
 </body>
 </html>

@@ -40,22 +40,24 @@ class HL:
         self.mids: dict[str, float] = {}
         self.mids_ts = 0.0
 
-    async def _sira(self, w: int):
+    async def _sira(self, w: int, ek: int = 0):
+        """ek (13 Kas): öncelikli okumalar (WS/trades tetiği) bütçenin bu kadar üstüne çıkabilir (HL sınırı 1200/dk; yoklamalar
+        900'ü sık doldurduğundan tetik okumaları sıraya giriyor ya da atlanıyordu)."""
         while True:
             async with self._kilit:
                 now = time.monotonic()
                 while self._gonderilen and self._gonderilen[0][0] <= now - 60:
                     self._gonderilen.popleft()
                 kul = sum(x[1] for x in self._gonderilen)
-                if kul + w <= self.butce:
+                if kul + w <= self.butce + ek:
                     self._gonderilen.append((now, w))
                     self.dk_agirlik = kul + w
                     return
                 bek = max(0.2, (self._gonderilen[0][0] if self._gonderilen else now) + 60 - now)
             await asyncio.sleep(min(bek, 3.0))
 
-    async def info(self, govde: dict, beklenen: int = 0, tries: int = 3):
-        await self._sira(agirlik(govde, beklenen))
+    async def info(self, govde: dict, beklenen: int = 0, tries: int = 3, ek: int = 0):
+        await self._sira(agirlik(govde, beklenen), ek)
         son = None
         for i in range(tries):
             self.say["istek"] += 1
@@ -109,11 +111,11 @@ class HL:
     async def l2(self, coin: str) -> dict:
         return await self.info({"type": "l2Book", "coin": coin})
 
-    async def durum(self, kullanici: str, dex: str | None = None) -> dict:
+    async def durum(self, kullanici: str, dex: str | None = None, ek: int = 0) -> dict:
         g = {"type": "clearinghouseState", "user": kullanici}
         if dex:
             g["dex"] = dex
-        return await self.info(g)
+        return await self.info(g, ek=ek)
 
     async def dolumlar(self, kullanici: str, bas_ms: int, son_ms: int | None = None) -> list[dict]:
         g = {"type": "userFillsByTime", "user": kullanici, "startTime": int(bas_ms)}
@@ -228,8 +230,10 @@ class HLWs:
                         abone.add("_")
                     await esitle()
                     self._yeniden.clear()
-                    bekle = 2
+                    acilis = time.time()
                     while True:
+                        if bekle > 2 and time.time() - acilis > 60:
+                            bekle = 2                   # 12 Kas: bekleme ancak bağlantı 60 sn ayakta kalınca sıfırlanır
                         if self._yeniden.is_set():
                             self._yeniden.clear()
                             await esitle()
@@ -255,5 +259,105 @@ class HLWs:
                 self.bagli = False
                 self.kopma += 1
                 log.warning("HL WebSocket koptu (%s), %d sn sonra yeniden", type(e).__name__, bekle)
+                await asyncio.sleep(bekle)
+                bekle = min(bekle * 2, 60)
+
+
+class HLIslemWs:
+    """13 Kas: bütün perp'lerin herkese açık 'trades' akışı. Her işlem iki tarafın adresini taşır ('users'); izlenen bir adres
+    görülünce cb(adres) çağrılır -> izleyici o trader'ı hemen okur. userFills'in 10 kullanıcı sınırı yok; seçimli kopya
+    trader'ları (~100) 60 sn'lik yoklama yerine ~1 sn'de görülür. Ölçüm (13 Kas 19:30): 179 perp, ~17 mesaj/sn, ~200 işlem/sn,
+    ~55 KB/sn. Abonelik anında gelen eski işlemler (yas_sn'den eski) yok sayılır."""
+
+    def __init__(self, cb, yas_sn: float = 15.0):
+        self.cb = cb
+        self.yas_sn = yas_sn
+        self.coinler: list[str] = []
+        self.izlenen: set[str] = set()
+        self.tetik_coin: set[str] = set()           # boş değilse yalnız bu coinlerdeki işlemler tetikler
+        self.bagli = False
+        self.say = {"mesaj": 0, "islem": 0, "eslesen": 0, "kopma": 0}
+        self._yeniden = asyncio.Event()
+
+    def ayarla(self, coinler: list[str] | None = None, izlenen: set[str] | None = None, tetik_coin: set[str] | None = None):
+        if tetik_coin is not None:
+            self.tetik_coin = set(tetik_coin)
+        if izlenen is not None:
+            self.izlenen = {a.lower() for a in izlenen}
+        if coinler is not None:
+            yeni = sorted(set(coinler))[:900]               # IP başına 1000 abonelik (userFills/allMids için pay)
+            if yeni != self.coinler:
+                self.coinler = yeni
+                self._yeniden.set()
+
+    def _isle(self, veri: list, simdi_ms: float) -> list[tuple[str, float]]:
+        """Bir 'trades' mesajındaki izlenen adresler (sırayla, tekrarsız) ve ilk işlemlerinin zamanı (ms).
+        tetik_coin doluysa yalnız o coinler (BTC/ETH gibi hacimli ve seçim dışı coinlerdeki scalper dolumları okuma yakmasın)."""
+        out: dict[str, float] = {}
+        iz, tc = self.izlenen, self.tetik_coin
+        for t in veri:
+            self.say["islem"] += 1
+            if tc and t.get("coin") not in tc:
+                continue
+            zaman = float(t.get("time") or 0)
+            if simdi_ms - zaman > self.yas_sn * 1000:
+                continue
+            for u in t.get("users") or ():
+                u = str(u).lower()
+                if u in iz and u not in out:
+                    out[u] = zaman
+        return list(out.items())
+
+    async def calis(self):
+        import websockets
+        bekle = 2
+        while True:
+            if not self.coinler or not self.izlenen:
+                await asyncio.sleep(5)
+                continue
+            try:
+                async with websockets.connect(WS, ping_interval=20, ping_timeout=30, max_size=None) as ws:
+                    self.bagli = True
+                    abone: set = set()
+
+                    async def esitle():
+                        for c in self.coinler:
+                            if c not in abone:
+                                await ws.send(json.dumps({"method": "subscribe", "subscription": {"type": "trades", "coin": c}}))
+                                abone.add(c)
+                        for c in [c for c in abone if c not in self.coinler]:
+                            await ws.send(json.dumps({"method": "unsubscribe", "subscription": {"type": "trades", "coin": c}}))
+                            abone.discard(c)
+                    await esitle()
+                    self._yeniden.clear()
+                    acilis = time.time()
+                    while True:
+                        if bekle > 2 and time.time() - acilis > 60:
+                            bekle = 2
+                        if self._yeniden.is_set():
+                            self._yeniden.clear()
+                            await esitle()
+                        try:
+                            ham = await asyncio.wait_for(ws.recv(), timeout=30)
+                        except asyncio.TimeoutError:
+                            raise ConnectionError("30 sn işlem mesajı yok")
+                        self.say["mesaj"] += 1
+                        if '"trades"' not in ham[:40]:
+                            continue
+                        try:
+                            m = json.loads(ham)
+                        except ValueError:
+                            continue
+                        if m.get("channel") != "trades":
+                            continue
+                        for u, zaman in self._isle(m.get("data") or [], time.time() * 1000):
+                            self.say["eslesen"] += 1
+                            await self.cb(u, zaman)
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:  # noqa: BLE001
+                self.bagli = False
+                self.say["kopma"] += 1
+                log.warning("HL işlem akışı koptu (%s), %d sn sonra yeniden", type(e).__name__, bekle)
                 await asyncio.sleep(bekle)
                 bekle = min(bekle * 2, 60)

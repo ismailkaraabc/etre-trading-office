@@ -126,7 +126,10 @@ class TgApi:
                 log.warning("Telegram: başka bir program aynı botu dinliyor (409) — 60 sn bekleniyor")
                 await asyncio.sleep(60)
                 return []
-            return j.get("result") or [] if j.get("ok") else []
+            if not j.get("ok"):                       # 10 Kas: 401/429'da bekleme yoktu, komut döngüsü API'yi dövüyordu
+                await asyncio.sleep(5)
+                return []
+            return j.get("result") or []
         except (httpx.HTTPError, ValueError):
             await asyncio.sleep(5)
             return []

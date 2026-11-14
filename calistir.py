@@ -4,6 +4,8 @@
   * etre2/**/*.py değişirse önce AYRI süreçte içe aktarma testi yapar; geçerse motoru düzgünce kapatıp açar,
     geçmezse eski motor çalışmaya devam eder ve hata kayda yazılır (yarım kod motoru düşürmez).
   * veri/motor_durdur.txt varsa motor başlatılmaz (bakım).
+  * 11 Kas: motor 20 sn'de bir veri/kalp.json yazar; 10 dk'dan eskiyse (donmuş olay döngüsü) motor süreç ağacıyla öldürülür,
+    Telegram'a yazılır ve yeniden başlatılır. Sert sonlandırma taskkill /T ile (venv başlatıcısının altındaki asıl motor da).
 Ayar değişiklikleri (settings.json) yeniden başlatma gerektirmez; motor 2 sn içinde uygular.
 """
 from __future__ import annotations
@@ -21,8 +23,12 @@ VERI = KOK / "veri"
 PY = KOK / ".venv" / "Scripts" / ("pythonw.exe" if Path(KOK / ".venv/Scripts/pythonw.exe").exists() else "python.exe")
 PY_TEST = KOK / ".venv" / "Scripts" / "python.exe"
 DURDUR = VERI / "motor_durdur.txt"
-TEST = ("import etre2.motor, etre2.telegram.bot, etre2.sunucu, etre2.ajanlar, etre2.odalar, etre2.gercek, "
-        "etre2.sozler, etre2.gorsel.ofis, etre2.gorsel.kart, etre2.gorsel.bulten, etre2.gorsel.izo, etre2.gorsel.pui")
+# 10 Kas: önceden sabit bir modül listesiydi; motorun işlev içinde içe aktardığı modüller (bekci, uzun, zincir.eslesme,
+# islem_detay, esik_takip, ileri_test, kal_olcum ...) kapsam dışıydı: onlardaki sözdizimi hatası testten geçer, sağlam motor
+# durdurulur, yenisi açılışta çöker ve gözetmen sonsuza dek yeniden başlatırdı. Artık etre2 altındaki HER modül içe aktarılır.
+TEST = ("import importlib, pkgutil, etre2\n"
+        "for _m in pkgutil.walk_packages(etre2.__path__, 'etre2.'):\n"
+        "    importlib.import_module(_m.name)\n")
 YOK = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 (VERI / "kayit").mkdir(parents=True, exist_ok=True)
@@ -90,6 +96,14 @@ def sahipsiz_motoru_kapat(bekle: float = 25) -> bool:
             pass
     bos = not motor_portu_dolu()
     if not bos:
+        # 11 Kas: donmuş sahipsiz motor kapanış isteğini okuyamaz -> kalp dosyasındaki pid (python ise) ağaçla öldürülür
+        k = kalp_oku()
+        if k and k.get("pid") and python_sureci_mi(int(k["pid"])):
+            log.error("sahipsiz motor (pid %s) düzgün kapanmadı: sert sonlandırılıyor", k["pid"])
+            agac_oldur(int(k["pid"]))
+            time.sleep(3)
+            bos = not motor_portu_dolu()
+    if not bos:
         log.error("sahipsiz motor kapanmadı; ikinci motor başlatılmıyor, sonra yeniden denenecek")
     return bos
 
@@ -103,6 +117,48 @@ def baslat() -> subprocess.Popen | None:
 
 
 KAPAT_ISTEK = VERI / "motor_kapat.istek"
+KALP = VERI / "kalp.json"
+KALP_SN = 600           # 11 Kas: motor kalbi bu kadar eskiyse donmuş sayılır (en uzun gerçek döngü kilidi ~15 sn)
+KALP_ILK_SN = 600       # başlatmadan sonra bu süre dolmadan donma kararı verilmez (açılış ağır)
+
+
+def agac_oldur(pid: int | None):
+    """11 Kas: süreç ve tüm çocukları. Popen venv başlatıcısını açar, asıl motor onun çocuğudur; p.terminate() yalnız
+    başlatıcıyı öldürüyor, motor sahipsiz kalıyordu."""
+    if not pid:
+        return
+    try:
+        subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, timeout=30, creationflags=YOK)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def python_sureci_mi(pid: int) -> bool:
+    """pid hâlâ bir python süreci mi (kalp dosyasındaki pid yeniden kullanılmış olabilir; yanlış süreç öldürülmesin)."""
+    try:
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+                           timeout=20, creationflags=YOK)
+        return "python" in (r.stdout or "").lower()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def kalp_oku() -> dict | None:
+    try:
+        import json
+        k = json.loads(KALP.read_text(encoding="utf-8"))
+        return k if isinstance(k, dict) and k.get("ts") else None
+    except (OSError, ValueError):
+        return None
+
+
+def kalp_yasi(son_baslatma: float, simdi: float | None = None) -> float:
+    """Bu başlatmadan sonra yazılmış son kalbin yaşı (hiç yazılmadıysa başlatmadan beri geçen süre)."""
+    simdi = simdi or time.time()
+    k = kalp_oku()
+    ts = float(k["ts"]) if k and float(k["ts"]) >= son_baslatma - 5 else son_baslatma
+    return simdi - ts
+KAPANIS_SN = 40         # 10 Kas: 20 sn yetmiyordu (iş parçacığındaki kadro turu / yedek bitmeden 7 kez sert sonlandırıldı)
 SESSIZ_SN = 8           # kod değişikliğinden sonra bu kadar yeni değişiklik olmayınca yeniden başlatılır
 MIN_ARALIK_SN = 600     # 25 Eki: iki kod-değişikliği yeniden başlatması arasında en az bu kadar (akış belleği/birikimi kaybı)
 ERTELE = VERI / "yeniden_baslat_ertele.txt"   # 25 Eki: varken kod değişikliği uygulanmaz (bakım penceresi)
@@ -115,10 +171,10 @@ def durdur(p: subprocess.Popen | None):
         return
     try:
         KAPAT_ISTEK.write_text("1", encoding="utf-8")
-        p.wait(20)
+        p.wait(KAPANIS_SN)
         return
     except subprocess.TimeoutExpired:
-        log.warning("motor 20 sn içinde düzgün kapanmadı, sonlandırılıyor")
+        log.warning("motor %d sn içinde düzgün kapanmadı, sonlandırılıyor", KAPANIS_SN)
     except OSError:
         pass
     finally:
@@ -126,12 +182,37 @@ def durdur(p: subprocess.Popen | None):
             KAPAT_ISTEK.unlink()
         except OSError:
             pass
-    p.terminate()
+    agac_oldur(getattr(p, "pid", None))           # 11 Kas: başlatıcı + altındaki asıl motor
+    try:
+        p.terminate()
+    except OSError:
+        pass
     try:
         p.wait(25)
     except subprocess.TimeoutExpired:
         p.kill()
         p.wait(5)
+
+
+def telegram_uyar(metin: str) -> bool:
+    """10 Kas: motor çökme döngüsündeyken haber verecek kimse yoktu (Telegram'ı motor gönderir). Gözetmen yalnız bu durumda,
+    settings.json'daki bot ve sohbetle DOĞRUDAN tek mesaj yollar. Hata sessizce yutulur (gözetmen asla bu yüzden durmaz)."""
+    try:
+        import json
+        import urllib.parse
+        import urllib.request
+        if not (KOK / "settings.json").exists():
+            return False
+        a = (json.loads((KOK / "settings.json").read_text(encoding="utf-8")).get("anahtar") or {})
+        jeton, sohbet = (a.get("telegram_token") or "").strip(), str(a.get("telegram_chat_id") or "").strip()
+        if not jeton or not sohbet:
+            return False
+        veri = urllib.parse.urlencode({"chat_id": sohbet, "text": metin[:900], "disable_notification": "false"}).encode()
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{jeton}/sendMessage", data=veri, timeout=15) as r:
+            return r.status == 200
+    except Exception:  # noqa: BLE001
+        log.warning("gözetmen Telegram uyarısı gönderilemedi")
+        return False
 
 
 def sakinlesmesini_bekle(son: dict) -> dict:
@@ -173,9 +254,37 @@ def ana():
                     cokme = cokme + 1 if time.time() - son_cokme < 300 else 1
                     son_cokme = time.time()
                     log.warning("motor durdu (kod %s), %d. yeniden başlatma", motor.returncode, cokme)
+                    if cokme in (3, 10) or cokme % 50 == 0:
+                        try:                            # 10 Kas: çökme döngüsünde nedeni kayda geçir (motor Telegram'a yazamaz)
+                            ok_, hata_ = import_testi()
+                            log.error("motor art arda %d kez durdu; içe aktarma testi: %s\n%s", cokme, "geçti" if ok_ else "GEÇMEDİ", hata_)
+                            (VERI / "motor_cokuyor.txt").write_text(f"{time.strftime('%Y-%m-%d %H:%M:%S')} art arda {cokme} çöküş\n{hata_}",
+                                                                    encoding="utf-8")
+                            telegram_uyar(f"etre gözetmeni: motor art arda {cokme} kez durdu ve çalışmıyor olabilir. "
+                                          f"İçe aktarma testi: {'geçti' if ok_ else 'GEÇMEDİ'}. Açık pozisyonlar bu sürede "
+                                          "yönetilmiyor (kayıt: veri/kayit/gozetmen.log).")
+                        except Exception:  # noqa: BLE001
+                            pass
                     time.sleep(min(60, 5 * cokme))
                 motor = baslat()
                 son_baslatma = time.time()      # 25 Eki: ilk/çökme başlatması da aralık sayacını başlatır
+            # 11 Kas: donma denetimi (olay döngüsü kalp dosyasını yazmıyor)
+            if motor is not None and motor.poll() is None and time.time() - son_baslatma > KALP_ILK_SN:
+                yas = kalp_yasi(son_baslatma)
+                if yas > KALP_SN:
+                    log.error("motor %.0f sn'dir kalp atmıyor (donmuş): süreç ağacıyla sonlandırılıp yeniden başlatılıyor", yas)
+                    telegram_uyar(f"etre gözetmeni: motor {yas / 60:.0f} dk'dır yanıt vermiyordu (donmuş). Sonlandırılıp yeniden "
+                                  "başlatılıyor; açık pozisyonlar bu sürede yönetilmedi.")
+                    k = kalp_oku()
+                    agac_oldur(motor.pid)
+                    if k and k.get("pid") and python_sureci_mi(int(k["pid"])):
+                        agac_oldur(int(k["pid"]))
+                    try:
+                        motor.wait(15)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    time.sleep(3)
+                    continue                       # bir sonraki tur motor.poll() != None -> yeniden başlatma yolu
             yeni = imza()
             if yeni != son:
                 # 25 Eki: toplu uygulama — son yeniden başlatmadan MIN_ARALIK_SN geçmeden ya da erteleme dosyası varken

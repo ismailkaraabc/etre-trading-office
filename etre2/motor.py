@@ -11,6 +11,7 @@ sonra motoru yeniden başlatır; durum veritabanında olduğu için kayıp olmaz
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import signal
@@ -22,7 +23,7 @@ from collections import deque
 
 from . import SURUM, VERI
 from .ayar import Ayar
-from .db import ARSIV, ARSIV_SEMA, DB
+from .db import ANA_BEKLE_MS, ARSIV, ARSIV_SEMA, DB
 from .fiyat import Fiyat
 from .fomo import FomoAkis, FomoApi
 from .hl.api import HL, pozisyonlar
@@ -31,38 +32,79 @@ from .hl.izle import KaldiracIzleyici
 from .kadro import Kadro
 from .kaldirac.gecmis import GecmisDoldurma
 from .kaldirac.lab import KaldiracLab
+from .kaldirac.secim import Secim
+from .kaldirac.trend import Trend
+from .kaldirac.uzlasi import Uzlasi
 from .kaldirac.masa import KaldiracMasa
 from .kasa import TARAFLAR, Kasa
+from .risk import Risk
 from .kesif import Kesif
 from .sim import Dolum
 from .spot.lab import SpotLab
 from .spot.masa import SpotMasa
 from .trader import IZLENIR, KOPYALANIR, Kayit
 from .yardim import Gorevler, dongu, kayit_kur
+from .zincir import USDC as USDC_MINT
 from .zincir import WSOL as WSOL_MINT
 from .zincir.cuzdan import EvmCuzdan, SolanaCuzdan
 from .zincir.izleyici import Izleyici
 from .zincir.pumpakis import PumpAkis
 from .kalite import Kalite
 from .zincir.jupiter import Jupiter
-from .zincir.rpc import GENEL, Bolusum, Rpc, ws_adresi
+from .zincir.rpc import GENEL, GENEL_WS, GENEL_WS_PARCA, Bolusum, Rpc, UcSecici, ws_adresi
 from .zincir.yurutucu import Yurutucu
 
 log = logging.getLogger("motor")
 
 
+def dogrudan_telegram(ayar, metin: str) -> bool:
+    """12 Kas: veritabanından ve haberciden BAĞIMSIZ tek Telegram mesajı (veritabanı bozukken uyarı ancak böyle gider).
+    Hata yutulur."""
+    try:
+        import urllib.parse
+        import urllib.request
+        jeton = (ayar.get("anahtar.telegram_token") or "").strip()
+        sohbet = str(ayar.get("anahtar.telegram_chat_id") or "").strip()
+        if not jeton or not sohbet:
+            return False
+        veri = urllib.parse.urlencode({"chat_id": sohbet, "text": metin[:900]}).encode()
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{jeton}/sendMessage", data=veri, timeout=10) as r:
+            return r.status == 200
+    except Exception:  # noqa: BLE001
+        log.warning("doğrudan Telegram uyarısı gönderilemedi")
+        return False
+
+
 class _AdayRpc:
     """Aday izleyici: imza sorgusu Helius'a (Chainstack ücretsiz plan getSignaturesForAddress'i reddeder),
-    işlem çözümü Chainstack'e."""
+    işlem çözümü Chainstack'e. 11 Kas: yan yol (rpc3, ör. Alchemy ücretsiz) tanımlıysa ve kotası dolu değilse işlem çözümü
+    önce oraya; hata verirse eski yola düşer. Chainstack kotası aday WS bildirimiyle değil bu çağrılarla bitiyordu."""
 
-    def __init__(self, helius, rpc2):
-        self.helius, self.rpc2 = helius, rpc2
+    def __init__(self, helius, rpc2, rpc3=None):
+        self.helius, self.rpc2, self.rpc3 = helius, rpc2, rpc3
+
+    def _yan(self):
+        return self.rpc3 if (self.rpc3 is not None and self.rpc3.url_fn() and not self.rpc3.kota_dolu()) else None
 
     async def call(self, method: str, params: list | None = None, tries: int = 3):
+        y = self._yan()
+        if y is not None and method != "getSignaturesForAddress":
+            try:
+                return await y.call(method, params, tries)
+            except Exception:  # noqa: BLE001
+                pass
         r = self.helius if method == "getSignaturesForAddress" or not self.rpc2.url_fn() else self.rpc2
         return await r.call(method, params, tries)
 
     async def tx(self, imza: str, tries: int = 5):
+        y = self._yan()
+        if y is not None:
+            try:
+                r = await y.tx(imza, tries)
+                if r:
+                    return r
+            except Exception:  # noqa: BLE001
+                pass
         return await (self.rpc2 if self.rpc2.url_fn() else self.helius).tx(imza, tries)
 
 
@@ -74,17 +116,24 @@ class Motor:
         self.dolum = Dolum()
         A = self.ayar
         self.helius = Rpc(lambda: A.get("anahtar.helius_rpc"), "helius", rps=8)
-        self.rpc2 = Rpc(lambda: A.get("anahtar.rpc2_http"), "rpc2", rps=12)
+        # 12 Kas: ikinci sağlayıcının yedek uçları (anahtar.rpc2_ek, virgülle): etkin ucun aylık kotası dolunca sıradakine geçilir
+        self.rpc2_uc = UcSecici(lambda: [A.get("anahtar.rpc2_http") or ""] + str(A.get("anahtar.rpc2_ek") or "").split(","),
+                                Rpc.AYLIK_KOTA_SN)
+        self.rpc2 = Rpc(self.rpc2_uc.url, "rpc2", rps=12)
         self.genel = Rpc(lambda: GENEL, "genel", rps=2, yedek=None)
+        # 11 Kas: yan yol (anahtar.rpc3_http, ör. Alchemy ücretsiz): yalnız aday izleyici (WS + işlem çözümü); genel trafik yok
+        self.rpc3 = Rpc(lambda: A.get("anahtar.rpc3_http"), "rpc3", rps=6, yedek=None)   # ücretsiz 300 CU/sn; getTransaction 40 CU
         self.rpc = Bolusum(self.helius, self.rpc2, self.genel)
         self.jup = Jupiter(A)
         self.hl = HL()
         self.fiyat = Fiyat(self.db, self.jup, self.rpc, hl_mid=self.hl.mid)
         self.kayit = Kayit(self.db)
         self.kasa = Kasa(A, self.db, self.fiyat)
+        self.risk = Risk(self)                       # v3: kanıta bağlı boyutlama (risk.aktif)
         self.spot_cuzdan = SolanaCuzdan()
         self.kal_cuzdan = EvmCuzdan()
-        self.yurutucu = Yurutucu(A, self.db, self.rpc, self.jup, self.spot_cuzdan, self.fiyat)
+        self.rpc_islem = Bolusum(self.helius, self.rpc2, self.genel, oncelikli=True)   # 11 Kas: gerçek işlem yolu
+        self.yurutucu = Yurutucu(A, self.db, self.rpc_islem, self.jup, self.spot_cuzdan, self.fiyat)
         self.borsa = Borsa(self.kal_cuzdan, self.hl)
         self.fomo_api = FomoApi(A)
         self.fomo = FomoAkis(A, self._akis)
@@ -98,23 +147,118 @@ class Motor:
         self.helius.kota_bildir = kota_bildir
         self.helius.kota_ts = float(self.db.meta("helius_kota_ts") or 0)
 
+        # 10 Kas: Chainstack aylık kotası doldu (HTTP 403 'monthly quota'): aday izleyici 11:33'ten beri bağlanamıyordu.
+        # İkinci sağlayıcının kotası dolunca da herkese açık WS'ye geçilir (bağlantı başına ≤100 abonelik -> parçalı).
+        def rpc2_kota_bildir(neden):
+            now = time.time()
+            # 12 Kas: başka uç varsa (rpc2_ek) ona geçilir, sağlayıcı kullanımda kalır; hepsi doluysa eski davranış
+            onceki = self.rpc2_uc.aktif
+            baska = self.rpc2_uc.doldu(self.rpc2.kota_url)
+            self.db.meta_yaz("rpc2_kota_url", self.rpc2_uc.dolu)
+            if baska:
+                self.rpc2.kota_ts = 0.0
+                if self.rpc2_uc.aktif != onceki:       # eski uca ait geç gelen kota yanıtı yeniden olay üretmesin
+                    log.warning("rpc2: ucun kotası doldu (%s) -> sıradaki uca geçildi", neden)
+                    self.db.olay("uyari", "İkinci RPC (Chainstack): bir ucun kotası doldu, sıradaki uca geçildi", onem=2)
+                return
+            self.db.meta_yaz("rpc2_kota_ts", now)
+            if now - float(self.db.meta("rpc2_kota_uyari") or 0) >= 86400:
+                self.db.meta_yaz("rpc2_kota_uyari", now)
+                self.db.olay("uyari", f"İkinci RPC (Chainstack) kotası doldu ({neden}): aday izleme ve işlem okuma "
+                                      f"herkese açık Solana RPC'de", onem=3)
+        self.rpc2.kota_bildir = rpc2_kota_bildir
+        self.rpc2.kota_ts, self.rpc2.kota_sure = float(self.db.meta("rpc2_kota_ts") or 0), Rpc.AYLIK_KOTA_SN
+        try:
+            kayitli = self.db.meta("rpc2_kota_url")
+            if isinstance(kayitli, str):
+                kayitli = json.loads(kayitli)
+            if isinstance(kayitli, dict):
+                self.rpc2_uc.dolu = {str(k_): float(v) for k_, v in kayitli.items()}
+            elif self.rpc2.kota_dolu() and A.get("anahtar.rpc2_http"):     # eski kayıt: dolu olan birincil uçtu
+                self.rpc2_uc.dolu[UcSecici.ozet(A.get("anahtar.rpc2_http"))] = self.rpc2.kota_ts
+            u0 = self.rpc2_uc.url()
+            if u0 and self.rpc2_uc.bos(u0):
+                self.rpc2.kota_ts = 0.0                # kotası dolmamış uç var: sağlayıcı kullanılabilir
+        except Exception:  # noqa: BLE001
+            log.exception("rpc2 uç kaydı okunamadı")
+
+        def rpc3_kota_bildir(neden):
+            now = time.time()
+            self.db.meta_yaz("rpc3_kota_ts", now)
+            if now - float(self.db.meta("rpc3_kota_uyari") or 0) >= 86400:
+                self.db.meta_yaz("rpc3_kota_uyari", now)
+                self.db.olay("uyari", f"Yan RPC (rpc3) kotası doldu ({neden}): aday izleme Chainstack / Helius yoluna döndü", onem=3)
+        self.rpc3.kota_bildir = rpc3_kota_bildir
+        self.rpc3.kota_ts, self.rpc3.kota_sure = float(self.db.meta("rpc3_kota_ts") or 0), Rpc.AYLIK_KOTA_SN
+
+        def rpc2_ws():
+            # Kota doluyken herkese açık WS yalnız ayar açıksa (rpc.aday_genel_ws): pump akışı da o ucu kullanıyor ve IP payı
+            # paylaşılıyor (10 Kas 21:34 denemesi: aday 5 parça bağlanınca pump'ın 4 bağlantısı 429). Kapalıyken aday yalnız
+            # Helius denetimiyle (5 dk'da bir, en çok 60 cüzdan) izlenir — 11:33'ten beri olduğu gibi, ama 30 sn'lik 403 döngüsü yok.
+            genel = GENEL_WS if A.get("rpc.aday_genel_ws") else ""
+            if self.rpc2.kota_dolu():
+                return genel
+            u = self.rpc2_uc.url()
+            if u and u != str(A.get("anahtar.rpc2_http") or "").strip():
+                return ws_adresi(u) or genel            # yedek uç etkin: WS adresi aynı uçtan türetilir
+            return A.get("anahtar.rpc2_ws") or ws_adresi(A.get("anahtar.rpc2_http")) or genel
+
+        def rpc3_ws():
+            if not A.get("anahtar.rpc3_http") or self.rpc3.kota_dolu():
+                return ""
+            # 11 Kas canlı deneme: Alchemy ücretsiz planı Solana WS aboneliği vermiyor (logsSubscribe 'not found', streaming ucu 403)
+            # -> WS yalnız anahtar.rpc3_ws AÇIKÇA verilirse; yoksa rpc3 yalnız HTTP (aday işlem çözümü)
+            return A.get("anahtar.rpc3_ws") or ""
+
+        def aday_ws():
+            return rpc3_ws() or rpc2_ws()
+
+        def aday_kota(n):
+            url = aday_ws()
+            if url == GENEL_WS or not url:
+                return None
+            if url == rpc3_ws():
+                return self.rpc3.kota_isaretle(f"aday WS: {n}", Rpc.AYLIK_KOTA_SN)
+            return self.rpc2.kota_isaretle(f"aday WS: {n}", Rpc.AYLIK_KOTA_SN)
+
         def oda_ws():
             if self.helius.kota_dolu() and (A.get("anahtar.rpc2_ws") or A.get("anahtar.rpc2_http")):
-                return A.get("anahtar.rpc2_ws") or ws_adresi(A.get("anahtar.rpc2_http"))
+                return rpc2_ws()
             return ws_adresi(A.get("anahtar.helius_rpc"))
+
+        def parca(url):
+            return GENEL_WS_PARCA if url == GENEL_WS else 0
+
+        def oda_kota(neden):
+            """Reddeden sağlayıcıyı işaretle: o an Helius'a bağlanılıyorsa Helius (eski davranış), değilse ikinci."""
+            url = oda_ws()
+            if url == GENEL_WS:
+                return                                 # herkese açık uçta kota yok (hız sınırı bekle-yeniden ile çözülür)
+            if url == ws_adresi(A.get("anahtar.helius_rpc")):
+                self.helius.kota_isaretle(f"oda WS: {neden}")
+            else:
+                self.rpc2.kota_isaretle(f"oda WS: {neden}", Rpc.AYLIK_KOTA_SN)
         self.izleyici_oda = Izleyici("oda", oda_ws, self.rpc,
                                      self.fiyat.sol_usd, self._zincir, denetim_sn=600, oncelik_fn=self._oncelikli, db=self.db,
-                                     kota_fn=lambda n: self.helius.kota_isaretle(f"oda WS: {n}"))
+                                     kota_fn=oda_kota, parca_fn=parca)
         self.pump_akis = PumpAkis(self)               # 25 Eki: pump.fun + PumpSwap tek abonelik (ücretsiz, sınırsız cüzdan)
         self.kalite = Kalite(self)                    # 25 Eki: veri kalitesi bekçisi (5 dk; uyarı -> olay/Telegram, /api/saglik)
-        self.izleyici_aday = Izleyici("aday", lambda: A.get("anahtar.rpc2_ws") or ws_adresi(A.get("anahtar.rpc2_http")),
-                                      _AdayRpc(self.helius, self.rpc2), self.fiyat.sol_usd, self._zincir,
-                                      denetim_sn=10800, abone_paket=1, abone_ara=0.45, denetim_maks=60, db=self.db)
+        from .bekci import Bekci
+        self.bekci = Bekci(self)                      # 9 Kas: kural / değişiklik bekçisi, giriş kaybı, sinyal arşivi
+        self.izleyici_aday = Izleyici("aday", aday_ws,
+                                      _AdayRpc(self.helius, self.rpc2, self.rpc3), self.fiyat.sol_usd, self._zincir,
+                                      denetim_sn=10800, abone_paket=1, abone_ara=0.45, denetim_maks=60, db=self.db,
+                                      kota_fn=aday_kota, parca_fn=parca, oncelik_fn=self._oncelikli,
+                                      # 12 Kas: kotalı sağlayıcıda her bildirim kotadan düşer -> günlük bildirim bütçesi
+                                      butce_fn=lambda: A.get("rpc.aday_bildirim_gun"), gurultu_dk=12)
         self.kal_izle = KaldiracIzleyici(A, self.hl, self._kal_olay, self.arsiv_hl_dolum)
         self.spot_masa = SpotMasa(self)
         self.spot_lab = SpotLab(self)
         self.kal_masa = KaldiracMasa(self)
         self.kal_lab = KaldiracLab(self)
+        self.kal_secim = Secim(self)            # 6 Kas: seçimli kopya (kaldirac.secim_ana)
+        self.kal_trend = Trend(self)            # 5 Kas: ana masa trend modu (kaldirac.trend_ana)
+        self.kal_uzlasi = Uzlasi(self)          # 30 Eki: toplu pozisyonlanma lab'ı (ön kayıt uzlasi_v1)
         self.kal_gecmis = GecmisDoldurma(self)
         self.kadro = {"spot": Kadro(self, "spot"), "kaldirac": Kadro(self, "kaldirac")}
         self.kesif = Kesif(self)
@@ -125,10 +269,12 @@ class Motor:
         self.hl_meta: dict[str, dict] = {}
         self.gorev = Gorevler()
         self.basladi = time.time()
-        self.ajanlar = None
+        self.arkaplan = None
+        from .yedek import Yedek
+        # 11 Kas: anahtar yedeği (panel). 'self.yedek' DB yedek METODUNU ezip günlük veritabanı yedeğini bozuyordu -> ayrı ad
+        self.anahtar_yedek = Yedek(self)
         self.haberci = None
         self.sunucu = None
-        self._akis_bekleyen: dict[str, float] = {}
         self.say = {"sinyal_zincir": 0, "sinyal_akis": 0, "sinyal_hl": 0, "mukerrer": 0}
 
     # ------------------------------------------------------------------ sinyal alımı
@@ -141,6 +287,28 @@ class Motor:
                 return None
             raise
 
+    async def _sinyal_yaz_bekle(self, s: dict, deneme: int = 40) -> int | None:
+        """10 Kas: veritabanı yazma kilidi başka bir yazıcıdaysa (iş parçacığı, dış araç) sinyal KAYBOLMAZ: döngüyü
+        bloklamadan 0,5 sn arayla yeniden denenir. Önceden "database is locked" sinyali düşürüyordu (9 Kas: 40 sinyal).
+        12 Kas: her denemede SQLite'ın kendi meşgul beklemesi 0,25 sn (önceden 10 sn: 8 deneme döngüyü ~80 sn dondurabilirdi);
+        bekleme asyncio.sleep ile, toplam ~20 sn."""
+        for i in range(deneme):
+            try:
+                try:
+                    self.db.c.execute("PRAGMA busy_timeout=250")
+                    return self._sinyal_yaz(s)
+                finally:
+                    self.db.c.execute(f"PRAGMA busy_timeout={ANA_BEKLE_MS}")
+            except Exception as e:  # noqa: BLE001
+                if "locked" not in str(e).lower() and "busy" not in str(e).lower():
+                    raise
+                self.say["kilitli"] = self.say.get("kilitli", 0) + 1
+                if i == deneme - 1:
+                    log.error("sinyal yazılamadı (veritabanı %d denemede kilitli): %s", deneme, s.get("uid"))
+                    raise
+                await asyncio.sleep(0.5)
+        return None
+
     def _izlenir(self, t: dict | None, cikis: bool) -> bool:
         """IZLENIR durumdaki trader'ın her sinyali; izlemeden çıkmış ama açık pozisyonu kalmış trader'ın
         yalnız çıkış sinyali (satış/kapatma) işlenir: pozisyon trader'la birlikte kapanır, yetim kalmaz."""
@@ -148,10 +316,11 @@ class Motor:
             return False
         if t["durum"] in IZLENIR:
             return True
-        return cikis and bool(self.db.val("SELECT 1 FROM pozisyon WHERE trader_id=? AND durum IN ('acik','aciliyor')"
-                                          " LIMIT 1", (t["id"],), 0))
+        # 10 Kas: taraf koşulu -> ix_poz_acik_trader kullanılır (önceden trader'ın bütün pozisyonları taranıyordu: 170 yavaş çağrı)
+        return cikis and bool(self.db.val("SELECT 1 FROM pozisyon WHERE taraf=? AND trader_id=? AND durum IN ('acik','aciliyor')"
+                                          " LIMIT 1", (t["taraf"], t["id"]), 0))
 
-    def _ilk_mi(self, tid: int, mint: str, ts: float, sid: int, trade: str | None = None) -> bool:
+    def _ilk_mi(self, tid: int, mint: str, ts: float, sid: int, trade: str | None = None, kaynak: str | None = None) -> bool:
         """Yeni bir işlemin ilk alımı mı: trader'ın bu tokendan son TAM çıkışından (zincir satışı, oran ≥ 0.98) ya da
         24 saat öncesinden (hangisi yeniyse) beri önceki alımı yok. Toz alımlar (spot.min_trader_usd altı) sayılmaz:
         küçük deneme alımından sonraki asıl alım ilk sayılır.
@@ -166,26 +335,32 @@ class Motor:
                                  (tid, mint, sid, ts, trade), 0) or 0
             cikis = max(cikis, onceki)
         toz = float(self.ayar.get("spot.min_trader_usd") or 0)
+        # 10 Kas: zincir sinyali için AYNI alımın akış (FOMO) kopyası "önceki alım" sayılmaz. Akış yedeği zinciri 8 sn bekleyip
+        # işleniyor; zincir sinyali daha geç gelirse (denetim) kendi alımının akış kopyası yüzünden 'ilk alım değil' diye
+        # atlanıyordu (7 günde ≥3000$ 19 alım). Akış alımı gerçek alımdan en çok ~90 sn sonra bildirilir.
+        ayni = " AND NOT (kaynak='akis' AND ts>=?)" if (kaynak or "").startswith("zincir") else ""
         return not self.db.val("SELECT COUNT(*) FROM sinyal WHERE trader_id=? AND varlik=? AND yon='buy' AND id<>?"
-                               " AND ts>=? AND ts>? AND ts<=? AND COALESCE(usd, 1e18)>=?",
-                               (tid, mint, sid, ts - 86400, cikis, ts + 1, toz), 0)
+                               " AND ts>=? AND ts>? AND ts<=? AND COALESCE(usd, 1e18)>=?" + ayni,
+                               (tid, mint, sid, ts - 86400, cikis, ts + 1, toz) + ((ts - 90,) if ayni else ()), 0)
 
     async def _spot_isle(self, s: dict, t: dict):
-        sid = self._sinyal_yaz(s)
+        sid = await self._sinyal_yaz_bekle(s)
         if not sid:
             return
         s["id"] = sid
         self.kayit.son_islem(t["id"], s["ts"])
-        ilk = s["yon"] == "buy" and self._ilk_mi(t["id"], s["varlik"], s["ts"], sid, (s.get("ekstra") or {}).get("trade"))
-        try:
-            await self.spot_lab.sinyal(s, t, ilk)
-        except Exception:  # noqa: BLE001
-            log.exception("spot lab sinyal hatası")
-        if t["durum"] in KOPYALANIR or (s["yon"] == "sell"):
+        ilk = s["yon"] == "buy" and self._ilk_mi(t["id"], s["varlik"], s["ts"], sid, (s.get("ekstra") or {}).get("trade"),
+                                                    kaynak=s.get("kaynak"))
+        # v3: önce ana masa (para yolu), sonra lab (ölçüm). Önceden masa lab gölgesinin yazılmasını bekliyordu.
+        if self.spot_masa.kopyalar(t) or s["yon"] == "sell":
             try:
                 await self.spot_masa.sinyal(s, t, ilk)
             except Exception:  # noqa: BLE001
                 log.exception("spot masa sinyal hatası")
+        try:
+            await self.spot_lab.sinyal(s, t, ilk)
+        except Exception:  # noqa: BLE001
+            log.exception("spot lab sinyal hatası")
 
     async def _zincir(self, ev: dict):
         t = self.kayit.cuzdanla(ev["cuzdan"])
@@ -260,9 +435,54 @@ class Motor:
                 ekstra.update(self._akis_pnl(t["id"], mint, trade, float(a["realizedPnlUsd"])))
         except (TypeError, ValueError):
             pass
+        fiyat_usd = None
+        if yon == "buy" and a.get("txHash"):
+            # 12 Kas (kullanıcı: "15 sn geç gelse bile satmamış ve hâlâ aldığı yerdeyse girelim"): FOMO 1 Kas'tan beri
+            # bütün anahtarlara 15 sn gecikmeli -> fiyatsız akış alımı 15 sn sınırına hep takılıyordu. Alarmın işlemi
+            # zincirden okunur: trader'ın gerçek alış fiyatı (sinyal fiyatlı olur, masa bandı karar verir: gecikmede
+            # en çok +%2,5) ve şu anki bakiyesi (yarıdan fazlasını sattıysa girilmez). Lab'ın 15 sn kuralı değişmez.
+            try:
+                z = await asyncio.wait_for(self._akis_zincir(a, t, mint), timeout=8)
+            except Exception:  # noqa: BLE001
+                z = None
+            if z:
+                fiyat_usd = z.pop("fiyat_usd")
+                ekstra.update(z)
         await self._spot_isle(dict(uid=f"akis:{a.get('eventId') or a.get('id')}", taraf="spot", trader_id=t["id"], ts=ts,
                                    alinan_ts=time.time(), yon=yon, varlik=mint, sembol=a.get("token"), usd=usd,
-                                   fiyat_usd=None, oran=None, kaynak="akis", ekstra=ekstra), t)
+                                   fiyat_usd=fiyat_usd, oran=None, kaynak="akis", ekstra=ekstra), t)
+
+    async def _akis_zincir(self, a: dict, t: dict, mint: str) -> dict | None:
+        """Akış alımının zincirdeki işlemi: {fiyat_usd, akis_zincir: True, trader_satti_gec: bool} ya da None."""
+        from .zincir import FOMO_ROLE
+        from .zincir.ayristir import takas_usd, trader_takas
+        rpc = self.izleyici_aday.rpc                    # yan yol (Alchemy) önce, sonra Chainstack / Helius
+        tx = await rpc.tx(a["txHash"], 3)
+        if not tx:
+            return None
+        cuzdan = t.get("cuzdan")
+        if not cuzdan:
+            keys = ((tx.get("transaction") or {}).get("message") or {}).get("accountKeys") or []
+            cuzdan = next((k["pubkey"] for k in keys if isinstance(k, dict) and k.get("signer")
+                           and k.get("pubkey") != FOMO_ROLE), None)
+        p = trader_takas(tx, cuzdan) if cuzdan else None
+        if not p or p["yon"] != "buy" or p["mint"] != mint or not p["miktar"]:
+            return None
+        usd = takas_usd(p, await self.fiyat.sol_usd())
+        if not usd:
+            return None
+        out = {"fiyat_usd": usd / p["miktar"], "akis_zincir": True, "trader_satti_gec": False, "alinan": p["miktar"]}
+        try:
+            r = await rpc.call("getTokenAccountsByOwner", [cuzdan, {"mint": mint},
+                                                          {"encoding": "jsonParsed", "commitment": "confirmed"}])
+            bakiye = sum(float((((v.get("account") or {}).get("data") or {}).get("parsed") or {}).get("info", {})
+                               .get("tokenAmount", {}).get("uiAmount") or 0) for v in (r or {}).get("value") or [])
+            if p.get("kalan") and bakiye < p["kalan"] * 0.5:
+                out["trader_satti_gec"] = True
+            out["trader_bakiye"] = bakiye
+        except Exception:  # noqa: BLE001
+            pass                                         # bakiye okunamadı: bant yine korur
+        return out
 
     def _akis_alim_usd(self, a: dict, tid: int, mint: str):
         """Akış alımının tutarı: positionValueUsd o anki TOPLAM pozisyon -> aynı işlemdeki (tradeId) önceki değerden farkı.
@@ -296,24 +516,30 @@ class Motor:
         if not self._izlenir(t, e["eylem"] in ("close", "reduce", "flip")):
             return
         self.say["sinyal_hl"] += 1
-        sid = self._sinyal_yaz(dict(uid=f"hl:{e['adres']}:{e['coin']}:{int(e['ts']*1000)}", taraf="kaldirac",
+        sid = await self._sinyal_yaz_bekle(dict(uid=f"hl:{e['adres']}:{e['coin']}:{int(e['ts']*1000)}", taraf="kaldirac",
                                     trader_id=t["id"], ts=e["ts"], alinan_ts=time.time(), yon=e["eylem"],
                                     varlik=e["coin"], sembol=e["coin"], usd=abs(e["sonra"] - e["once"]) * (e["px"] or 0),
                                     fiyat_usd=e.get("giris") or e.get("px"), oran=(e["sonra"] / e["once"]) if e["once"] else None,
                                     kaynak=e["kaynak"], ekstra={"yon": e["yon"], "kaldirac": e.get("kaldirac"),
                                                                 "once": e["once"], "sonra": e["sonra"],
-                                                                "hesap": e.get("hesap")}))
+                                                                "hesap": e.get("hesap"),
+                                                                # 13 Kas: görme gecikmesi üst sınırı (hl-tws: işlemin borsa zamanından)
+                                                                "gec_ust": e.get("gec_ust")}))
         if not sid:
             return
         self.kayit.son_islem(t["id"], e["ts"])
+        try:                                          # v3: önce ana masa (para yolu), sonra lab (ölçüm)
+            await self.kal_masa.olay(e, t, sid)
+        except Exception:  # noqa: BLE001
+            log.exception("kaldıraç masa olay hatası")
         try:
             await self.kal_lab.olay(e, t, sid)
         except Exception:  # noqa: BLE001
             log.exception("kaldıraç lab olay hatası")
         try:
-            await self.kal_masa.olay(e, t, sid)
+            await self.kal_uzlasi.olay(e, t)
         except Exception:  # noqa: BLE001
-            log.exception("kaldıraç masa olay hatası")
+            log.exception("kaldıraç uzlaşı olay hatası")
 
     async def kolscan_tur(self):
         if self.ayar.get("kolscan.acik"):
@@ -357,6 +583,86 @@ class Motor:
             await self._kal_olay(dict(adres=a, coin=coin, eylem="close", yon=p["yon"], once=once, sonra=0.0,
                                       px=await self.hl.mid(coin) or p["son_fiyat"], kaldirac=p["kaldirac"], ts=now,
                                       kaynak="mutabakat"))
+        try:
+            await self.kal_dolum_mutabakat()
+        except Exception:  # noqa: BLE001
+            log.exception("kaldıraç dolum mutabakatı hatası")
+
+    KAL_DOLUM_GEC_SN = 900      # 12 Kas: canlı izleyicinin işleyeceği taze dolumlara dokunma (çift uygulama olmasın)
+
+    @staticmethod
+    def kal_beklenen_oran(dolumlar: list, yon: str, bas_ms: int, son_ms: int) -> float:
+        """Seçimli kopyada (boy sabit, azaltma oranla aynalanır) trader'ın dolumlarından bizde kalması gereken oran.
+        Yalnız bizim yönümüzü kapatan dolumlar: 'Close Long/Short' kalan oranı (1 - sz/|başlangıç|) ile çarpar;
+        tam kapama ya da yön değişimi 0 yapar (sonraki yeniden açılış eski pozisyonu geri getirmez)."""
+        kapat, ters = ("Close Long", "Long > Short") if yon == "long" else ("Close Short", "Short > Long")
+        fr = 1.0
+        for x in sorted(dolumlar or [], key=lambda x: x.get("time") or 0):
+            t = int(x.get("time") or 0)
+            if t <= bas_ms or t > son_ms:
+                continue
+            d = x.get("dir") or ""
+            if d == ters:
+                return 0.0
+            if d != kapat:
+                continue
+            try:
+                sp, sz = abs(float(x.get("startPosition") or 0)), float(x.get("sz") or 0)
+            except (TypeError, ValueError):
+                continue
+            if sp <= 0:
+                continue
+            fr *= max(0.0, 1 - sz / sp)
+            if fr <= 1e-6:
+                return 0.0
+        return fr
+
+    async def kal_dolum_mutabakat(self):
+        """12 Kas: anlık pozisyon karşılaştırması (kal_mutabakat) trader'ın KAPATIP YENİDEN AÇTIĞINI ve kaçırılan kısmi
+        azaltmaları göremiyordu (12 Kas 00:26–08:17 veritabanı takılmasında AERO 02:18'de tamamen kapandı, sonra yeniden
+        açıldı; SPX 03:47'de %71 azaltıldı; bizde ikisi de %100 açık kaldı). Ana defterdeki seçimli kopya pozisyonları
+        için trader'ın açılışımızdan bu yana (son 15 dk hariç) dolumlarından beklenen kalan oran hesaplanır; bizdeki
+        etkin oran belirgin fazlaysa fark uygulanır. Yalnız fazlayı düzeltir (kendi çıkış kurallarımızın azalttığına dokunmaz)."""
+        import json as _json
+        now = time.time()
+        son_ms = int((now - self.KAL_DOLUM_GEC_SN) * 1000)
+        for p in self.db.q("SELECT * FROM pozisyon WHERE taraf='kaldirac' AND defter='ana' AND durum='acik' AND acilis_ts<?",
+                           (now - self.KAL_DOLUM_GEC_SN,)):
+            dj = _json.loads(p["durum_json"] or "{}")
+            if not dj.get("secim") or ":" in (p["varlik"] or "") or not p["miktar"]:
+                continue
+            t = self.kayit.get(p["trader_id"])
+            if not t:
+                continue
+            try:
+                dol = [x for x in await self.hl.dolumlar(t["kimlik"], int(p["acilis_ts"] * 1000) + 1, son_ms)
+                       if x.get("coin") == p["varlik"]]
+            except Exception:  # noqa: BLE001
+                continue
+            beklenen = self.kal_beklenen_oran(dol, p["yon"], int(p["acilis_ts"] * 1000), son_ms)
+            p = self.db.one("SELECT * FROM pozisyon WHERE id=?", (p["id"],))
+            if not p or p["durum"] != "acik":
+                continue
+            dj = _json.loads(p["durum_json"] or "{}")
+            etkin = (p["kalan"] or 0) / p["miktar"] * (1 - float(dj.get("bek_az", 0.0)))
+            if etkin - beklenen <= 0.05:
+                # 12 Kas: bekleyen azaltması yarıyı geçmiş 10$ altı kırıntı yeni olay gelmeden de kapansın (_azalt kuralı)
+                if float(dj.get("bek_az", 0.0)) >= 0.5:
+                    await self.kal_masa._azalt(p, 0.0)
+                continue
+            ad_ = t.get("ad") or t["kimlik"][:10]
+            if beklenen <= 0.02:
+                log.warning("dolum mutabakatı: %s %s trader kapatmış (kaçırılmış) -> kapanış (#%d)", ad_, p["varlik"], p["id"])
+                self.db.olay("sistem", f"Kaçırılan kapanış düzeltildi: {ad_} · {p['varlik']} {p['yon']} — trader pozisyonu "
+                             f"kapatmıştı, bizimki açık kalmıştı.", "kaldirac", onem=2)
+                await self.kal_masa._kapat(p, 1.0, "trader_kapatti")
+            else:
+                oran = 1 - beklenen / etkin
+                log.warning("dolum mutabakatı: %s %s kaçırılan azaltma, kalan %.0f%% -> %.0f%% (#%d)", ad_, p["varlik"],
+                            etkin * 100, beklenen * 100, p["id"])
+                self.db.olay("sistem", f"Kaçırılan azaltma düzeltildi: {ad_} · {p['varlik']} — trader azaltmıştı, kalan "
+                             f"%{etkin * 100:.0f} -> %{beklenen * 100:.0f}.", "kaldirac", onem=2)
+                await self.kal_masa._azalt(p, oran)
 
     def arsiv_hl_dolum(self, adres: str, dolumlar: list):
         rows = []
@@ -371,6 +677,7 @@ class Motor:
 
     # ------------------------------------------------------------------ kadro geri çağrıları
     def kadro_sonuc(self, taraf: str, tid: int, sonuc: float):
+        self.risk.gecersiz(taraf)                     # v3: işlem kapandı -> kanıt karnesi yeniden hesaplanır
         try:
             self.kadro[taraf].ana_sonuc(tid, sonuc)
         except Exception:  # noqa: BLE001
@@ -391,41 +698,90 @@ class Motor:
     def izleme_esitle(self):
         A = self.ayar
         oda, aday, lab = {}, {}, {}
+        # 30 Eki: havuz kopyada büyük alıcılar zincir slotlarında önce gelir (FOMO akışı 27 Eki'den beri ~45 sn geç:
+        # cüzdanı bilinen büyük alıcının alımı zincirden ~2 sn'de yakalanır); elenmiş büyük alıcı da lab slotuna girer
+        try:
+            buyuk_id = self.kadro["spot"]._buyuk_alicilar(time.time(), doldur=False)
+        except Exception:  # noqa: BLE001
+            buyuk_id = set()
+        buyuk = {}                      # cüzdan -> son büyük alım ts (5 Kas: slot yetmeyince en yakın zamanda alan öne)
+        son_buyuk = getattr(self.kadro["spot"], "_buyuk", None) or {}
         for t in self.kayit.liste("spot", IZLENIR):
             if not t.get("cuzdan"):
                 continue
+            if t["id"] in buyuk_id:
+                buyuk[t["cuzdan"]] = son_buyuk.get(t["id"], 0.0)
             if t["durum"] in KOPYALANIR:
                 oda[t["cuzdan"]] = t.get("ad") or t["cuzdan"][:6]
             elif t["durum"] == "aday":
                 aday[t["cuzdan"]] = t.get("ad") or t["cuzdan"][:6]
-            elif t["durum"] == "izleniyor":
+            elif t["durum"] == "izleniyor" or (t["durum"] == "elendi" and t["id"] in buyuk_id):
                 lab[t["cuzdan"]] = t.get("ad") or t["cuzdan"][:6]
         for w in self._oncelikli():
             oda.setdefault(w, w[:6])
         # uzun dönem keşif kohortu (ve kontrol grubu) zincir izleme slotlarına önce girer: lab ölçümü onlara bağlı
         kohort = {t["cuzdan"] for t in self.kayit.liste("spot", IZLENIR) if t.get("cuzdan")
                   and '"kohort": "uzun' in (t.get("param") or "")}
-        aday_lst = sorted(aday.items(), key=lambda x: x[0] not in kohort)[: int(A.get("lab_spot.zincir_aday_max"))]
+        aday_lst = sorted(aday.items(), key=lambda x: (x[0] not in buyuk, -buyuk.get(x[0], 0.0), x[0] not in kohort))[: int(A.get("lab_spot.zincir_aday_max"))]
         # lab: kohort > FOMO akışında görünmeyen (başka ölçüm yolu yok: Kolscan/GT) > FOMO trader'ı (puana göre)
         akista = {t["cuzdan"]: t for t in self.kayit.liste("spot", ("izleniyor",)) if t.get("cuzdan")}
-        lab_lst = sorted(lab.items(), key=lambda x: (x[0] not in kohort,
+        # 12 Kas: kopyalanabilir (puan ≥ spot.kopya_min_puan) trader'lar önce — havuz kopyasının sinyali pump akışında 17–40 sn,
+        # FOMO'da 15+ sn geç geliyordu; cüzdan başı WS aboneliğinde ~1–2 sn
+        mp = float(A.get("spot.kopya_min_puan") or 0)
+
+        def kopyalanir(w):
+            pu = (akista.get(w) or {}).get("puan")
+            return pu is not None and float(pu) >= mp
+        lab_lst = sorted(lab.items(), key=lambda x: (x[0] not in buyuk, -buyuk.get(x[0], 0.0), not kopyalanir(x[0]),
+                                                     x[0] not in kohort,
                                                      str((akista.get(x[0]) or {}).get("kaynak") or "").startswith("fomo"),
                                                      -float((akista.get(x[0]) or {}).get("puan") or 0)))
         lab_lst = lab_lst[: int(A.get("lab_spot.zincir_lab_max"))]
-        if A.get("anahtar.rpc2_http"):
+        if A.get("anahtar.rpc2_http") or A.get("anahtar.rpc3_http"):
             self.izleyici_oda.ayarla(oda)
             self.izleyici_aday.ayarla(dict(aday_lst + lab_lst))
         else:
             self.izleyici_oda.ayarla({**oda, **dict(aday_lst[:30])})
             self.izleyici_aday.ayarla({})
         kat = {}
+        # 12 Kas: bireysel oda kopyası kapalıyken (kaldirac.trader_kopya false) 'oda' durumundaki trader kopyalanmıyor; 15 sn'lik
+        # yoklamaları HL okuma kapasitesinin ~üçte birini yiyip asıl kopyalanan seçimli trader'ları geciktiriyordu -> aday hızı
+        # (pozisyonumuz açık olan trader aşağıda yine en hızlı katmana alınır)
+        oda_hizli = bool(A.get("kaldirac.trader_kopya"))
         for t in self.kayit.liste("kaldirac", ("izleniyor", "aday", "oda", "deneme")):
-            kat[t["kimlik"]] = "oda" if t["durum"] in KOPYALANIR else ("aday" if t["durum"] == "aday" else "lab")
+            kat[t["kimlik"]] = (("oda" if oda_hizli else "aday") if t["durum"] in KOPYALANIR
+                                else ("aday" if t["durum"] == "aday" else "lab"))
         for p in self.db.q("SELECT DISTINCT trader_id FROM pozisyon WHERE taraf='kaldirac' AND durum='acik'"):
             t = self.kayit.get(p["trader_id"])
             if t:
-                kat[t["kimlik"]] = "oda" if t["durum"] in KOPYALANIR or t["kimlik"] not in kat else kat[t["kimlik"]]
-        self.kal_izle.ayarla(kat)
+                kat[t["kimlik"]] = ("oda" if (t["durum"] in KOPYALANIR and oda_hizli) or t["kimlik"] not in kat
+                                    else kat[t["kimlik"]])
+        # 10 Kas akşam: seçimli kopyaya giren trader'lar (~95) 300 sn'lik lab katmanındaydı -> girişlerin görme gecikmesi
+        # üst sınırı 128–384 sn. 60 sn'lik aday katmanına alınırlar (ağırlık ~+150/dk; ölçülen 454, sınır 1200).
+        if A.get("kaldirac.secim_ana"):
+            secilen = self.kal_secim.secilen
+            for kim, k in list(kat.items()):
+                if k == "lab" and kim.lower() in secilen:
+                    kat[kim] = "aday"
+        # 10 Kas: ANA MASADA açık pozisyonu olan trader en hızlı katmanda (15 sn + WS) izlenir. Önceden 'izleniyor' durumundaki
+        # trader pozisyonumuz açıkken de 300 sn'lik lab katmanında kalıyordu: seçimli kopyanın 46 işleminde hiçbiri WS'ten
+        # gelmedi, kapanışı görme gecikmesi medyan 71 sn, en kötü 620 sn (2x altcoin, stop yok).
+        oncelik = []
+        for p in self.db.q("SELECT DISTINCT trader_id FROM pozisyon WHERE taraf='kaldirac' AND defter='ana'"
+                           " AND durum IN ('acik','aciliyor','belirsiz') AND trader_id<>0"):
+            t = self.kayit.get(p["trader_id"])
+            if t and t.get("kimlik"):
+                kat[t["kimlik"]] = "oda"
+                oncelik.append(t["kimlik"])
+        # 13 Kas: seçimli kopya trader'ları + açık pozisyonu olanlar trades akışında da izlenir (görme ~1 sn; önce aday 60 sn)
+        hizli = set(oncelik) | {k for k, v in kat.items() if v == "oda"}
+        if A.get("kaldirac.secim_ana"):
+            hizli |= {k for k in kat if k.lower() in self.kal_secim.secilen}
+        # tetik yalnız seçim coinlerinde ve açık pozisyon coinlerinde (BTC/ETH scalper dolumları HL okuma bütçesini yemesin)
+        tetik_coin = set(getattr(self.kal_secim, "coinler", ()) or ()) | {
+            p["varlik"] for p in self.db.q("SELECT DISTINCT varlik FROM pozisyon WHERE taraf='kaldirac' AND defter='ana'"
+                                           " AND durum IN ('acik','aciliyor','belirsiz')")}
+        self.kal_izle.ayarla(kat, oncelik, hizli=hizli, coinler=list(self.hl_meta), tetik_coin=tetik_coin)
 
     # ------------------------------------------------------------------ periyodik işler
     async def hl_meta_yenile(self):
@@ -470,14 +826,59 @@ class Motor:
             return None
         return simdi / eski[1] - 1
 
+    def _cekim_aktarimlari(self, cid: int) -> list[dict]:
+        """Bu çekim talebi için gönderilmiş spot aktarımları (islem.ham.cekim_id)."""
+        out = []
+        for r in self.db.q("SELECT id, imza, durum, ham FROM islem WHERE gercek=1 AND tur='tx_aktarim'"
+                           " AND json_extract(ham, '$.cekim_id') = ?", (int(cid),)):
+            try:
+                ham = json.loads(r["ham"] or "{}")
+            except ValueError:
+                continue
+            if int(ham.get("cekim_id") or -1) == int(cid):
+                out.append({**r, "ham": ham})
+        return out
+
     async def cekim_isle(self):
-        """Bekleyen çekimler: en yakın güvenli anda (uçuşta işlem yok, serbest nakit var) parça parça gönder."""
+        """Bekleyen çekimler: en yakın güvenli anda (uçuşta işlem yok, serbest nakit var) parça parça gönder.
+        11 Kas: (1) sonucu belirsiz kalan aktarım varken aynı talep için YENİ aktarım gönderilmez (önceden 60 sn onay
+        görülmezse 30 sn sonra yeni blockhash'le ikinci kez gönderiliyordu -> çift çekim riski); (2) sonradan 'tamam'
+        olan aktarım imzasıyla kayda geçer (para çıkmış ama kasa hareketi yok -> sahte zarar olmuyor); (3) hedef her
+        seferinde güncel ana cüzdan; (4) 'fazla para' talebi her parçada yeniden hesaplanır ve kasada 2 işlemlik nakit
+        bırakılır (yoksa bot nakitsiz kalıp durur); (5) hatalar olay olarak bir kez bildirilir."""
         for c in self.kasa.bekleyen_cekimler():
             taraf = c["taraf"]
             o = self.kasa.ozet(taraf)
             kalan = c["istenen_sol"] - (c["gonderilen_sol"] or 0)
+            if c["mod"] != "sim" and taraf == "spot":
+                akt = self._cekim_aktarimlari(c["id"])
+                kayitli = {r["imza"] for r in self.db.q("SELECT imza FROM kasa_hareket WHERE taraf='spot' AND tur='cekim'"
+                                                         " AND imza IS NOT NULL")}
+                yeni_kayit = False
+                for a in akt:
+                    if a["durum"] == "tamam" and a["imza"] and a["imza"] not in kayitli:
+                        sol_a = int(a["ham"].get("lamport") or 0) / 1e9
+                        c = {**c, **(self.db.one("SELECT * FROM cekim WHERE id=?", (c["id"],)) or {})}
+                        self.kasa.cekim_kaydet(c, sol_a, imza=a["imza"])
+                        self.db.olay("cekim", f"spot: ana cüzdana {sol_a:.4f} SOL gönderildi (onay sonradan geldi)",
+                                     taraf="spot", onem=3, veri={"sol": sol_a, "imza": a["imza"]})
+                        yeni_kayit = True
+                if yeni_kayit:
+                    continue                      # talep durumu değişti; sonraki turda yeniden değerlendirilir
+                if any(a["durum"] in ("gonderiliyor", "belirsiz") for a in akt):
+                    continue                      # mutabakat sonuçlandırana kadar bekle
+            if taraf == "spot" and (c.get("notlar") or "").startswith("fazla para"):
+                fz = self.kasa.fazla_sol("spot")
+                if fz < 0.001:
+                    self.db.x("UPDATE cekim SET durum='tamam', son_ts=?, notlar=? WHERE id=?",
+                              (time.time(), "fazla para: kasa tavanın altına indi, kalan kısım çekilmedi", c["id"]))
+                    continue
+                kalan = min(kalan, fz)
             if taraf == "spot":
-                serbest = max(0.0, o["serbest"] - 0.005)
+                tampon = self.kasa.solden(0.005)          # v3: talep tutarı hesap birimindedir (USDC kasada USDC)
+                if (c.get("notlar") or "").startswith("fazla para"):
+                    tampon += 2 * self.kasa.spot_islem_sol()
+                serbest = max(0.0, o["serbest"] - tampon)
             else:
                 serbest = max(0.0, o["serbest"] / (o["sol_usd"] or 1))
             parca = min(kalan, serbest)
@@ -485,35 +886,133 @@ class Motor:
                 continue
             if c["mod"] == "sim":
                 self.kasa.cekim_kaydet(c, parca, imza="sim")
-                self.db.olay("cekim", f"{taraf}: ana cüzdana {parca:.4f} SOL gönderildi (sim)", taraf=taraf, onem=2,
+                self.db.olay("cekim", f"{taraf}: ana cüzdana {parca:.4f} {self.kasa.birim(taraf) if taraf == 'spot' else 'SOL'}"
+                                      " gönderildi (sim)", taraf=taraf, onem=2,
                              veri={"sol": parca, "talep": c["id"], "kalan": kalan - parca})
                 continue
+            if time.time() - float(self.db.meta("ana_cuzdan_degisti") or 0) < 12 * 3600:
+                continue                          # 12 Kas güvenlik: çekim adresi yeni değişti -> gerçek çekim 12 sa bekler
             if taraf == "spot":
                 if self.yurutucu.ucusta:
                     continue
+                hedef = self.ayar.get("anahtar.ana_cuzdan") or ""
+                if not hedef:
+                    self._cekim_hata(c, "ana cüzdan adresi tanımlı değil")
+                    continue
                 try:
-                    r = await self.yurutucu.aktar(c["hedef"], parca)
+                    r = await self.yurutucu.aktar(hedef, parca, ek={"cekim_id": c["id"]})
                 except Exception as e:  # noqa: BLE001
-                    self.db.x("UPDATE cekim SET notlar=?, son_ts=? WHERE id=?", (str(e)[:200], time.time(), c["id"]))
+                    self._cekim_hata(c, str(e)[:200])
                     continue
                 if r["durum"] == "tamam":
                     self.kasa.cekim_kaydet(c, parca, imza=r.get("imza"))
                     self.db.olay("cekim", f"spot: ana cüzdana {parca:.4f} SOL gönderildi", taraf="spot", onem=3,
                                  veri={"sol": parca, "imza": r.get("imza")})
+                    try:
+                        bal = await self.yurutucu.bakiye()
+                        if bal is not None:
+                            self.kasa.zincir_bakiye["spot"] = bal
+                    except Exception:  # noqa: BLE001
+                        pass
+                elif r["durum"] == "belirsiz":
+                    self.db.olay("cekim", f"spot: {parca:.4f} SOL aktarımının onayı gecikti; zincirde sonuçlanınca kayda "
+                                 "geçecek (yeniden gönderilmez)", taraf="spot", onem=2, veri={"imza": r.get("imza")})
             else:
-                self.db.x("UPDATE cekim SET notlar=? WHERE id=?",
-                          ("kaldıraç çekimi: Hyperliquid -> Arbitrum USDC -> köprü (Finans odasında adım adım)", c["id"]))
+                # 11 Kas: eski sürümden kalmış gerçek kaldıraç talebi -> kapat, yol tarifi
+                from .kasa import KAL_CEKIM_YOL
+                self.db.x("UPDATE cekim SET durum='iptal', notlar=?, son_ts=? WHERE id=?",
+                          (KAL_CEKIM_YOL[:200], time.time(), c["id"]))
+
+    def _cekim_hata(self, c: dict, hata: str):
+        """Çekim gönderilemedi: not yazılır, aynı hata için yalnız bir kez olay (Telegram) çıkar."""
+        eski = c.get("notlar") or ""
+        yeni = ("fazla para · " + hata) if eski.startswith("fazla para") else hata     # fazla işareti korunur
+        if eski != yeni:
+            self.db.olay("cekim", f"Çekim #{c['id']} gönderilemedi: {hata}", taraf=c["taraf"], onem=3)
+        self.db.x("UPDATE cekim SET notlar=?, son_ts=? WHERE id=?", (yeni, time.time(), c["id"]))
 
     async def bakiye_guncelle(self):
         if self.ayar.get("genel.mod_spot") == "gercek" and self.spot_cuzdan.var():
             try:
-                self.kasa.zincir_bakiye["spot"] = await self.yurutucu.bakiye()
+                self.kasa.zincir_bakiye["spot"] = await self.yurutucu.kasa_bakiye()     # v3: hesap biriminde (USDC / SOL)
                 self._bakiye_hata = 0
+                if self.kasa.birim("spot") == "USDC":
+                    # USDC kasada SOL yalnız gaz: biterse satış da gönderilemez -> 6 saatte bir uyarı
+                    gaz = await self.yurutucu.bakiye()
+                    esik = float(self.ayar.get("spot.gaz_uyari_sol") or 0.05)
+                    if gaz is not None and gaz < esik and time.time() - getattr(self, "_gaz_uyari_ts", 0.0) > 6 * 3600:
+                        self._gaz_uyari_ts = time.time()
+                        self.db.olay("uyari", f"Spot cüzdanında gaz için SOL azaldı: {gaz:.4f} SOL (< {esik:g}). Bitince alım "
+                                              "ve SATIŞ gönderilemez; cüzdana SOL ekleyin.", taraf="spot", onem=3)
             except Exception as e:  # noqa: BLE001
                 # 24 Eki: gerçek modda kasa eski bakiyeyle hesaplanırken sessiz kalınmaz (10 dk'da bir uyarı)
                 self._bakiye_hata = getattr(self, "_bakiye_hata", 0) + 1
                 if self._bakiye_hata % 10 == 1:
                     log.warning("spot zincir bakiyesi okunamadı (%d. kez, kasa son bilinen bakiyeyle): %s", self._bakiye_hata, e)
+        # 10 Kas: kaldıraç gerçek kasası da hesaptan okunur (Hyperliquid hesap değeri = teminatlar + açık K/Z + serbest USDC).
+        # Önceden hiç okunmuyordu: kasa "geçişteki değer + defter K/Z" idi (kasa.ozet notu).
+        if self.ayar.get("genel.mod_kaldirac") == "gercek" and self.kal_cuzdan.adres:
+            try:
+                from .hl.api import hesap_degeri
+                hd = await self.hl.durum(self.kal_cuzdan.adres)
+                v = hesap_degeri(hd)
+                onceki = self.kasa.zincir_bakiye.get("kaldirac")
+                # 0 = yanıt ayrıştırılamadı sayılır; bilinen son değer korunur. 11 Kas: yanıt geçerli (marginSummary var) ve
+                # defterde açık gerçek pozisyon yoksa 0 gerçektir (hesap tümüyle çekildi) -> önceden kasa eski değerde kalıyordu
+                bos_hesap = isinstance(hd, dict) and isinstance(hd.get("marginSummary"), dict) and not self.db.val(
+                    "SELECT COUNT(*) FROM pozisyon WHERE taraf='kaldirac' AND gercek=1 AND durum IN ('acik','aciliyor','belirsiz')",
+                    (), 0)
+                if bos_hesap and v <= 0:            # tek okumaya güvenilmez: 5 dk boyunca sürmeli
+                    ilk0 = getattr(self, "_kal_sifir_ts", 0.0) or time.time()
+                    self._kal_sifir_ts = ilk0
+                    bos_hesap = time.time() - ilk0 >= 300
+                else:
+                    self._kal_sifir_ts = 0.0
+                if v > 0 or not onceki or bos_hesap:
+                    self.kasa.zincir_bakiye["kaldirac"] = v
+                self._kal_bakiye_hata = 0
+            except Exception as e:  # noqa: BLE001
+                self._kal_bakiye_hata = getattr(self, "_kal_bakiye_hata", 0) + 1
+                if self._kal_bakiye_hata % 10 == 1:
+                    log.warning("Hyperliquid hesap değeri okunamadı (%d. kez, kasa son bilinen değerle): %s", self._kal_bakiye_hata, e)
+
+    async def kal_yatirma_tara(self):
+        """10 Kas: GERÇEK modda Hyperliquid hesabına dışarıdan giren/çıkan USDC kasa hareketi olarak yazılır (kâr/zarar sanılmaz).
+        Kaynak: userNonFundingLedgerUpdates. Tanınan türler: deposit, withdraw (+ücret), accountClassTransfer (spot <-> perp),
+        send / internalTransfer (USDC; perp hesabımıza gelen +, perp hesabımızdan giden −). Diğer türler (staking, ödül, spot
+        token transferi) perp teminatını değiştirmez ya da nadirdir: kayda yazılır, hesap ↔ defter farkı uyarısı ağ görevi görür."""
+        if self.ayar.get("genel.mod_kaldirac") != "gercek" or not self.kal_cuzdan.adres:
+            return
+        ben = self.kal_cuzdan.adres.lower()
+        son = int(self.db.meta("kal_yatirma_son") or 0)
+        if not son:                                     # ilk çalışma: geçmiş alınmaz (geçiş anındaki hesap değeri zaten yatırım)
+            self.db.meta_yaz("kal_yatirma_son", int(time.time() * 1000))
+            return
+        try:
+            L = await self.hl.info({"type": "userNonFundingLedgerUpdates", "user": ben, "startTime": son + 1}) or []
+        except Exception:  # noqa: BLE001
+            return
+        su = await self.fiyat.sol_usd()
+        en_son = son
+        for x in sorted((x for x in L if isinstance(x, dict)), key=lambda x: x.get("time") or 0):
+            ts_ms = int(x.get("time") or 0)
+            if ts_ms <= son:
+                continue
+            en_son = max(en_son, ts_ms)
+            d = x.get("delta") or {}
+            usd = kal_defter_usd(d, ben)
+            if usd is None:
+                log.info("Hyperliquid defter kaydı (kasa hareketi sayılmadı): %s", str(d)[:160])
+                continue
+            if abs(usd) < 0.01:
+                continue
+            tur = "yatirma" if usd > 0 else "cekim"
+            self.db.ekle("kasa_hareket", dict(ts=ts_ms / 1000, taraf="kaldirac", tur=tur, sol=usd / su if su else 0, usd=usd,
+                                              mod="gercek", notlar=f"Hyperliquid {d.get('type')}", imza=x.get("hash")))
+            self.db.olay("cekim" if usd < 0 else "sistem", f"Hyperliquid hesabına dışarıdan {'yatırma' if usd > 0 else 'çekim'}: "
+                         f"{abs(usd):,.2f} $", "kaldirac", onem=3)
+        if en_son > son:
+            self.db.meta_yaz("kal_yatirma_son", en_son)
 
     async def hesap_mutabakat(self):
         """24 Eki: GERÇEK modda kendi hesaplarımız ↔ defter (yalnız uyarı, kendiliğinden işlem yapmaz; aynı sorun 6 sa'te bir).
@@ -523,7 +1022,9 @@ class Motor:
         sorunlar = []
         if self.ayar.get("genel.mod_kaldirac") == "gercek" and self.kal_cuzdan.adres:
             from .hl.api import pozisyonlar
-            st = pozisyonlar(await self.hl.durum(self.kal_cuzdan.adres))
+            hd = await self.hl.durum(self.kal_cuzdan.adres)
+            gecerli = isinstance(hd, dict) and isinstance(hd.get("assetPositions", hd.get("marginSummary")), (list, dict))
+            st = pozisyonlar(hd)
             defter: dict[str, float] = {}
             askida = {r["varlik"] for r in self.db.q(
                 "SELECT varlik FROM pozisyon WHERE taraf='kaldirac' AND defter='ana' AND gercek=1 AND (durum IN"
@@ -531,14 +1032,46 @@ class Motor:
             for p in self.db.q("SELECT varlik, yon, kalan FROM pozisyon WHERE taraf='kaldirac' AND defter='ana'"
                                " AND gercek=1 AND durum='acik'"):
                 defter[p["varlik"]] = defter.get(p["varlik"], 0.0) + (p["kalan"] or 0) * (1 if p["yon"] == "long" else -1)
+            yok = dict(self.db.meta("kal_borsa_yok", {}) or {})
+            yok_yeni = {}
             for coin in (set(defter) | set(st)) - askida:
                 h, d = (st.get(coin) or {}).get("szi") or 0.0, defter.get(coin, 0.0)
+                if abs(h) < 1e-12 and abs(d) > 0 and gecerli:
+                    # 11 Kas: defterde açık, borsada hiç yok (borsa likidasyonu / ADL / elle kapatma). Önceden yalnız uyarı:
+                    # pozisyon 48 sa'e dek 'açık' görünüyor, seçim karnesi yanlış veriyle çalışıyordu. İki okuma (≥4 dk) sonra
+                    # kapatma sırasına alınır; masa borsada olmadığını görüp kapanışı borsa dolumlarından yazar.
+                    ilk = float(yok.get(coin) or time.time())
+                    yok_yeni[coin] = ilk
+                    if time.time() - ilk >= 240:
+                        # yalnız borsada gerçek kapanış dolumu varsa (yanlış/eksik yanıtla açık pozisyon defterden düşmesin)
+                        ps = self.db.q("SELECT * FROM pozisyon WHERE taraf='kaldirac' AND defter='ana' AND gercek=1"
+                                       " AND durum='acik' AND varlik=?", (coin,))
+                        if ps and await self.kal_masa._borsa_kapanis(ps[0]):
+                            for p in ps:
+                                self.kal_masa._kapat_bekle(p, "borsada_yok")
+                            self.db.olay("uyari", f"Kaldıraç: {coin} Hyperliquid hesabında yok (borsa kapatmış: likidasyon / ADL / "
+                                         "elle); defter borsa dolumlarıyla kapatılıyor", taraf="kaldirac", onem=3)
+                            yok_yeni.pop(coin, None)
+                            continue
+                        sorunlar.append(("kaldirac", coin, f"{coin} defterde açık, Hyperliquid hesabında yok ve kapanış dolumu "
+                                                           "bulunamadı (elle bakılmalı)"))
+                    continue
                 if abs(h - d) > 0.02 * max(abs(h), abs(d), 1e-12):
                     sorunlar.append(("kaldirac", coin, f"Hyperliquid hesabında {coin} {h:+.6g}, defterde {d:+.6g}"))
+            if yok or yok_yeni:
+                self.db.meta_yaz("kal_borsa_yok", yok_yeni)
+            # 10 Kas: kasa mutabakatı — hesap değeri ile defterden hesaplanan kasa %2'den (en az 2 $) farklıysa uyarı
+            # (kayıtsız yatırma/çekme, fonlama tahmini sapması, defter dışı işlem)
+            kasa = getattr(self, "kasa", None)
+            hesap = kasa.zincir_bakiye.get("kaldirac") if kasa else None
+            defter_usd = kasa.ozet("kaldirac").get("defter_usd") if hesap is not None else None
+            if hesap is not None and defter_usd is not None and not askida and abs(hesap - defter_usd) > max(2.0, 0.02 * abs(hesap)):
+                sorunlar.append(("kaldirac", "kasa", f"Hyperliquid hesap değeri {hesap:,.2f} $, defter kasası {defter_usd:,.2f} $ "
+                                                     f"(fark {hesap - defter_usd:+,.2f} $); işlem tutarı hesap değerine göre"))
         if self.ayar.get("genel.mod_spot") == "gercek" and self.spot_cuzdan.var() and not self.yurutucu.ucusta:
             acik = {r["varlik"] for r in self.db.q("SELECT varlik FROM pozisyon WHERE taraf='spot' AND defter='ana'"
                                                    " AND gercek=1 AND durum IN ('acik','aciliyor','belirsiz')")}
-            cuzdan = {t["mint"] for t in await self.yurutucu.tokenlar() if t["ham"] > 0} - {WSOL_MINT}
+            cuzdan = {t["mint"] for t in await self.yurutucu.tokenlar() if t["ham"] > 0} - {WSOL_MINT, USDC_MINT}
             bizim = {r["varlik"] for r in self.db.q("SELECT DISTINCT varlik FROM pozisyon WHERE taraf='spot' AND gercek=1")}
             for mint in (cuzdan - acik) & bizim:            # gönderilen spam/airdrop tokenları sayılmaz
                 sorunlar.append(("spot", mint, f"cüzdanda {mint[:6]}… tokenı var ama açık pozisyon yok (sahipsiz)"))
@@ -575,7 +1108,7 @@ class Motor:
         if geri > 0:
             self.db.olay("sistem", f"spot: boş token hesapları kapatıldı, ~{geri:.4f} SOL kira geri alındı", taraf="spot",
                          onem=1, veri={"sol": geri})
-            self.kasa.zincir_bakiye["spot"] = await self.yurutucu.bakiye()
+            self.kasa.zincir_bakiye["spot"] = await self.yurutucu.kasa_bakiye()
 
     async def yatirma_tara(self):
         """Gerçek modda spot cüzdanına DIŞARIDAN gelen/giden SOL: yatırma/çekim olarak kaydedilir (kâr sanılmaz).
@@ -583,27 +1116,68 @@ class Motor:
         if self.ayar.get("genel.mod_spot") != "gercek" or not self.spot_cuzdan.adres:
             return
         w = self.spot_cuzdan.adres
+        usdc = self.kasa.birim("spot") == "USDC"
+        if usdc:
+            # v3: dışarıdan USDC aktarımı cüzdan adresinin değil USDC token hesabının imza geçmişinde görünür
+            from .zincir.ayristir import ata_adresi
+            tara, anahtar = ata_adresi(w, USDC_MINT), "yatirma_son_imza:usdc"
+        else:
+            tara, anahtar = w, "yatirma_son_imza"
+        son = self.db.meta(anahtar)
+        # 11 Kas: yalnız son 15 imza okunuyordu (yoğun dönemde yatırma pencere dışında kalıp kâr sanılırdı) -> 'until' ile
+        # son işlenen imzaya kadar sayfalanır (en çok 5 × 100)
+        yeniler, once = [], None
         try:
-            imzalar = await self.rpc.call("getSignaturesForAddress", [w, {"limit": 15}]) or []
+            for _ in range(5):
+                opt = {"limit": 100, **({"until": son} if son else {}), **({"before": once} if once else {})}
+                sayfa = await self.rpc.call("getSignaturesForAddress", [tara, opt]) or []
+                yeniler += sayfa
+                if len(sayfa) < 100 or not son:
+                    break
+                once = sayfa[-1]["signature"]
         except Exception:  # noqa: BLE001
             return
-        son = self.db.meta("yatirma_son_imza")
-        yeniler = []
-        for x in imzalar:
-            if x["signature"] == son:
-                break
-            yeniler.append(x)
+        yeniler = [x for x in yeniler if x["signature"] != son]
         if not yeniler:
             return
         bizim = {r["imza"] for r in self.db.q("SELECT imza FROM islem WHERE gercek=1 AND imza IS NOT NULL AND ts>=?",
                                               (time.time() - 3 * 86400,))}
+        islenen = son
         for x in reversed(yeniler):
             if x.get("err") or x["signature"] in bizim or not son:
+                islenen = x["signature"]
                 continue
             tx = await self.rpc.tx(x["signature"])
             if not tx:
+                # 11 Kas: okunamayan imza atlanmaz; işaretçi burada kalır, sonraki turda yeniden. 20 turda da okunamazsa
+                # (yedek RPC hiç göstermiyor) bir kez uyarılıp geçilir — yoksa sonraki tüm yatırmalar sonsuza dek beklerdi
+                tk = dict(self.db.meta("yatirma_takili", {}) or {})
+                n = int(tk.get(x["signature"]) or 0) + 1
+                if n < 20:
+                    self.db.meta_yaz("yatirma_takili", {x["signature"]: n})
+                    break
+                self.db.olay("uyari", f"Spot cüzdan işlemi {x['signature'][:8]}… okunamadı; dışarıdan yatırma/çekme ise kasaya "
+                             "elle bakılmalı", "spot", onem=3)
+                self.db.meta_yaz("yatirma_takili", {})
+                islenen = x["signature"]
                 continue
+            islenen = x["signature"]
             meta = tx.get("meta") or {}
+            if usdc:
+                bals = [(-1, b) for b in meta.get("preTokenBalances") or []] + [(1, b) for b in meta.get("postTokenBalances") or []]
+                bizimki = [(i, b) for i, b in bals if b.get("owner") == w]
+                if any(b.get("mint") != USDC_MINT for _, b in bizimki):
+                    continue                              # başka token da oynadı: takas (kayıt dışı elle takas dahil), aktarım değil
+                from .zincir.ayristir import miktar as _miktar
+                d = sum(i * _miktar(b) for i, b in bizimki)
+                if abs(d) < 0.01:
+                    continue
+                tur = "yatirma" if d > 0 else "cekim"
+                self.db.ekle("kasa_hareket", dict(ts=time.time(), taraf="spot", tur=tur, sol=d, usd=d, mod="gercek",
+                                                  notlar="dışarıdan " + ("gelen" if d > 0 else "giden") + " USDC", imza=x["signature"]))
+                self.db.olay("cekim" if d < 0 else "sistem", f"Spot cüzdanına dışarıdan {'yatırma' if d > 0 else 'çekim'}: "
+                             f"{abs(d):.2f} USDC", "spot", onem=3)
+                continue
             if any(b.get("owner") == w for b in (meta.get("preTokenBalances") or []) + (meta.get("postTokenBalances") or [])):
                 continue
             from .zincir.ayristir import _sol_degisim
@@ -616,11 +1190,73 @@ class Motor:
                                               notlar="dışarıdan " + ("gelen" if d > 0 else "giden"), imza=x["signature"]))
             self.db.olay("cekim" if d < 0 else "sistem", f"Spot cüzdanına dışarıdan {'yatırma' if d > 0 else 'çekim'}: "
                          f"{abs(d):.4f} SOL", "spot", onem=3)
-        self.db.meta_yaz("yatirma_son_imza", imzalar[0]["signature"])
+        if islenen and islenen != son:
+            self.db.meta_yaz(anahtar, islenen)
 
     def nabiz(self):
+        # 11 Kas: gözetmen için kalp dosyası (olay döngüsünden yazılır: döngü donarsa güncellenmez). Gözetmen 10 dk'dan eski
+        # görürse motoru süreç ağacıyla öldürüp yeniden başlatır ve Telegram'a yazar (önceden donmuş motoru kimse fark etmiyordu).
+        try:
+            import json as _js
+            yol = VERI / "kalp.json"
+            gecici = yol.with_suffix(".tmp")
+            gecici.write_text(_js.dumps({"ts": time.time(), "pid": os.getpid()}), encoding="utf-8")
+            os.replace(gecici, yol)
+        except OSError:
+            pass
+        self.db_saglik()
         self.db.meta_yaz("nabiz", {"ts": time.time(), "surum": SURUM, "pid": os.getpid(),
                                    "baslangic": self.basladi})
+
+    DB_KURTAR_SN = 180      # 12 Kas: ana bağlantı bu kadar süredir yazamıyorsa açık işlem zorla geri alınır
+    DB_CIKIS_SN = 600       # hâlâ yazamıyorsa doğrudan Telegram + çıkış (gözetmen yeniden başlatır)
+
+    def db_saglik(self):
+        """12 Kas: kalp dosyası olay döngüsü canlıyken yazılıyordu; ana veritabanı bağlantısı 8 saat hiç yazamadığı halde
+        (sızmış işlem, eski anlık görüntü) gözetmen motoru sağlam sandı ve tüm uyarılar (Telegram dahil) aynı bozuk
+        veritabanından geçtiği için kimse haber alamadı. Bu bekçi veritabanına güvenmez: meta 'nabiz' her 20 sn yazıldığından
+        sağlıklı motorda son başarılı yazım en çok ~20 sn önce olur."""
+        if not self.db.yazma_hata:
+            return
+        sure = time.time() - self.db.son_yazma_ok
+        if sure > self.DB_CIKIS_SN:
+            metin = (f"etre motoru: ana veritabanına {sure / 60:.0f} dk'dır yazamıyor ({self.db.yazma_hata} başarısız yazım; "
+                     f"sinyal/işlem/Telegram durmuştu). Motor yeniden başlatılıyor.")
+            log.error(metin)
+            dogrudan_telegram(self.ayar, metin)
+            try:
+                (VERI / "motor_db_takildi.txt").write_text(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {metin}\n", encoding="utf-8")
+            except OSError:
+                pass
+            logging.shutdown()
+            os._exit(3)
+        if sure > self.DB_KURTAR_SN:
+            log.error("ana veritabanı %.0f sn'dir yazılamıyor (%d hata): açık işlem geri alınıyor", sure, self.db.yazma_hata)
+            self.db.kurtar()
+
+    async def dis_nabiz(self):
+        """11 Kas: genel.nabiz_url tanımlıysa dış izleme servisine ping (yalnız adres çağrılır, veri gönderilmez)."""
+        url = (self.ayar.get("genel.nabiz_url") or "").strip()
+        if not url.startswith("https://"):
+            return
+        # 12 Kas: nabız yalnız motor GERÇEKTEN çalışıyorsa: ana veritabanı yazabiliyor ve son 20 dk'da sinyal kaydedilmiş.
+        # Önceden süreç canlı olduğu sürece ping gidiyordu; 8 saatlik veritabanı takılmasında dış izleme de sessiz kaldı.
+        if self.db.yazma_hata and time.time() - self.db.son_yazma_ok > 120:
+            log.warning("dış nabız atlandı: ana veritabanı %d sn'dir yazamıyor", time.time() - self.db.son_yazma_ok)
+            return
+        son_sinyal = self.db.val("SELECT MAX(alinan_ts) FROM sinyal", vars=0) or 0
+        if time.time() - self.basladi > 1200 and time.time() - son_sinyal > 1200:
+            log.warning("dış nabız atlandı: %.0f dk'dır sinyal kaydedilmedi", (time.time() - son_sinyal) / 60)
+            return
+        try:
+            # 12 Kas: her 2 dk'da yeni istemci = yeni SSL bağlamı (0,15–1,4 sn, döngü üzerinde) -> tek kalıcı istemci
+            c = getattr(self, "_nabiz_c", None)
+            if c is None:
+                import httpx
+                c = self._nabiz_c = httpx.AsyncClient(timeout=10)
+            await c.get(url)
+        except Exception as e:  # noqa: BLE001
+            log.info("dış nabız gönderilemedi: %s", str(e)[:80])
 
     # ------------------------------------------------------------------ çalıştırma
     # ------------------------------------------------------------------ 24 Eki: bekçi, kalıcı zamanlama, bakım
@@ -702,6 +1338,19 @@ class Motor:
         log.info("yedek: %s (%s, %.0f sn)", dosya.name if dosya else "-", kontrol, time.time() - t0)
         if kontrol not in ("ok", "zaten var"):
             self.db.olay("uyari", f"Veritabanı bütünlük denetimi sorun buldu: {str(kontrol)[:200]}", onem=3)
+        # 10 Kas: arsiv.db hiç yedeklenmiyordu; artık 14 günden eski sinyaller (bekçi taşıyor), HL dolumları ve eski mumlar
+        # yalnız orada. Haftada bir, tek kopya (2,3 GB).
+        try:
+            klasor = VERI / "yedek"
+            eski = sorted(klasor.glob(f"{self.arsiv.yol.stem}_*.db"))
+            if not eski or time.time() - eski[-1].stat().st_mtime > 6.5 * 86400:
+                t1 = time.time()
+                d2, k2 = self.arsiv.yedekle(klasor, tut=1)
+                log.info("arşiv yedeği: %s (%s, %.0f sn)", d2.name if d2 else "-", k2, time.time() - t1)
+                if k2 not in ("ok", "zaten var"):
+                    self.db.olay("uyari", f"Arşiv veritabanı bütünlük denetimi sorun buldu: {str(k2)[:200]}", onem=3)
+        except Exception:  # noqa: BLE001
+            log.exception("arşiv yedeği alınamadı")
 
     async def calis(self):
         A = self.ayar
@@ -731,6 +1380,9 @@ class Motor:
         g(dongu("spot_lab", self.spot_lab.izle, 30, ilk=5), "spot_lab")
         g(dongu("kal_masa", self.kal_masa.izle, 5), "kal_masa")
         g(dongu("kal_lab", self.kal_lab.izle, 30, ilk=7), "kal_lab")
+        g(dongu("kal_uzlasi", self.kal_uzlasi.izle, 60, ilk=11), "kal_uzlasi")
+        g(dongu("kal_trend", self.kal_trend.tur, 300, ilk=30), "kal_trend")
+        g(dongu("kal_secim", self.kal_secim.tur, 1800, ilk=310), "kal_secim")
         g(dongu("kal_gecmis", self.kal_gecmis.tur, lambda: A.get("lab_kaldirac.gecmis_dk") * 60, ilk=150), "kal_gecmis")
         g(dongu("mum", self.fiyat.mum_yaz, 30), "mum")
         g(dongu("kasa", self._kasa_tur, 300, ilk=20), "kasa")
@@ -743,9 +1395,12 @@ class Motor:
         g(dongu("gecmis", self.kesif.gecmisler, 1200, ilk=300), "gecmis")
         g(self._kalici("hl_lider", self.kesif.hl_lider, lambda: A.get("lab_kaldirac.kesif_saat") * 3600, ilk=180), "hl_lider")
         g(dongu("hl_dogrula", self.kesif.hl_dogrula, 600, ilk=240), "hl_dogrula")
+        # 10 Kas: seçimli kopyanın puanladığı dolum arşivi artımlı güncellenir (dakikada 3 trader ≈ 60 ağırlık/dk)
+        g(dongu("hl_dolum", self.kesif.hl_dolum_guncelle, 60, ilk=200), "hl_dolum")
         g(dongu("cekim", self.cekim_isle, 30, ilk=30), "cekim")
         g(dongu("mutabakat", self.yurutucu.mutabakat, 20, ilk=15), "mutabakat")
         g(dongu("nabiz", self.nabiz, 20), "nabiz")
+        g(dongu("dis_nabiz", self.dis_nabiz, 120, ilk=60), "dis_nabiz")
         g(dongu("hizli_kadro", self._hizli_kadro, 20, ilk=30), "hizli_kadro")
         g(self._kalici("cuzdan_coz", self.kesif.cuzdan_coz, 7200, ilk=900), "cuzdan_coz")
         g(self._kalici("eslesme_geriye", self.eslesme.geriye, 7200, ilk=240), "eslesme_geriye")
@@ -756,7 +1411,7 @@ class Motor:
         g(dongu("belirsiz", self.spot_masa.belirsiz_coz, 30, ilk=20), "belirsiz")
         g(dongu("bakiye_mutabakat", self.spot_masa.bakiye_mutabakat, 600, ilk=180), "bakiye_mutabakat")
         # 24 Eki: kalıcı plan — ilk=420 iken 7 dk'dan sık yeniden başlatmada (24 Eki'de 81 başlatma) hiç çalışmıyordu
-        g(self._kalici("kal_mutabakat", self.kal_mutabakat, 300, ilk=420), "kal_mutabakat")
+        g(self._kalici("kal_mutabakat", self.kal_mutabakat, 300, ilk=150), "kal_mutabakat")   # 11 Kas: açılışta daha erken
         g(self._kalici("kolscan", self.kolscan_tur, lambda: A.get("kolscan.saat") * 3600, ilk=200), "kolscan")
         g(self._kalici("bakim", lambda: asyncio.to_thread(self.bakim), 86400, ilk=900), "bakim")
         g(self._kalici("yedek", lambda: asyncio.to_thread(self.yedek), 86400, ilk=600), "yedek")
@@ -765,10 +1420,16 @@ class Motor:
         self._bekci_baslat()
         g(dongu("fomo_gecmis", self.kesif.fomo_gecmis, 1200, ilk=500), "fomo_gecmis")
         g(dongu("yatirma", self.yatirma_tara, 120, ilk=60), "yatirma")
+        g(dongu("kal_yatirma", self.kal_yatirma_tara, 300, ilk=75), "kal_yatirma")
         g(self._kalici("kira_iade", self.kira_iade, 1800, ilk=900), "kira_iade")
         g(dongu("hesap_mutabakat", self.hesap_mutabakat, 600, ilk=300), "hesap_mutabakat")
         g(dongu("kalite", self.kalite.tur, 300, ilk=120), "kalite")
-        for kur in (self._ajanlar_kur, self._haberci_kur, self._sunucu_kur):
+        # 9 Kas: bekçiler (etre2/bekci.py) — saatte bir sinyal arşivi + gece 04:00 kural karnesi; 10 dk'da bir değişiklik bekçisi
+        g(dongu("bekci", self.bekci.saatlik, 3600, ilk=900), "bekci")
+        g(dongu("bekci_degisiklik", self.bekci.degisiklik, 600, ilk=60), "bekci_degisiklik")
+        # 3 Kas: WAL checkpoint ana bağlantıda kapalı (db.py) -> 30 sn'de bir iş parçacığında (olay döngüsünü kilitlemez)
+        g(dongu("wal", lambda: asyncio.to_thread(lambda: (self.db.checkpoint(), self.arsiv.checkpoint())), 30, ilk=45), "wal")
+        for kur in (self._arkaplan_kur, self._haberci_kur, self._sunucu_kur):
             try:
                 await kur()
             except Exception:  # noqa: BLE001
@@ -790,10 +1451,25 @@ class Motor:
             if k.son_tur == 0:
                 await asyncio.to_thread(k.tur)
 
-    async def _ajanlar_kur(self):
-        from .ajanlar import Ofis
-        self.ajanlar = Ofis(self)
-        self.gorev.baslat(self.ajanlar.calis(), "ajanlar")
+    async def _arkaplan_kur(self):
+        from .arkaplan import Arkaplan
+        self.arkaplan = Arkaplan(self)
+        self.gorev.baslat(self.arkaplan.calis(), "arkaplan")
+
+    def saglik(self) -> dict:
+        s = self.arkaplan.saglik() if self.arkaplan else {}
+        try:
+            s["risk"] = self.risk.ozet()               # v3: kanıt düzeyi ve boy çarpanı (/api/saglik)
+        except Exception:  # noqa: BLE001
+            log.debug("risk özeti alınamadı", exc_info=True)
+        return s
+
+    def ayar_komutu(self, degisiklik: dict, baslik: str = "Kullanıcı komutu") -> dict | None:
+        """Panel / Telegram ayar komutu: karar defterine yazılarak uygulanır (arka plan henüz kurulmadıysa doğrudan)."""
+        if self.arkaplan:
+            return self.arkaplan.ayar_komutu(degisiklik, baslik)
+        self.ayar.ayarla(degisiklik, kim=baslik)
+        return None
 
     async def _haberci_kur(self):
         from .telegram.bot import Haberci
@@ -806,8 +1482,20 @@ class Motor:
         await self.sunucu.baslat()
 
     async def kapat(self):
-        for t in list(self.gorev.set):
+        gorevler = list(self.gorev.set)
+        for t in gorevler:
             t.cancel()
+        # 12 Kas: iptal edilen görevlerin (gönderim sonrası iz yazımı gibi) temizlik kodu DB/istemciler kapanmadan çalışsın
+        if gorevler:
+            try:
+                await asyncio.wait(gorevler, timeout=5)
+            except Exception:  # noqa: BLE001
+                pass
+        if getattr(self, "_nabiz_c", None) is not None:
+            try:
+                await self._nabiz_c.aclose()
+            except Exception:  # noqa: BLE001
+                pass
         try:
             self.pump_akis.bellek_kaydet()            # 25 Eki: akış belleği (eldeki miktar, gürültü) yeniden başlatmada kaybolmasın
         except Exception:  # noqa: BLE001
@@ -824,6 +1512,34 @@ class Motor:
         await self.rpc.kapat()
         self.db.kapat()
         self.arsiv.kapat()
+
+
+def kal_defter_usd(d: dict, ben: str) -> float | None:
+    """Hyperliquid defter kaydının (userNonFundingLedgerUpdates delta) PERP hesabımıza USDC etkisi: + giren, − çıkan,
+    0 = etkisiz, None = tanınmayan tür. Biçim 10 Kas'ta canlı yanıtla doğrulandı (send, withdraw, spotTransfer, ...)."""
+    def f(k):
+        try:
+            return float(d.get(k) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    tur = d.get("type")
+    ben = (ben or "").lower()
+    if tur == "deposit":
+        return f("usdc")
+    if tur == "withdraw":
+        return -(f("usdc") + f("fee"))
+    if tur == "accountClassTransfer":                   # spot <-> perp, aynı hesap
+        return f("usdc") if d.get("toPerp") else -f("usdc")
+    if tur in ("send", "internalTransfer"):
+        if tur == "send" and str(d.get("token") or "USDC").upper() != "USDC":
+            return 0.0
+        tutar = f("usdc") or f("usdcValue") or f("amount")
+        giren = str(d.get("destination") or "").lower() == ben and (tur == "internalTransfer" or d.get("destinationDex", "") == "")
+        cikan = str(d.get("user") or "").lower() == ben and (tur == "internalTransfer" or d.get("sourceDex", "") == "")
+        return (tutar if giren else 0.0) - ((tutar + f("fee")) if cikan else 0.0)
+    if tur in ("spotTransfer", "cStakingTransfer", "borrowLend", "spotGenesis", "vaultCreate"):
+        return 0.0                                      # perp teminatına dokunmaz
+    return None
 
 
 def oncelik_ver():
@@ -876,6 +1592,14 @@ def ana():
     m = Motor()
     loop = asyncio.new_event_loop()
     asyncio.set_event_loop(loop)
+
+    def istisna(lp, ctx):
+        # 29 Eki: Windows proactor, karşı taraf (panel zaman aşımı, WS kopması) bağlantıyı kesince kapanışta
+        # ConnectionResetError basıyor (CPython bilinen hatası, zararsız) — kayıtta yüzlerce sahte ERROR üretiyordu.
+        if isinstance(ctx.get("exception"), ConnectionResetError) and "_call_connection_lost" in str(ctx.get("handle", "")):
+            return
+        lp.default_exception_handler(ctx)
+    loop.set_exception_handler(istisna)
 
     def dur(*_):
         for t in asyncio.all_tasks(loop):

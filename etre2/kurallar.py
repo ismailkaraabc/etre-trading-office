@@ -19,6 +19,8 @@ class SpotKural:
     stop: float = 0.30
     ana_x: float = 1.5
     ana_oran: float = 2 / 3
+    erken_kar_x: float = 0.0
+    erken_kar_oran: float = 0.30
     merdiven: tuple = ((3.0, 0.5), (6.0, 0.5), (12.0, 1.0))
     zirve_dusus: float = 0.0
     zirve_kur: float = 1.2
@@ -42,6 +44,7 @@ class KaldiracKural:
     maks_saat: float = 168
     ayna: bool = True
     maks_kaldirac: float = 5.0
+    lik_pay: float = 0.70           # 28 Eki: stop en çok likidasyon mesafesinin bu payı (0 = kırpma yok)
 
 
 def _kademe(liste) -> tuple:
@@ -54,6 +57,8 @@ def _kademe(liste) -> tuple:
 def spot_kural(ayar) -> SpotKural:
     s = ayar["spot"]
     return SpotKural(stop=s["stop_pct"] / 100, ana_x=s["ana_para_x"], ana_oran=s["ana_para_oran"],
+                     erken_kar_x=float(s.get("erken_kar_x") or 0.0),
+                     erken_kar_oran=float(s.get("erken_kar_oran") or 0.30),
                      merdiven=tuple((float(a), float(b)) for a, b in s["merdiven"]),
                      zirve_dusus=s["zirve_dusus_pct"] / 100, zirve_kur=s["zirve_kur_x"],
                      zirve_ana_sonra=s["zirve_ana_para_sonra"], sureli_stop=_kademe(s["sureli_stop"]),
@@ -66,16 +71,62 @@ def kaldirac_kural(ayar) -> KaldiracKural:
     return KaldiracKural(stop=k["stop_marj_pct"] / 100, ana_r=k["ana_para_marj_pct"] / 100, ana_oran=k["ana_para_oran"],
                          zirve_kur=k["zirve_kur_marj_pct"] / 100, zirve_dusus=k["zirve_dusus_pct"] / 100,
                          sureli_stop=_kademe(k["sureli_stop"]), sureli_kar=_kademe(k["sureli_kar"]),
-                         maks_saat=k["maks_saat"], ayna=k["ayna_satis"], maks_kaldirac=k["maks_kaldirac"])
+                         maks_saat=k["maks_saat"], ayna=k["ayna_satis"], maks_kaldirac=k["maks_kaldirac"],
+                         lik_pay=k["stop_lik_pct"] / 100)
+
+
+def kaldirac_trend(K: KaldiracKural, maks_saat: float = float("inf")) -> KaldiracKural:
+    """5 Kas: trend pozisyonunda çıkış yalnız yön değişimi (kaldirac/trend.py) ve likidasyon.
+    6 Kas: seçimli kopya aynı kural + maks_saat; kapanışı trader verir (masa.olay)."""
+    sonsuz = float("inf")
+    return replace(K, stop=sonsuz, ana_r=sonsuz, zirve_kur=sonsuz, sureli_stop=(), sureli_kar=(), maks_saat=maks_saat, ayna=False)
+
+
+def kaldirac_tavan(istek: float | None, ust: float, maks_kaldirac: float | None, maks_alti: float = 0.0) -> float:
+    """Ana masa kaldıracı: trader'ın kaldıracı, ayar tavanı ve coin'in HL en yüksek kaldıracının maks_alti altı.
+    13 Kas (SOPH 3x/maks 3x likidasyonu, −16,82 $): ana masadaki 4 likidasyonun 4'ü, lab'daki 53'ün 52'si kaldıraç = coin maks
+    olan pozisyonlarda — bakım teminatı 1/(2·maks) olduğundan likidasyon mesafesi 1/kaldıraç − 1/(2·maks) (3x/maks 3: %16,7;
+    2x/maks 3: %33). En az 1x."""
+    maks = float(maks_kaldirac or 20)
+    if maks_alti > 0:
+        maks = maks - float(maks_alti)
+    return max(1.0, min(float(istek or 1), float(ust), maks))
+
+
+def secim_stop(K: KaldiracKural, kaldirac: float | None, maks_kaldirac: float | None, fiyat_pct: float) -> KaldiracKural:
+    """13 Kas: seçimli kopyaya fiyat bazlı stop (önce stop yoktu; SOPH −%100). Trader çapraz teminatla zarardaki pozisyonu
+    taşıyabilir, biz izole teminatla taşıyamayız. Stop fiyatın fiyat_pct aleyhe gitmesi = teminatın fiyat_pct × kaldıraç'ı;
+    likidasyona yakınsa stop_kirp ile likidasyon mesafesinin lik_pay'ına çekilir. Kanıt: lab'da stop30'un tetiklendiği 498
+    pozisyonda stopsuz (ayna_saf) kola göre +25,3 r (iki yarıda +8,0 / +17,3); 3x'te (fiyatta %10) 72 pozisyonda +13,5 r."""
+    if fiyat_pct <= 0:
+        return K
+    K = replace(K, stop=fiyat_pct / 100.0 * max(1.0, float(kaldirac or 1)))
+    return kaldirac_stop_kirp(K, kaldirac, maks_kaldirac)
+
+
+def kaldirac_stop_kirp(K: KaldiracKural, kaldirac: float | None, maks_kaldirac: float | None) -> KaldiracKural:
+    """28 Eki: coin'in en yüksek kaldıracıyla açılan pozisyonda likidasyon teminatın ~%50 zararında (HL bakım
+    teminatı = 1/(2·maks)) -> stop %50 hiç tetiklenmiyordu (INIT 3x/maks 3x: −%100, stop30 kolu −%33). Stop,
+    likidasyon mesafesinin (r cinsinden 1 − bakım·kaldıraç) lik_pay katını geçemez."""
+    if K.lik_pay <= 0:
+        return K
+    mm = 1.0 / (2.0 * max(1.0, float(maks_kaldirac or 20)))
+    tavan = K.lik_pay * (1.0 - mm * max(1.0, float(kaldirac or 1)))
+    return replace(K, stop=tavan) if K.stop > tavan else K
 
 
 def spot_kollar(K: SpotKural) -> dict[str, SpotKural]:
     """Lab'da paralel ölçülen spot varyantları ('ana' = yürürlükteki kural)."""
     return {
         "ana": K,
+        # 29 Eki: ana kuralın aynısı, giriş fiyatı ana masanın Jupiter teklifi (lab.py _kopya); gölge açılırken eklenmez
+        "kopya": K,
         "zirve30": replace(K, zirve_dusus=0.30, zirve_ana_sonra=True),
         "zirve50": replace(K, zirve_dusus=0.50, zirve_ana_sonra=False),
         "tp_erken": replace(K, sureli_kar=((3, 0.10), (6, 0.05), (12, 0.01))),
+        # 4 Kas: ana süreli kâr tp_erken takvimine geçti (aktif kural alt kümesi n87: tp_erken +%13,9 vs eski +%12,4, iki yarıda
+        # da önde). Eski geniş takvim karşılaştırma için ölçülmeye devam eder.
+        "tp_genis": replace(K, sureli_kar=((12, 0.10), (24, 0.05), (36, 0.03), (48, 0.01))),
         "stop40": replace(K, stop=0.40),
         "ana2x": replace(K, ana_x=2.0, ana_oran=0.5, merdiven=((4, 0.5), (8, 0.5), (16, 1.0))),
         "sure_yok": replace(K, sureli_stop=(), sureli_kar=()),
@@ -86,14 +137,21 @@ def spot_kollar(K: SpotKural) -> dict[str, SpotKural]:
         # 24 Eki: ana kural geniş zamana geçti; eski kısa süreli kural karşılaştırma için ölçülmeye devam eder
         "sure_eski": replace(K, sureli_stop=((1, 0.20), (2, 0.10), (4, 0.05)),
                              sureli_kar=((6, 0.10), (12, 0.05), (18, 0.03), (24, 0.01))),
+        # 9 Kas: 8 Kas'ta ana masaya kanıtsız giren erken kâr (1,35x'te %30 sat) ana masadan alındı, burada ölçülür
+        "erken35": replace(K, erken_kar_x=1.35, erken_kar_oran=0.30),
+        # 9 Kas: ana kuralın aynısı, giriş trader alımından sonraki 5 dk içinde %3 geri çekilmede (spot/lab.py dip_karar);
+        # geri çekilme gelmezse kol açılmaz. Gölge açılınca değil, tetiklenince eklenir (lab.SONRADAN).
+        "dip3": K,
     }
 
 
 def kaldirac_kollar(K: KaldiracKural) -> dict[str, KaldiracKural]:
     return {
         "ana": K,
-        "ayna_saf": replace(K, stop=0.9, ana_r=99, zirve_kur=99, sureli_stop=(), sureli_kar=()),
+        "ayna_saf": replace(K, stop=0.9, ana_r=99, zirve_kur=99, sureli_stop=(), sureli_kar=(), lik_pay=0.0),
         "stop30": replace(K, stop=0.30),
+        # 29 Eki: ana stop %30'a geçti -> eski %50 kuralı karşılaştırma için ölçülür
+        "stop50": replace(K, stop=0.50),
         "zirve_yok": replace(K, zirve_kur=99),
         # 26 Eki: yalnız süreli stop kapalı (süreli kâr, stop, maks_saat aynı) — ön kayıt araclar/ileri_test_sure_yok_kal_v1.json
         "sure_yok": replace(K, sureli_stop=()),
@@ -114,6 +172,7 @@ class Durum:
     kalan: float = 1.0              # başlangıç miktarına oran
     gelen: float = 0.0              # spot: satılan kısımlardan dönen / maliyet ; kaldıraç: gerçekleşen r
     ana: bool = False
+    erken: bool = False             # kademeli erken kâr alındı mı
     mer: int = 0
     zirve: float = 1.0              # spot: en yüksek x ; kaldıraç: en yüksek r
     bitti: bool = False
@@ -122,12 +181,12 @@ class Durum:
     olaylar: list = field(default_factory=list)
 
     def js(self) -> dict:
-        return {"k": round(self.kalan, 6), "g": round(self.gelen, 6), "a": int(self.ana), "m": self.mer,
+        return {"k": round(self.kalan, 6), "g": round(self.gelen, 6), "a": int(self.ana), "e": int(self.erken), "m": self.mer,
                 "z": round(self.zirve, 6), "b": int(self.bitti), "n": self.neden, "s": self.sonuc}
 
     @classmethod
     def yukle(cls, d: dict) -> "Durum":
-        return cls(kalan=d.get("k", 1.0), gelen=d.get("g", 0.0), ana=bool(d.get("a")), mer=int(d.get("m", 0)),
+        return cls(kalan=d.get("k", 1.0), gelen=d.get("g", 0.0), ana=bool(d.get("a")), erken=bool(d.get("e")), mer=int(d.get("m", 0)),
                    zirve=d.get("z", 1.0), bitti=bool(d.get("b")), neden=d.get("n"), sonuc=d.get("s"))
 
 
@@ -150,9 +209,18 @@ def spot_adim(D: Durum, x: float, yas_saat: float, K: SpotKural) -> list[tuple[s
     if x <= 1 - K.stop:
         sat("stop", 1.0, x)
         return out
+    if K.erken_kar_x > 1.0 and not D.erken and not D.ana and x >= K.erken_kar_x:
+        D.erken = True
+        sat("erken_kar", K.erken_kar_oran, x)
     if not D.ana and x >= K.ana_x:
         D.ana = True
-        sat("ana_para", K.ana_oran, x)
+        if D.erken:
+            kalan_ihtiyac = max(0.0, 1.0 - D.gelen)
+            sat_oran = min(1.0, kalan_ihtiyac / (D.kalan * x)) if D.kalan * x > 0 else 0.0
+            if sat_oran > 0.01:
+                sat("ana_para", sat_oran, x)
+        else:
+            sat("ana_para", K.ana_oran, x)
     while not D.bitti and D.mer < len(K.merdiven) and x >= K.merdiven[D.mer][0]:
         seviye, oran = K.merdiven[D.mer]
         D.mer += 1
@@ -241,13 +309,17 @@ def kaldirac_adim(D: Durum, r_acik: float, yas_saat: float, K: KaldiracKural, li
     return out
 
 
-NEDEN_TR = {
+NEDEN_TR = {"uzlasi_sure": "uzlaşı süresi doldu", "trend_don": "trend yönü değişti",
     "stop": "stop", "ana_para": "ana para alındı", "zirve": "zirveden düşüş", "sureli_stop": "süreli stop",
     "sureli_kar": "süreli kâr", "maks_sure": "en uzun süre doldu", "trader_satti": "trader sattı",
     "ayna": "trader kısmen sattı", "likidasyon": "likidasyon", "trader_kapatti": "trader kapattı",
-    "trader_azaltti": "trader azalttı", "elle": "elle", "kar_3x": "3x kâr satışı", "kar_6x": "6x kâr satışı",
+    "trader_azaltti": "trader azalttı", "kar_3x": "3x kâr satışı", "kar_6x": "6x kâr satışı",
     "kar_12x": "12x kâr satışı", "kar_4x": "4x kâr satışı", "kar_8x": "8x kâr satışı", "kar_16x": "16x kâr satışı",
     "fiyat_yok": "fiyat alınamadı (değersiz)", "yon_degisti": "trader yön değiştirdi", "elle_kar": "kullanıcı: kârdayken kapat", "elle": "kullanıcı: elle kapatıldı",
+    "hacim_bosaldi": "hacim boşalması (erken çıkış)",
+    "erken_kar": "kademeli erken kâr satışı",
+    "yogun_arz": "aşırı yoğun arz (tek cüzdanda yüksek pay)",
+    "satilamaz": "satış rotası yok (sıfırlandı)", "cuzdanda_yok": "token cüzdanda yok",
 }
 
 

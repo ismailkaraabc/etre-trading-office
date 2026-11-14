@@ -12,6 +12,9 @@ from pathlib import Path
 KOK = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(KOK))
 
+import logging  # noqa: E402
+
+logging.getLogger().addHandler(logging.NullHandler())   # gerçek gozetmen.log kirlenmesin
 import calistir as C  # noqa: E402
 
 C.log.disabled = True                     # testin uyarıları gerçek gözetmen kaydına yazılmasın
@@ -52,6 +55,8 @@ class SahteSurec:
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
     C.KAPAT_ISTEK = Path(td) / "motor_kapat.istek"
+    C.KALP = Path(td) / "kalp.json"          # 11 Kas: gerçek kalp dosyası (canlı motorun pid'i) asla okunmasın
+    C.agac_oldur = lambda pid: None          # testte hiçbir süreç öldürülmez
     p = SahteSurec(True)
     C.durdur(p)
     ok(p.kod == 0 and not p.sonlandi and not C.KAPAT_ISTEK.exists(), "istek dinleyen motor düzgün kapandı, istek silindi")

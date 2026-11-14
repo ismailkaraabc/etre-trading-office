@@ -1,7 +1,7 @@
-// Sol ekran (1 · Genel): SPOT ve KALDIRAÇ blokları tek ekrana sığar (sayfa kaymaz; uzun liste blok içinde kayar).
+// Sol ekran (1 · Genel; 2 Kas muhasebe sütunları): SPOT ve KALDIRAÇ blokları tek ekrana sığar (sayfa kaymaz; uzun liste blok içinde kayar).
 "use strict";
 // çıkış nedenleri: kurallar.NEDEN_TR ile aynı (21 Eki: akışta ham kod görünüyordu)
-const CIKIS_TR = {"stop": "stop", "ana_para": "ana para alındı", "zirve": "zirveden düşüş", "sureli_stop": "süreli stop", "sureli_kar": "süreli kâr", "maks_sure": "en uzun süre doldu", "trader_satti": "trader sattı", "ayna": "trader kısmen sattı", "likidasyon": "likidasyon", "trader_kapatti": "trader kapattı", "trader_azaltti": "trader azalttı", "elle": "elle", "kar_3x": "3x kâr satışı", "kar_6x": "6x kâr satışı", "kar_12x": "12x kâr satışı", "kar_4x": "4x kâr satışı", "kar_8x": "8x kâr satışı", "kar_16x": "16x kâr satışı", "fiyat_yok": "fiyat alınamadı (değersiz)", "yon_degisti": "trader yön değiştirdi", "elle_kar": "kullanıcı: kârdayken kapat"};
+const CIKIS_TR = {"stop": "stop", "ana_para": "ana para alındı", "erken_kar": "erken kâr satışı", "hacim_bosaldi": "hacim boşalması", "zirve": "zirveden düşüş", "sureli_stop": "süreli stop", "sureli_kar": "süreli kâr", "maks_sure": "en uzun süre doldu", "trader_satti": "trader sattı", "ayna": "trader kısmen sattı", "likidasyon": "likidasyon", "trader_kapatti": "trader kapattı", "trader_azaltti": "trader azalttı", "elle": "elle", "kar_3x": "3x kâr satışı", "kar_6x": "6x kâr satışı", "kar_12x": "12x kâr satışı", "kar_4x": "4x kâr satışı", "kar_8x": "8x kâr satışı", "kar_16x": "16x kâr satışı", "fiyat_yok": "fiyat alınamadı (değersiz)", "yon_degisti": "trader yön değiştirdi", "elle_kar": "kullanıcı: kârdayken kapat"};
 // 24 Eki: bilinmeyen kodlar da okunur (kar_12x -> "12x kâr satışı", sure_yok -> "süre yok"); ham kod panelde görünmesin
 const cikisTr = (n) => CIKIS_TR[n] || (/^kar_(\d+)x$/.test(n || "") ? `${n.slice(4, -1)}x kâr satışı` : String(n || "").replace(/_/g, " "));
 const nedenSinif = (n) => (/stop|likidasyon/.test(n || "") ? "nd-eksi" : /^kar_|sureli_kar|zirve|ana_para/.test(n || "") ? "nd-arti" : "nd");
@@ -9,77 +9,119 @@ const ATLA_TR = {
   bant_ust: "fiyat trader'ın %1'den fazla üstünde", bant_alt: "fiyat trader'ın %2'den fazla altında",
   bant_bilinmiyor: "trader fiyatı bilinmiyor", gec_sinyal: "sinyal geç geldi", toz_alim: "trader alımı çok küçük", kalabalik: "kalabalık token (çok trader aldı)",
   tekrar_giris: "bu tokendan yeni çıkıldı", patlama_freni: "trader'a fren (çok hızlı alım)", trader_arada: "trader molada",
-  nakit_yok: "serbest nakit yok", maruziyet: "kasa tavanı dolu", deneme_tavani: "deneme tavanı dolu", trader_tavani: "trader payı dolu", marj_tavani: "kaldıraç teminat tavanı dolu", trader_poz_siniri: "trader'ın açık pozisyon sınırı", teklif_yok: "teklif alınamadı", fiyat_etkisi: "havuz sığ",
+  nakit_yok: "serbest nakit yok", maruziyet: "kasa tavanı dolu", deneme_tavani: "deneme tavanı dolu", trader_tavani: "trader payı dolu", marj_tavani: "kaldıraç teminat tavanı dolu", trader_poz_siniri: "trader'ın açık pozisyon sınırı", teklif_yok: "teklif alınamadı", fiyat_etkisi: "havuz sığ", riskli_token: "riskli token (rug koruması)", satilamaz: "geri satılamıyor", kural_buyuk: "kural: 3000$+ alım", kural_oran: "kural: alım havuzun %10+'ı", kural_bant: "kural: ek alım bandı",
   dondurulabilir: "dondurulabilir token", vergili_token: "vergili token", durduruldu: "girişler durduruldu",
+  yogun_arz: "aşırı yoğun arz (tek cüzdanda yüksek pay)",
   token_okunamadi: "token okunamadı", fiyat_yok: "fiyat yok",
+  dusuk_puan: "trader puanı düşük", dusen_trend: "token 12 saattir düşüyor", taze_degil: "tokende yakın zamanda büyük alım var",
+  ilk_alim_degil: "trader'ın ilk alımı değil", acik_var: "bu tokende açık işlem var", kucuk_alim: "alım kural eşiğinin altında",
+  dusuk_likidite: "likidite kural eşiğinin altında", secim_siniri: "seçimli kopya dolu", net_siniri: "long/short dengesi sınırı",
+  asiri_fonlama: "fonlama oranı aşırı", ters_yon_acik: "aynı coinde ters yönde işlem açık",
 };
 function satir(ic, ust, alt, sag, sagAlt, rk) {
   return `<div class="satir"${rk ? ` style="--renk:${rk}"` : ""}><span class="i ${ic || ""}"></span>
     <div class="a"><div class="u">${ust}</div>${alt ? `<div class="l">${alt}</div>` : ""}</div>
     <div class="s">${sag || ""}${sagAlt ? `<small>${sagAlt}</small>` : ""}</div></div>`;
 }
+// 29 Eki (kullanıcı: "57$'lık işlem %63 kârda ama 6$"): % kaldıraçta teminata göredir -> altında ham fiyat değişimi.
+// Renk işlemin yönüne göre (short'ta fiyat düşüşü kârdır).
+const fiyatDeg = (a, etiket = false) => (a.fiyat_deg == null ? "" :
+  `<small class="${renk(a.fiyat_deg * (a.yon === "short" ? -1 : 1))}" title="Fiyat değişimi (girişten bu yana)">${etiket ? "fiyat " : ""}${yuzde(a.fiyat_deg, 1)}</small>`);
+
 const Canli = {
   son: null,
+  _oncekiAcik: null,
+  _oncekiKapali: null,
+  olaylariKontrolEt(v) {
+    if (!v) return;
+    const simdikiAcik = new Set(), simdikiKapali = new Set();
+    const acikList = [...(v.spot?.acik || []), ...(v.kaldirac?.acik || [])];
+    const kapaliList = [...(v.spot?.kapali || []), ...(v.kaldirac?.kapali || [])];
+    acikList.forEach((a) => simdikiAcik.add(a.id));
+    kapaliList.forEach((c) => simdikiKapali.add(c.id));
+
+    if (this._oncekiAcik && this._oncekiKapali) {
+      for (const a of acikList) {
+        if (!this._oncekiAcik.has(a.id)) {
+          if (window.Ses) Ses.giris();
+          break;
+        }
+      }
+      for (const c of kapaliList) {
+        if (!this._oncekiKapali.has(c.id)) {
+          const sonuc = c.sonuc || 0;
+          if (sonuc >= 0.30) {
+            if (window.Ses) Ses.para();
+            if (window.Kutlama) Kutlama.patlat();
+          } else if (sonuc > 0.05 || (c.pnl_usd || 0) > 0) {
+            if (window.Ses) Ses.para();
+          } else if (sonuc < -0.05) {
+            if (window.Ses) Ses.stop();
+          }
+        }
+      }
+    }
+    this._oncekiAcik = simdikiAcik;
+    this._oncekiKapali = simdikiKapali;
+  },
   // 24 Eki yeniden tasarım (kullanıcı: "daha çok veri, keskin, küçük ama okunur"): kasa şeridi + 8 ölçü + açık işlemler
   // tablosu (ana para · değer/büyüklük · K/Z $ · %) ve toplam satırı + son kapananlar tablosu. Telegram kartı aynı düzen.
   blok(d, ad, alt, rk) {
-    const k = d.kasa, b = d.bugun || {}, spot = d.taraf === "spot", ao = d.acik_ozet || {};
-    const su = d.sol_usd || 0;
+    const k = d.kasa, b = d.bugun || {}, spot = d.taraf === "spot", ao = d.acik_ozet || {}, ay = d.ayrim || {}, kp = d.kopya || {};
+    const su = d.sol_usd || 0;                          // hesap biriminin $ fiyatı (USDC kasada 1)
+    const solKasa = spot && (k.birim || "SOL") === "SOL";   // spot kasası SOL mu tutuluyor (birim veriden)
     const bugunUsd = (b.pnl || 0) * (spot ? su : 1);
-    const kzUsd = spot ? (k.kar_zarar || 0) * su : (k.kar_zarar || 0);
     const s24 = d.son24 || {};
     const pc = (v, dd = 1) => `<span class="${renk(v)}">${yuzde(v, dd)}</span>`;
     const pu = (v) => `<span class="${renk(v)}">${usd(v, true)}</span>`;
-    // G6: hücre ipuçları
-    const IPUCU = { "Nakit": "İşlemde olmayan para (spot: SOL karşılığı dolar).", "Açık değer": "Açık spot işlemlerin şu anki değeri.",
-      "Açık teminat": "Açık kaldıraç işlemlerine bağlı teminat.", "Açık K/Z": "Açık işlemlerin henüz gerçekleşmemiş kâr/zararı.",
-      "Bugün": "Bugün kapanan işlemlerin gerçekleşen kâr/zararı (gece yarısından beri).", "Yatırılan": "Kasaya yatırılan toplam (başlangıç).",
-      "İşlem başı": "Yeni bir işlemde kullanılan tutar (kasaya göre ölçeklenir).", "Son 24 sa": "Son 24 saatte kapanan işlem sayısı ve kazanma oranı.",
-      "Oda": "Ana oda + deneme koltukları / tavan; aday = sıradaki trader'lar." };
+    const IPUCU = { "Nakit": "İşlemde olmayan para.", "İçeride": "Açık işlemlerde duran tokenların şu anki değeri.",
+      "Bugün": "Bugün kapanan işlemlerin gerçekleşen kâr/zararı (gece yarısından beri).",
+      "Kural": "Spot: izlenen herhangi bir trader'ın bu tutarın üstündeki alımı, likidite şartıyla kopyalanır." };
     const hucre = (et, deger, alt_) => `<div class="h" title="${E(IPUCU[et] || "")}"><span class="et">${et}</span><b>${deger}</b>${alt_ ? `<small>${alt_}</small>` : ""}</div>`;
-    const etiket = (a) => (a.deneme ? '<em class="e-d">D</em>' : "") + (a.ana_para ? '<em class="e-a">AP</em>' : "");
     const yonu = (a) => !spot && a.yon ? ` <em class="e-${a.yon === "long" ? "l" : "s"}">${a.yon === "long" ? "L" : "S"}${a.kaldirac ? sayi(a.kaldirac, 0) + "x" : ""}</em>` : "";
+    const top = { y: 0, g: 0, i: 0, ik: 0, kz: 0 };
     const acik = d.acik.map((a) => {
+      const h = a.h || {};
+      const v = spot ? [h.yatirilan_usd, h.geri_usd, h.ic_usd, (h.ic_kz_sol || 0) * su, a.pnl_usd]
+                     : [h.yatirilan_usd, h.geri_usd, h.ic_usd, h.ic_kz_usd, a.pnl_usd];
+      ["y", "g", "i", "ik", "kz"].forEach((kk, j) => { top[kk] += v[j] || 0; });
       const alt2 = spot
-        ? `${E(a.trader)} · şimdi ${sayi(a.x || 1, 2)}x · dip ${sayi(a.dip || 1, 2)}x${a.gelen_usd > 0.005 ? ` · satılan ${usd(a.gelen_usd)}` : ""}`
-        : `${E(a.trader)} · ${sure(a.yas)}`;
-      // 24 Eki (kullanıcı: daha çok detay): spot zirve + süre, kaldıraç giriş/son fiyat + likidasyona uzaklık
-      const ek = spot
-        ? `<div class="ince">${sayi(a.zirve || 1, 2)}x</div><div class="ince">${sure(a.yas)}</div>`
-        : `<div class="ince">${fiyatK(a.giris)}<small>${fiyatK(a.son)}</small></div><div class="ince ${a.liq_uzak != null && a.liq_uzak < 0.1 ? "eksi" : ""}">${a.liq_uzak != null ? "%" + sayi(a.liq_uzak * 100, 0) : "—"}</div>`;
-      // G7: kâr/zarara göre hafif ton (|%30|'da en koyu)
+        ? `${sure(a.yas)} · fiyat ${yuzde(a.fiyat_deg, 0)}${a.ana_para ? " · ana para alındı" : ""} · ${E(a.trader)}`
+        : `${sure(a.yas)}${a.liq_uzak != null ? ` · likidasyona %${sayi(a.liq_uzak * 100, 0)}` : ""} · ${E(a.trader)}`;
+      const ikAlt = spot && h.ic_kz_pct != null && (h.ic_pay || 1) < 0.999 ? `<small>${pc(h.ic_kz_pct, 0)}</small>` : "";
       const ton = Math.min(1, Math.abs(a.sonuc || 0) / 0.3) * 0.13, rgb = (a.sonuc || 0) >= 0 ? "18,128,63" : "200,50,31";
-      return `<div class="tr" style="background:linear-gradient(90deg, rgba(${rgb},${ton.toFixed(3)}), transparent 70%)"><div class="ad"><b>${E(a.sembol || "?")}</b>${yonu(a)}${etiket(a)}<small title="${alt2.replace(/"/g, "&quot;")}">${alt2}</small></div>`
-        + `<div>${usd(spot ? a.maliyet_usd : a.teminat)}</div><div>${usd(spot ? a.deger_usd : a.notional)}</div>`
-        + `<div>${pu(a.pnl_usd)}</div><div>${pc(a.sonuc)}</div>${ek}</div>`;
-    }).join("") || '<div class="bos">Açık işlem yok — odadaki trader’ların ilk alımı bekleniyor.</div>';
-    const toplam = d.acik.length ? `<div class="tr top"><div class="ad"><b>TOPLAM ${d.acik.length}</b></div><div>${usd(ao.ana_usd)}</div>`
-      + `<div>${usd(ao.deger_usd)}</div><div>${pu(ao.pnl_usd)}</div><div>${pc(ao.ana_usd ? ao.pnl_usd / ao.ana_usd : 0)}</div><div></div><div></div></div>` : "";
-    const kap = d.kapali.slice(0, 6).map((c) => `<div class="tr tek"><div class="ad"><b>${E(c.sembol || "?")}</b>${yonu(c)}`
-      + `<small><span class="${nedenSinif(c.neden)}">${E(cikisTr(c.neden))}</span> · ${E(c.trader)}</small></div><div>${usd(c.maliyet_usd)}</div>`
-      + `<div>${pu(c.pnl_usd)}</div><div>${pc(c.sonuc)}</div><div class="ince">${sure(c.sure)}</div><div class="ince">${saat(c.ts)}</div></div>`).join("") || '<div class="bos">Henüz kapanan işlem yok.</div>';
-    const sol = spot ? `${sayi(k.toplam, 4)} SOL` : `≈ ${sayi(k.toplam, 3)} SOL`;
+      return `<div class="tr" style="background:linear-gradient(90deg, rgba(${rgb},${ton.toFixed(3)}), transparent 70%)"><div class="ad"><b>${E(a.sembol || "?")}</b>${yonu(a)}${disLinkler(a, spot)}<small title="${alt2.replace(/"/g, "&quot;")}">${alt2}</small>${pnlCubuk(a, spot)}</div>`
+        + `<div>${usd(v[0])}</div><div>${(v[1] || 0) > 0.005 ? usd(v[1]) : "—"}</div><div>${usd(v[2])}</div>`
+        + `<div>${pu(v[3])}${ikAlt}</div><div>${pu(v[4])}</div><div class="yz">${pc(a.sonuc, 0)}</div></div>`;
+    }).join("") || `<div class="bos">${spot ? "Açık işlem yok — kurala uyan büyük alım bekleniyor." : "Açık işlem yok."}</div>`;
+    const toplam = d.acik.length ? `<div class="tr top"><div class="ad"><b>TOPLAM ${d.acik.length}</b></div><div>${usd(top.y)}</div>`
+      + `<div>${usd(top.g)}</div><div>${usd(top.i)}</div><div>${pu(top.ik)}</div><div>${pu(top.kz)}</div><div>${pc(top.y ? top.kz / top.y : 0, 0)}</div></div>` : "";
+    const kap = d.kapali.slice(0, 6).map((c) => {
+      const geri = spot ? (c.h || {}).geri_usd : (c.maliyet_usd || 0) + (c.pnl_usd || 0);
+      return `<div class="tr tek"><div class="ad"><b>${E(c.sembol || "?")}</b>${yonu(c)}${disLinkler(c, spot)}`
+        + `<small><span class="${nedenSinif(c.neden_kod)}">${E(c.neden)}</span> · ${E(c.trader)}</small></div><div>${usd(c.maliyet_usd)}</div>`
+        + `<div>${usd(geri)}</div><div>${pu(c.pnl_usd)}</div><div>${pc(c.sonuc)}</div><div class="ince">${sure(c.sure)}</div></div>`;
+    }).join("") || '<div class="bos">Henüz kapanan işlem yok.</div>';
+    const ayrim = solKasa && ay.islem_kari_usd != null      // USDC kasada SOL fiyat etkisi yok: ayrım satırı gösterilmez
+      ? `<span class="kz ayr"><span class="et">işlem kârı</span> ${pu(ay.islem_kari_usd)} <span class="et">(${sayi(ay.islem_kari_sol || 0, 3, true)} SOL) · SOL fiyatı</span> ${pu(ay.sol_etkisi_usd)}${ay.sol_usd_bas ? ` <span class="et">(${usd(ay.sol_usd_bas, false, 0)} → ${usd(su, false, 0)})</span>` : ""}</span>` : "";
     return `<section class="blok genel-blok gb" style="--renk:${rk}">
       <div class="blok-bas"><b>${ad}</b><span class="alt">${alt}</span>${d.durdur ? '<span class="etiket kirmizi">GİRİŞ DURDU</span>' : ""}<span class="mod ${d.mod === "gercek" ? "gercek" : ""}">${d.mod === "gercek" ? "GERÇEK" : "SİM"}</span></div>
       <div class="ic">
         <div class="kasa">
-          <div><span class="et">KASA · ${sol}</span><b class="buyuk">${usd(k.toplam_usd)}</b>
-            <span class="kz">${pc(k.kar_zarar_pct, 2)} · ${pu(kzUsd)} <span class="et">başlangıçtan</span></span></div>
+          <div><span class="et">KASA${solKasa ? ` · ${sayi(k.toplam, 3)} SOL` : " · USDC"}</span><b class="buyuk">${usd(k.toplam_usd)}</b>
+            <span class="kz">${pu(ay.degisim_usd || 0)} <span class="et">başlangıçtan (${usd(ay.net_yatirilan_usd)} yatırıldı)</span></span>${ayrim}</div>
           <canvas class="grafik" data-seri="${d.taraf}" title="Kasa getirisi % · başlangıçtan bu yana"></canvas>
         </div>
-        <div class="izg">
-          ${hucre("Nakit", usd(k.nakit * (spot ? su : 1)), spot ? `serbest ${sayi(k.serbest, 2)} SOL` : "serbest teminat")}
-          ${hucre(spot ? "Açık değer" : "Açık teminat", usd(spot ? (k.acik_deger || 0) * su : ao.ana_usd), `${d.acik.length} işlem`)}
-          ${hucre("Açık K/Z", pu(ao.pnl_usd || 0), "gerçekleşmemiş")}
-          ${hucre("Bugün", pu(bugunUsd), `${b.acilan || 0} aç · ${b.n || 0} kap`)}
-          ${hucre("Yatırılan", usd(spot ? k.yatirilan * su : k.yatirilan), spot ? `${sayi(k.yatirilan, 2)} SOL` : "dolar")}
-          ${hucre("İşlem başı", usd(k.islem_usd), "tutar")}
-          ${hucre("Son 24 sa", `${s24.n || 0} işlem`, s24.n ? `kazanma %${sayi(100 * (s24.w || 0) / s24.n, 0)}` : "—")}
-          ${hucre("Oda", `${d.oda.n}+${d.oda.deneme}/${d.oda.max}`, `aday ${d.oda.aday}`)}
+        <div class="izg dort">
+          ${hucre("Nakit", usd(k.nakit * (spot ? su : 1)), solKasa ? `${sayi(k.nakit, 3)} SOL` : "USDC")}
+          ${hucre("İçeride", usd(spot ? ao.deger_usd || 0 : ao.ana_usd || 0), `${d.acik.length} açık işlem`)}
+          ${hucre("Bugün", pu(bugunUsd), `${b.acilan || 0} açıldı · ${b.n || 0} kapandı`)}
+          ${spot ? hucre("Kural", `≥${usd(kp.min_usd, false, 0)} alım`, `${(kp.bantlar || []).map((b) => `${sayi(b[0] / 1000, 0)}–${sayi(b[1] / 1000, 0)}k$ · `).join("")}${kp.oran ? `havuzun %${sayi(kp.oran * 100, 0)}+'ı` : `lik ≥${sayi((kp.min_lik || 0) / 1000, 0)}k`} · işlem %${sayi(kp.kasa_pct || 0, 0)} · tavan %${sayi(kp.tavan_pct || 0, 0)}`)
+                 : hucre("Son 24 sa", `${s24.n || 0} kapanış`, s24.n ? `kazanma %${sayi(100 * (s24.w || 0) / s24.n, 0)}` : "—")}
         </div>
-        <div class="tb"><div class="tr bas"><div class="ad">AÇIK İŞLEMLER</div><div>${spot ? "ana para" : "teminat"}</div><div>${spot ? "değer" : "büyüklük"}</div><div>K/Z $</div><div>%</div>${spot ? "<div>zirve</div><div>süre</div>" : "<div>giriş/son</div><div>liq</div>"}</div></div>
+        <div class="tb"><div class="tr bas"><div class="ad">AÇIK İŞLEMLER</div><div>yatırılan</div><div>geri alınan</div><div>içeride</div><div title="İçeride kalan payın kâr/zararı">içerideki</div><div>toplam K/Z</div><div>%</div></div></div>
         <div class="kaydir tb">${acik}${toplam}</div>
-        <div class="tb kapanan"><div class="tr bas"><div class="ad">SON KAPANAN</div><div>ana para</div><div>K/Z $</div><div>%</div><div>süre</div><div>kapanış</div></div>${kap}</div>
+        <div class="tb kapanan"><div class="tr bas"><div class="ad">SON KAPANAN</div><div>yatırılan</div><div>geri alınan</div><div>K/Z</div><div>%</div><div>süre</div></div>${kap}</div>
       </div></section>`;
   },
   // sunucu seri_tum'u yalnız değişince gönderir (24 Eki): eldeki serinin son damgası bildirilir, gelmezse eldeki kullanılır
@@ -94,9 +136,12 @@ const Canli = {
         if (v[t].seri_tum) this.seri[t] = v[t].seri_tum; else v[t].seri_tum = this.seri[t] || [];
       }
       this.son = v;
+      this.olaylariKontrolEt(v);
     }
     v = this.son; if (!v) return;
     const kap = $("#canli");
+    if (kap.hidden) return;                       // 29 Eki: oda açıkken yalnız veri tazelenir (Detay modu masa sayfaları kullanır)
+    if (Detay.aktif()) { Detay.genel(kap, v); this.baslik(v); return; }
     // 23 Eki: grafik tuvali her 4 sn'de yeniden yaratılmaz (günde ~43 bin tuval uzun açık pencerede GPU belleğini şişiriyordu);
     // seri ya da boyut değişmediyse eski tuval yerine konur, değiştiyse çizilir.
     const eski = {};
@@ -104,8 +149,8 @@ const Canli = {
     // 24 Eki: 4 sn'lik yeniden çizim kaydırılan listeleri en başa atıyordu -> her blok/listenin kaydırma konumu korunur
     const kaydirma = {};
     kap.querySelectorAll(".gb").forEach((b, i) => b.querySelectorAll(".kaydir, .kapanan").forEach((el, j) => { kaydirma[`${i}:${j}`] = el.scrollTop; }));
-    kap.innerHTML = this.blok(v.spot, "SPOT", "meme token · Solana", "#0E9F7E")
-      + this.blok(v.kaldirac, "KALDIRAÇ", "Hyperliquid perps", "#6C47DA");
+    kap.innerHTML = this.blok(v.spot, "SPOT", "büyük alım kopyası · Solana", "#1D4ED8")
+      + this.blok(v.kaldirac, "KALDIRAÇ", "Hyperliquid · USDC", "#C2410C");
     kap.querySelectorAll(".gb").forEach((b, i) => b.querySelectorAll(".kaydir, .kapanan").forEach((el, j) => {
       if (kaydirma[`${i}:${j}`]) el.scrollTop = kaydirma[`${i}:${j}`];
     }));
@@ -116,9 +161,12 @@ const Canli = {
       const imza = `${s.length}:${son[0]}:${son[1]}:${tb}:${cv.clientWidth}x${cv.clientHeight}:${window.devicePixelRatio || 1}`;
       const o = eski[cv.dataset.seri];
       if (o && o.dataset.imza === imza) { cv.replaceWith(o); return; }
-      grafik(cv, s, cv.dataset.seri === "spot" ? "#0E9F7E" : "#6C47DA", d.seri_birim, tb > 0 ? tb : null);
+      grafik(cv, s, cv.dataset.seri === "spot" ? "#1D4ED8" : "#C2410C", d.seri_birim, tb > 0 ? tb : null);
       cv.dataset.imza = imza;
     });
+    this.baslik(v);
+  },
+  baslik(v) {
     // G5: sekme başlığında kasa durumu
     document.title = `ETRE v2 · S ${yuzde(v.spot.kasa.kar_zarar_pct, 1)} · K ${yuzde(v.kaldirac.kasa.kar_zarar_pct, 1)}`;
     const rs = $("#r-spot"), rk = $("#r-kal");

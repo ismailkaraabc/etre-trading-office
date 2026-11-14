@@ -1,11 +1,11 @@
-// Oda sayfaları: ofiste odaya tıklanınca sol ekranda açılır (/api/oda/<kod>). Tablo yok: her bilgi tek satır,
+// Ek sayfalar (/api/oda/<kod>; menü: Lab, Trader, Finans, Kurallar ve "0 Diğer"). Tablo yok: her bilgi tek satır,
 // her blok başında ne anlattığını söyleyen kısa açıklama.
 "use strict";
 const ODA_AD = {
-  makam: "MAKAM · PATRON", sekreterlik: "SEKRETERLİK · KURALLAR", finans: "FİNANS · CÜZDANLAR", denetim: "DENETİM",
-  haberlesme: "HABERLEŞME · TELEGRAM", arsiv: "ARŞİV", koridor: "KORİDOR · GÖZCÜ", spot_oda: "SPOT TRADER ODASI",
-  spot_masa: "SPOT MASASI", lab_spot: "SPOT LAB", lab_kaldirac: "KALDIRAÇ LAB", kaldirac_masa: "KALDIRAÇ MASASI",
-  kaldirac_oda: "KALDIRAÇ TRADER ODASI", kesif: "KEŞİF · KALICI KAZANAN ARAYIŞI",
+  sekreterlik: "Kurallar · karar defteri", finans: "Finans · cüzdanlar", denetim: "Sistem sağlığı",
+  haberlesme: "Telegram", arsiv: "Arşiv", spot_oda: "Spot trader listesi",
+  spot_masa: "Spot masası", lab_spot: "Spot lab", lab_kaldirac: "Kaldıraç lab", kaldirac_masa: "Kaldıraç masası",
+  kaldirac_oda: "Kaldıraç traderları", kesif: "Keşif · kalıcı kazanan arayışı",
 };
 const P_AD = {
   golge: "Gölge kopya sonucu", kendi: "Kendi kârı", gecmis: "Cüzdan geçmişi", kazanma: "Kazanma oranı",
@@ -19,7 +19,7 @@ Object.assign(ATLA_TR, { ekleme: "trader ekledi", azaltma: "trader azalttı", ka
   yon_degisti: "trader yön değiştirdi", acik_var: "bu coin'de zaten açık işlem var",
   ters_yon_acik: "bu coin'de ters yönde açık işlem var (borsa tek pozisyon tutar)" });
 ATLA_TR.ilk_alim_degil = "trader'ın ilk alımı değil (ekleme)";
-const ODA_RENK = { spot: "#0E9F7E", kaldirac: "#6C47DA", genel: "#2B2440" };
+const ODA_RENK = { spot: "#1D4ED8", kaldirac: "#C2410C", genel: "#0A0A0A" };   // 11 Kas Bilanço
 
 let _oRenk = ODA_RENK.genel;
 const kart = (b, ic, acik = "", rk = _oRenk) => `<section class="blok" style="--renk:${rk}">
@@ -32,7 +32,6 @@ const liste = (dizi, fn, bos = "Kayıt yok.") => {
   return h ? `<div class="liste">${h}</div>` : `<div class="bos">${bos}</div>`;
 };
 const etiketDurum = (d) => `<span class="etiket ${d === "uygulandi" ? "yesil" : d === "reddedildi" ? "kirmizi" : "altin"}">${E(d)}</span>`;
-const notlar = (n) => liste(n, (x) => `<div class="not"><span class="z">${tarih(x.ts)} · ${E(x.ajan)}</span>${E(x.metin)}</div>`, "Henüz not yok.");
 const solMi = (k) => k.birim === "SOL";
 const para = (k, v, d = 4) => (solMi(k) ? `${sayi(v, d)} SOL` : usd(v));
 const kasaOzet = (k, ad) => izgara(olcu(`${ad} kasa`, usd(k.toplam_usd)), olcu("Başlangıca göre", yuzde(k.kar_zarar_pct, 2), renk(k.kar_zarar_pct)),
@@ -56,98 +55,80 @@ const adayAlt = (t) => `${t.engel ? `<b>${E(t.engel)}</b><br>` : ""}test pencere
   + ` · 14 gün ${t.n || 0} gölge · ort ${yuzde(t.ort)} · günde ${t.gunluk != null ? sayi(t.gunluk, 1) : "—"} token`;
 
 const ODALAR = {
-  makam(v) {
-    const mod = (t) => (v.mod[t] === "gercek" ? '<span class="etiket altin">GERÇEK</span>' : '<span class="etiket">SİM</span>');
-    const dur = (t) => `<button class="dugme kucuk ${v.durdur[t] ? "" : "kirmizi"}" data-durdur="${t}" data-deger="${v.durdur[t] ? 0 : 1}">${v.durdur[t] ? "Girişleri aç" : "Yeni girişleri durdur"}</button>`;
-    return kart("SPOT KASA", kasaOzet(v.spot, "Spot") + `<div class="form">${mod("spot")} ${dur("spot")}</div>`,
-      "Solana meme-token kopya kasası. Durdurmak yalnız yeni girişleri keser; açık işlemler kurallarla kapanır.", ODA_RENK.spot)
-      + kart("KALDIRAÇ KASA", kasaOzet(v.kaldirac, "Kaldıraç") + `<div class="form">${mod("kaldirac")} ${dur("kaldirac")}</div>`,
-        "Hyperliquid kaldıraçlı kopya kasası, iki kasa birbirinden bağımsız.", ODA_RENK.kaldirac)
-      + kart("BUGÜN", izgara(...["spot", "kaldirac"].map((t) => olcu(t === "spot" ? "Spot açılan / kapanan" : "Kaldıraç açılan / kapanan",
-        `${v.bugun[t].acilan || 0} / ${v.bugun[t].n || 0}`))))
-      + kart("KONSEY · SON KARARLAR", liste(v.konsey, (o) => sar(satir(o.durum === "uygulandi" ? "arti" : o.durum === "reddedildi" ? "eksi" : "",
-        `#${o.id} ${E(o.baslik)}`, `${E(o.kaynak || "")}${o.karar_notu ? " · " + E(o.karar_notu) : ""}`, etiketDurum(o.durum), tarih(o.ts), _oRenk))),
-      "Ajanların önerdiği her ayar değişikliği konseyde oylanır; finans, risk ve denetçinin veto hakkı var.")
-      + kart("PATRON MASASINDAKİ NOTLAR", notlar(v.notlar));
-  },
   sekreterlik(v) {
     const ad = { boyut: "İşlem tutarı", spot: "Spot kuralları", kaldirac: "Kaldıraç kuralları", lab_spot: "Spot lab",
       lab_kaldirac: "Kaldıraç lab", telegram: "Telegram" };
-    let h = kart("BU DEFTER NEDİR", "", "Kurallar canlı ayarlardan üretilir: burada yazan, sistemin şu an uyguladığı kuraldır. Konsey bir ayarı değiştirince bu sayfa da kendiliğinden değişir.");
+    let h = kart("Bu defter nedir", "", "Kurallar canlı ayarlardan üretilir: burada yazan, sistemin şu an uyguladığı kuraldır. Panelden ya da Telegram'dan bir ayar değişince bu sayfa da kendiliğinden değişir.");
     for (const [b, lst] of Object.entries(v.kurallar)) {
       const rk = b.includes("kaldirac") ? ODA_RENK.kaldirac : (b.includes("spot") ? ODA_RENK.spot : ODA_RENK.genel);
       h += kart((ad[b] || b).toLocaleUpperCase("tr-TR"), lst.map((r, i) => `<div class="kural"><span class="no">${i + 1}</span>${E(r.metin)}</div>`).join(""), "", rk);
     }
-    h += kart("KARAR DEFTERİ (KONSEY)", liste(v.konsey, (o) => `<div class="kural"><b>#${o.id} ${E(o.baslik)}</b> ${etiketDurum(o.durum)}
+    h += kart("Karar defteri", liste(v.konsey, (o) => `<div class="kural"><b>#${o.id} ${E(o.baslik)}</b> ${etiketDurum(o.durum)}
         <div class="soluk">${tarih(o.ts)} · ${E(o.kaynak)}${o.karar_notu ? " · " + E(o.karar_notu) : ""}</div>
-        <div class="kucuk-yazi">${Object.entries(o.degisiklik || {}).map(([k, x]) => `${E(k)} → <b>${E(JSON.stringify(x))}</b>`).join(" · ")}</div>
+        <div class="kucuk-yazi">${Object.entries(o.degisiklik || {}).map(([k, x]) => `${E(k)} → <b>${x === null ? "(boş)" : E(JSON.stringify(x))}</b>`).join(" · ")}</div>
         <div class="kucuk-yazi">${Object.values(o.oylar || {}).filter((x) => x.oy).map((x) => `${E(x.ad)}: ${x.oy > 0 ? "evet" : "hayır"}${x.gerekce ? ` (${E(x.gerekce)})` : ""}`).join(" · ")}</div></div>`));
     return h;
   },
   async finans(v) {
     const c = await API.al("/api/cuzdan").catch(() => ({}));
     const s = c.spot || {}, k = c.kaldirac || {}, a = c.ana || {};
-    const tok = (lst, bos) => liste(lst, (t) => satir("", E(t.sembol || "?"), kopyalanir(t.mint, kisa(t.mint, 6)), usd(t.usd), sayi(t.miktar, 2) + " adet", ODA_RENK.spot), bos);
+    const tok = (lst, bos) => liste(lst, (t) => satir("", E(t.sembol || "?") + disLinkler(t, true), kopyalanir(t.mint, kisa(t.mint, 6)), usd(t.usd), sayi(t.miktar, 2) + " adet", ODA_RENK.spot), bos);
     const cz = (ad, et, adres, bakiye, ek = "") => `<div class="cz"><div class="cz-ust"><b>${ad}</b> ${et}<span class="cz-b">${bakiye}</span></div>${kopyalanir(adres)}${ek}</div>`;
     const mod = (m) => (m === "gercek" ? '<span class="etiket altin">GERÇEK</span>' : '<span class="etiket">SİM</span>');
-    return kart("CÜZDANLAR", cz("Spot cüzdanı · Solana", mod(s.mod), s.adres, `${sayi(s.sol, 4)} SOL · ${usd(s.usd)}`, s.hata ? `<div class="eksi">${E(s.hata)}</div>` : "")
+    // spot kasasının hesap birimi (veriden): çekim, hareket ve kira tutarları bu birimdedir; USDC'de $ olarak yazılır
+    const hb = (v.spot || {}).birim || "SOL", solKasa = hb === "SOL";
+    const tutar = (x, d = 4) => (solKasa ? `${sayi(x, d)} SOL` : usd(x));
+    return kart("Cüzdanlar", cz("Spot cüzdanı · Solana", mod(s.mod), s.adres, `${sayi(s.sol, 4)} SOL · ${usd(s.usd)}`, s.hata ? `<div class="eksi">${E(s.hata)}</div>` : "")
         + cz("Kaldıraç cüzdanı · Hyperliquid", mod(k.mod), k.adres, `${usd(k.usd || 0)} USDC`, k.hata ? `<div class="eksi">${E(k.hata)}</div>` : "")
         + cz("Ana cüzdan · kâr çekimi", "", a.adres, a.sol != null ? `${sayi(a.sol, 4)} SOL · ${usd(a.usd)}` : "—")
         + `<div class="form"><input id="f-ana" placeholder="Ana cüzdan Solana adresi" value="${E(a.adres || "")}"><button class="dugme" id="f-ana-kaydet">Kaydet</button></div>`,
       "Adrese tıklayınca kopyalanır. Simülasyonda gerçek bakiyeler yalnız gösterilir, işlem yapılmaz.")
-      + kart("SPOT CÜZDANINDAKİ TOKENLAR", tok(s.tokenlar, "Zincirde token yok."), "Zincirdeki gerçek token bakiyeleri.", ODA_RENK.spot)
-      + kart("SİMÜLASYON POZİSYONLARI", tok(s.sim_tokenlar, "Açık simülasyon pozisyonu yok."), "Sim defterinde tutulan tokenlar.", ODA_RENK.spot)
-      + kart("PARA ÇEKME (ana cüzdana, SOL)", `<div class="form"><select id="f-taraf"><option value="spot">Spot</option><option value="kaldirac">Kaldıraç</option></select>
-        <input id="f-sol" placeholder="Miktar (SOL)"><button class="dugme altin" id="f-cek">Çek</button></div>
+      + kart("Spot cüzdanındaki tokenlar", tok(s.tokenlar, "Zincirde token yok."), "Zincirdeki gerçek token bakiyeleri.", ODA_RENK.spot)
+      + kart("Simülasyon pozisyonları", tok(s.sim_tokenlar, "Açık simülasyon pozisyonu yok."), "Sim defterinde tutulan tokenlar.", ODA_RENK.spot)
+      + kart(`Para çekme (ana cüzdana, ${E(hb)})`, `<div class="form"><select id="f-taraf"><option value="spot">Spot</option><option value="kaldirac">Kaldıraç</option></select>
+        <input id="f-sol" placeholder="Miktar (${E(hb)})"><button class="dugme altin" id="f-cek">Çek</button></div>
         <div class="form"><button class="dugme" id="f-fazla">Fazla parayı çek (10.000$ üstü)</button></div>
-        <h3 class="bas">ÇEKİM TALEPLERİ</h3>${liste(v.cekimler, (x) => satir(x.durum === "tamam" ? "arti" : "", `#${x.id} · ${x.taraf}`, `${E(x.durum)}${x.notlar ? " · " + E(x.notlar) : ""}`,
-          `${sayi(x.istenen_sol, 4)} SOL`, `gönderilen ${sayi(x.gonderilen_sol, 4)}`, _oRenk), "Çekim talebi yok.")}`,
+        <h3 class="bas">Çekim talepleri</h3>${liste(v.cekimler, (x) => satir(x.durum === "tamam" ? "arti" : "", `#${x.id} · ${x.taraf}`, `${E(x.durum)}${x.notlar ? " · " + E(x.notlar) : ""}`,
+          tutar(x.istenen_sol), `gönderilen ${solKasa ? sayi(x.gonderilen_sol, 4) : usd(x.gonderilen_sol)}`, _oRenk), "Çekim talebi yok.")}`,
       "Açık işlemler etkilenmez: serbest nakit hemen gönderilir, kalanı işlemler kapandıkça en yakın güvenli anda.")
-      + kart("İŞLEM TUTARI EĞRİSİ", liste(v.egri, ([kk, t]) => satir("", `Kasa ${usd(kk)}`, `kasanın ${yuzde(t / kk)}`, usd(t), "işlem başı", _oRenk)),
+      + kart("İşlem tutarı eğrisi", liste(v.egri, ([kk, t]) => satir("", `Kasa ${usd(kk)}`, `kasanın ${yuzde(t / kk)}`, usd(t), "işlem başı", _oRenk)),
         "Kasa büyüdükçe işlem tutarı azalan oranla büyür; 10.000$'dan sonra sabit kalır.")
-      + kart("KASA HAREKETLERİ", liste(v.hareket, (h) => satir(renk(h.sol || h.usd), `${E(h.tur)} · ${h.taraf}`, `${tarih(h.ts)}${h.notlar ? " · " + E(h.notlar) : ""}`,
-        h.sol ? `${sayi(h.sol, 4)} SOL` : usd(h.usd), h.sol ? usd(h.usd) : "", _oRenk)) + `<p class="acikla">Kira iadesi (kapanan token hesapları): <b>${sayi(v.kira, 5)} SOL</b></p>`)
-      + kart("FİNANS VE RİSK NOTLARI", notlar(v.notlar));
+      + kart("Kasa hareketleri", liste(v.hareket, (h) => satir(renk(h.sol || h.usd), `${E(h.tur)} · ${h.taraf}`, `${tarih(h.ts)}${h.notlar ? " · " + E(h.notlar) : ""}`,
+        solKasa && h.sol ? `${sayi(h.sol, 4)} SOL` : usd(h.usd), solKasa && h.sol ? usd(h.usd) : "", _oRenk)) + `<p class="acikla">Kira iadesi (kapanan token hesapları): <b>${tutar(v.kira, 5)}</b></p>`);
   },
   denetim(v) {
     const s = v.saglik || {}, r = s.rpc || {};
     const bag = (b) => (b ? "arti" : "eksi");
-    return kart("SAĞLIK", izgara(olcu("Hata (son 1 saat)", s.hata_saat ?? "—", (s.hata_saat || 0) > 10 ? "eksi" : ""),
+    return kart("Sağlık", izgara(olcu("Hata (son 1 saat)", s.hata_saat ?? "—", (s.hata_saat || 0) > 10 ? "eksi" : ""),
         olcu("Helius çağrı / saat", r.ana ?? "—"), olcu("İkinci RPC / saat", r.ikinci ?? "—"), olcu("Jupiter 429", (s.jupiter || {})["429"] ?? "—"),
         olcu("HL ağırlık / dk", s.hl_agirlik ?? "—"), olcu("HL izlenen", v.hl.izlenen ?? "—")),
       "Sistemin bağlantıları ve kota kullanımı. Kırmızı bir şey yoksa her şey yolunda.")
-      + kart("BAĞLANTILAR", (v.izleyici || []).map((i) => i.ad === "pump"
+      + kart("Bağlantılar", (v.izleyici || []).map((i) => i.ad === "pump"
         ? satir(bag(i.bagli), "pump.fun akışı", `${i.izlenen} izlenen işlem · ${i.kesif_ekle} keşif · ${i.kopma} kopma`, i.bagli ? "bağlı" : "kopuk", "", _oRenk)
         : satir(bag(i.bagli), `İzleyici · ${E(i.ad)}`, `${i.abone}/${i.cuzdan} cüzdan abone`, i.bagli ? "bağlı" : "kopuk", "", _oRenk)).join("")
         + satir(bag(v.fomo.bagli), "FOMO akışı", "trader alımlarını 15 sn gecikmeyle bildirir", v.fomo.bagli ? "bağlı" : "kopuk", "", _oRenk)
         + satir(bag(v.hl.ws_bagli), "Hyperliquid canlı akış", `${v.hl.ws_kisi ?? 0} trader anlık izleniyor`, v.hl.ws_bagli ? "bağlı" : "kopuk", "", _oRenk))
-      + kart("SON UYARI / HATA KAYITLARI", `<div class="kayit">${(v.kayit || []).map(E).join("\n") || "temiz"}</div>`, "Motor günlüğünden son uyarılar.")
-      + kart("DENETÇİ NOTLARI", notlar(v.notlar));
+      + `<div class="form"><button class="dugme" id="rpc3-gir">${v.rpc3 ? "Yan RPC anahtarını değiştir" : "Yan RPC (Alchemy) anahtarı gir"}</button>
+        <span class="mut2">${v.rpc3 ? "yan yol tanımlı: aday işlem okuma orada (WS yok, ücretsiz plan)" : "tanımlı değil: aday izleme Chainstack / Helius'ta"}</span></div>`
+      + kart("Son uyarı / hata kayıtları", `<div class="kayit">${(v.kayit || []).map(E).join("\n") || "temiz"}</div>`, "Motor günlüğünden son uyarılar.");
   },
   haberlesme(v) {
-    return kart("TELEGRAM", izgara(olcu("Durum", v.aktif ? "açık" : "kapalı", v.aktif ? "arti" : "eksi"), olcu("Son 1 saatte mesaj", v.saatlik),
+    return kart("Telegram", izgara(olcu("Durum", v.aktif ? "açık" : "kapalı", v.aktif ? "arti" : "eksi"), olcu("Son 1 saatte mesaj", v.saatlik),
         olcu("Durum görseli", `${v.ayar.durum_dk} dk'da bir`), olcu("Gün sonu", v.ayar.gun_sonu),
-        olcu("İşlem bülteni", "olaylar toplanır, tek görsel"), olcu("Söz / gün", `~${v.ayar.soz_gunluk}`))
+        olcu("İşlem bülteni", "olaylar toplanır, tek görsel"))
       + `<div class="form"><button class="dugme ${v.aktif ? "kirmizi" : "altin"}" id="tg-ac" data-deger="${v.aktif ? 0 : 1}">${v.aktif ? "Telegram'ı kapat" : "Telegram'ı aç"}</button>
         <button class="dugme" data-tgtest="durum">Durum görseli</button><button class="dugme" data-tgtest="gunsonu">Gün sonu</button>
-        <button class="dugme" data-tgtest="soz">Bir söz</button><a class="dugme" href="/api/kart.png" target="_blank">Önizleme</a></div>`,
+        <a class="dugme" href="/api/kart.png" target="_blank">Önizleme</a></div>`,
       "Tüm mesajlar sessiz gider. İşlem olayları 45 sn toplanıp tek görselli bülten olarak gönderilir.")
-      + kart("SON GÖNDERİLENLER", liste(v.son, (o) => `<div class="not"><span class="z">${tarih(o.ts)} · ${E(o.tur)}</span>${E(o.metin)}</div>`))
-      + kart("HABER ŞEFİ NOTLARI", notlar(v.notlar));
+      + kart("Son gönderilenler", liste(v.son, (o) => `<div class="not"><span class="z">${tarih(o.ts)} · ${E(o.tur)}</span>${E(o.metin)}</div>`));
   },
   arsiv(v) {
-    return kart("ARŞİV TABLOLARI", liste(v.tablolar, (t) => satir("", E(t.ad), "", sayi(t.satir || 0, 0), "satır", _oRenk)),
-      "Eski kayıtlar ana veritabanını şişirmesin diye arşive taşınır.")
-      + kart("GÜNLÜKLER", liste(v.gunluk, (g) => satir("", g.gun, "", E(g.tur), "", _oRenk)))
-      + kart("GECE RAFI", liste(v.raf, (r) => satir("", `${r.gun} · ${E(r.tablo)}`, "", sayi(r.satir || 0, 0), "satır", _oRenk)), "Sıkıştırılmış günlük dosyalar.")
-      + kart("v1 GÖÇÜ", liste(Object.entries(v.gecis || {}), ([k, x]) => satir("", E(k), "", E(typeof x === "object" ? JSON.stringify(x) : x), "", _oRenk)), "v1'den taşınan veriler.")
-      + kart("ARŞİVCİ NOTLARI", notlar(v.notlar));
-  },
-  koridor(v) {
-    return kart("ODA GİRİŞ / ÇIKIŞLARI", liste(v.olay, (o) => sar(satir(/→ ana oda/.test(o.metin) ? "arti" : "eksi", E(o.metin), "",
-      "", `${tarih(o.ts)} · ${o.taraf === "spot" ? "spot" : "kaldıraç"}`, o.taraf === "spot" ? ODA_RENK.spot : ODA_RENK.kaldirac))),
-      "Gözcü Teyze kim odaya girdi, kim çıktı, nedeniyle yazar.")
-      + kart("NOTLAR", notlar(v.notlar));
+    return kart("Arşiv tabloları", liste(v.tablolar, (t) => satir("", E(t.ad), "", t.satir == null ? "sayılıyor…" : (t.yaklasik ? "≈ " : "") + sayi(t.satir, 0),
+      t.satir == null ? "" : t.sayim_ts ? `satır · ${tarih(t.sayim_ts)}` : "satır", _oRenk)),
+      "Eski kayıtlar ana veritabanını şişirmesin diye arşive taşınır. ≈ = son satır numarası (anlık); büyük mum/dolum tabloları arka planda 6 saatte bir sayılır.")
+      + kart("Günlükler", liste(v.gunluk, (g) => satir("", g.gun, "", E(g.tur), "", _oRenk)))
+      + kart("Gece rafı", liste(v.raf, (r) => satir("", `${r.gun} · ${E(r.tablo)}`, "", sayi(r.satir || 0, 0), "satır", _oRenk)), "Sıkıştırılmış günlük dosyalar.")
+      + kart("v1 göçü", liste(Object.entries(v.gecis || {}), ([k, x]) => satir("", E(k), "", E(typeof x === "object" ? JSON.stringify(x) : x), "", _oRenk)), "v1'den taşınan veriler.");
   },
   oda(v) {
     const o = v.ozet || {};
@@ -156,12 +137,12 @@ const ODALAR = {
       + liste(v.uye, (t) => traderSatir(t, `lab testi ${t.test.n}/${t.test.gerek} · ${yuzde(t.test.toplam)} · ${t.acik} açık${t.neden ? " · " + E(t.neden) : ""}`,
         sayi(t.puan || 0, 0), `ana defter ${t.ana_n} · <span class="${renk(t.ana_pnl)}">${sayi(t.ana_pnl, 3)}</span>`), "Odada henüz trader yok."),
       "Gerçek kasayla kopyalanan trader'lar. Sağdaki sayı puan (0–100); isme tıklayınca karnesi açılır. Üst üste iki zarar odadan çıkarır.")
-      + kart("ADAY KADRO", liste(v.aday, (t) => traderSatir(t, adayAlt(t), sayi(t.puan || 0, 0), "puan")),
+      + kart("Aday kadro", liste(v.aday, (t) => traderSatir(t, adayAlt(t), sayi(t.puan || 0, 0), "puan")),
         `Puanı en yüksek 30 aday. Puan yalnız sıralamadır, koltuğu getirmez: koltuk için lab'a girişten sonraki gölgeler sayılır`
         + ` (oda: son ${(v.kural || {}).test_n ?? "?"} gölge tam test; deneme: en az ${(v.kural || {}).deneme_n ?? "?"} gölge, sınırlı toplam artı),`
         + ` son ${(v.kural || {}).bosta ?? "?"} sa'te alım${v.taraf === "spot" ? " ve zincirde doğrulanmış cüzdan" : ""} gerekir.`
         + ` Deneme üyesi şartı bozulmadıkça koltuğunu korur; yeni aday ancak boş koltuğa girer. Kalın satır, adayın neden beklediğidir.`)
-      + kart("GİRİŞ / ÇIKIŞ GEÇMİŞİ", liste(v.olay, (x) => sar(satir(/→ ana oda/.test(x.metin) ? "arti" : "eksi", E(x.metin), "", "", tarih(x.ts), _oRenk))));
+      + kart("Giriş / çıkış geçmişi", liste(v.olay, (x) => sar(satir(/→ ana oda/.test(x.metin) ? "arti" : "eksi", E(x.metin), "", "", tarih(x.ts), _oRenk))));
   },
   masa(v) {
     const d = v.durum, y = v.yurutme || {}, kal = d.taraf === "kaldirac";
@@ -170,46 +151,44 @@ const ODALAR = {
       ATLA_TR.bant_alt = `fiyat trader'ın %${sayi(v.bant.alt, 0)}'den fazla altında`;
     }
     const kol = Object.entries(v.kollar || {});
-    return kart("YÜRÜTME", izgara(olcu("Kasa", usd(d.kasa.toplam_usd)), olcu("Açık işlem", d.acik.length), olcu("7 günde açılan", y.n ?? 0),
+    return kart("Yürütme", izgara(olcu("Kasa", usd(d.kasa.toplam_usd)), olcu("Açık işlem", d.acik.length), olcu("7 günde açılan", y.n ?? 0),
         olcu("Medyan gecikme", y.gecikme_med != null ? sayi(y.gecikme_med, 1) + " sn" : "—"),
         olcu("Medyan bant farkı", y.kayma_med != null ? yuzde(y.kayma_med, 2) : "—"), olcu("Mod", d.mod === "gercek" ? "GERÇEK" : "SİM")),
       "Odadaki trader ilk alımını yapınca masa, fiyat bant içindeyse aynı yöne girer. Gecikme ve bant farkı ne kadar geç ve pahalı girdiğimizi gösterir.")
-      + kart("AÇIK İŞLEMLER", liste(d.acik, (a) => satir(renk(a.sonuc), `${E(a.sembol || "?")}${kal ? ` · ${a.yon === "long" ? "LONG" : "SHORT"} ${sayi(a.kaldirac, 0)}x` : ""}`,
+      + kart("Açık işlemler", liste(d.acik, (a) => satir(renk(a.sonuc), `${E(a.sembol || "?")}${kal ? ` · ${a.yon === "long" ? "LONG" : "SHORT"} ${sayi(a.kaldirac, 0)}x` : ""}`,
         `${E(a.trader)} · ${sure(a.yas)}${a.ana_para ? " · ana para alındı" : ""}`, `<span class="${renk(a.sonuc)}">${yuzde(a.sonuc)}</span>`,
         a.deger_usd != null ? usd(a.deger_usd) : "teminat " + usd(a.teminat), _oRenk), "Açık işlem yok."))
-      + kart("SON 24 SAAT KARARLAR", liste(v.kararlar, (k) => {
+      + kart("Son 24 saat kararlar", liste(v.kararlar, (k) => {
         const top = (v.kararlar || []).reduce((s, x) => s + x.n, 0) || 1, pay = k.n / top;
         return satir(k.karar === "acildi" ? "arti" : "bos", KARAR_TR[k.karar] || E(k.karar),
           E(ATLA_TR[k.karar_neden] || k.karar_neden || ""), `<span class="cubuk" title="%${sayi(pay * 100, 0)}"><i style="width:${Math.round(pay * 100)}%"></i></span>${k.n}`,
           `%${sayi(pay * 100, 0)}`, _oRenk);
       }, "Son 24 saatte oda trader'larından değerlendirilecek sinyal gelmedi."),
         "Gelen her sinyalin akıbeti: açıldı mı, neden atlandı.")
-      + kart("SON SİNYALLER", liste(v.son, (s) => satir(s.karar === "acildi" ? "arti" : "bos", `${E(s.sembol || kisa(s.varlik))} · ${E(s.ad || "?")}`,
+      + kart("Son sinyaller", liste(v.son, (s) => satir(s.karar === "acildi" ? "arti" : "bos", `${E(s.sembol || kisa(s.varlik))} · ${E(s.ad || "?")}`,
         `${KARAR_TR[s.karar] || E(s.karar)}${s.karar_neden ? " · " + E(ATLA_TR[s.karar_neden] || s.karar_neden) : ""}`, usd(s.usd), saat(s.alinan_ts), _oRenk), "Sinyal yok."))
-      + kart("KURAL KOLLARI", kol.length ? liste(kol, ([k, x]) => satir(x.kanit ? "arti" : "", E(k), `${x.n} eşleşme · %95 GA ${x.ga ? `${sayi(x.ga[0], 2)} … ${sayi(x.ga[1], 2)}` : "—"} · pozitif gün ${x.gun ? `${x.gun_pozitif}/${x.gun}` : "—"}`,
+      + kart("Kural kolları", kol.length ? liste(kol, ([k, x]) => satir(x.kanit ? "arti" : "", E(k), `${x.n} eşleşme · %95 GA ${x.ga ? `${sayi(x.ga[0], 2)} … ${sayi(x.ga[1], 2)}` : "—"} · pozitif gün ${x.gun ? `${x.gun_pozitif}/${x.gun}` : "—"}`,
         x.fark != null ? `${sayi(x.fark, 2)} puan` : "—", x.kanit ? "KANIT" : "", _oRenk)) : '<div class="bos">Gece eğitiminden sonra dolar.</div>',
-        "Lab'da aynı işlemler farklı çıkış kurallarıyla da oynanır; bir kol kanıtlanırsa konseye önerilir.")
-      + kart("ŞEF NOTLARI", notlar(v.notlar));
+        "Lab'da aynı işlemler farklı çıkış kurallarıyla da oynanır; bir kol kanıtlanırsa burada görünür (kural kendiliğinden değişmez).");
   },
   lab(v) {
     const say = v.sayim || {}, rho = (v.model.metrik || {}).rho || {};
     const enb = Math.max(...v.params.map((p) => v.agirlik[p] || 0), 0.01);
-    return ileriKart(v.ileri) + kart("KADRO HUNİSİ", izgara(olcu("Lab'da izlenen", (say.izleniyor || 0) + (say.aday || 0) + (say.oda || 0) + (say.deneme || 0)),
+    return esikKart(v.esik) + kalOlcumKart(v.kal_olcum) + ileriKart(v.ileri) + kart("Kadro hunisi", izgara(olcu("Lab'da izlenen", (say.izleniyor || 0) + (say.aday || 0) + (say.oda || 0) + (say.deneme || 0)),
         olcu("Aday", say.aday || 0), olcu("Ana oda", (say.oda || 0) + (say.deneme ? " +" + say.deneme : "")), olcu("Elenen", say.elendi || 0),
         olcu("Açık gölge işlem", v.acik_golge), olcu("Son 24 saat gölge", `${v.gun.n || 0} · ${yuzde(v.gun.ort)}`, renk(v.gun.ort))),
       "Lab, izlenen her trader'ın alımını gerçek kasa kurallarıyla sanal olarak kopyalar (gölge işlem). Puan bu sonuçlardan çıkar.")
-      + kart("PUAN AĞIRLIKLARI", liste(v.params, (p) => satir("", P_AD[p] || p, `önsel ${sayi(v.onsel[p] || 0, 2)} · ileriye dönük ρ ${rho[p] != null ? sayi(rho[p], 3) : "—"}`,
+      + kart("Puan ağırlıkları", liste(v.params, (p) => satir("", P_AD[p] || p, `önsel ${sayi(v.onsel[p] || 0, 2)} · ileriye dönük ρ ${rho[p] != null ? sayi(rho[p], 3) : "—"}`,
         `<span class="cubuk"><i style="width:${Math.round((v.agirlik[p] || 0) / enb * 100)}%"></i></span>${sayi(v.agirlik[p] || 0, 2)}`, "", _oRenk)),
         `10 parametre ve yürürlükteki ağırlığı. Model: ${E(v.model.metrik.durum || "önsel")}${v.model.metrik.n ? ", " + v.model.metrik.n + " örnek" : ""}.`)
-      + kart("EN YÜKSEK PUANLILAR", liste(v.ust.slice(0, 30), (t) => traderSatir(t, `${E(t.durum_tr || t.durum)} · ${adayAlt(t)}`, sayi(t.puan || 0, 0), "puan")))
-      + kart("SON GÖLGE SONUÇLARI", liste(v.son, (s) => satir(renk(s.sonuc), `<a href="#" data-trader="${s.trader_id}">${E(s.ad || "?")}</a>`, `<span class="${nedenSinif(s.neden)}">${E(cikisTr(s.neden))}</span>`,
-        `<span class="${renk(s.sonuc)}">${yuzde(s.sonuc)}</span>`, tarih(s.cikis_ts), _oRenk)))
-      + kart("LAB MÜDÜRÜ NOTLARI", notlar(v.notlar));
+      + kart("En yüksek puanlılar", liste(v.ust.slice(0, 30), (t) => traderSatir(t, `${E(t.durum_tr || t.durum)} · ${adayAlt(t)}`, sayi(t.puan || 0, 0), "puan")))
+      + kart("Son gölge sonuçları", liste(v.son, (s) => satir(renk(s.sonuc), `<a href="#" data-trader="${s.trader_id}">${E(s.ad || "?")}</a>`, `<span class="${nedenSinif(s.neden)}">${E(cikisTr(s.neden))}</span>`,
+        `<span class="${renk(s.sonuc)}">${yuzde(s.sonuc)}</span>`, tarih(s.cikis_ts), _oRenk)));
   },
 };
 // G1: önceden yazılmış ileri test (buyuk_alim_v2; v1 arşivde) — ölçüt dosyası araclar/ileri_test_buyuk_alim_v2.json
 function ileriKart(r) {
-  if (!r || r.hata) return r && r.hata ? kart("İLERİ TEST", `<div class="bos">${E(r.hata)}</div>`) : "";
+  if (!r || r.hata) return r && r.hata ? kart("İleri test", `<div class="bos">${E(r.hata)}</div>`) : "";
   const g = r.gruplar || {}, A = g.A || { n: 0 }, B = g.B || { n: 0 }, kalan = Math.max(0, r.bit - Date.now() / 1000);
   const hucre = (x, et) => olcu(et, x.n ? `<span class="${renk(x.ort)}">${yuzde(x.ort, 1)}</span> <small>n${x.n} · kazanma %${sayi(100 * (x.kazanma || 0), 0)}</small>` : "n0");
   const ol = (r.olcutler || []).map(([ad, ok]) => `<span class="etiket ${ok ? "yesil" : ""}">${ok ? "✓" : "·"} ${E(ad)}</span>`).join(" ");
@@ -219,12 +198,59 @@ function ileriKart(r) {
     + (ol ? `<p style="margin:6px 0 0">${ol}</p>` : ""),
     "Ölçütler test başlamadan yazıldı ve donduruldu; karar yalnız pencere bitip A gölgeleri kapanınca. Canlı kurallar değişmez.");
 }
+// 1 Kas: spot alım eşiği takibi (ön kayıt araclar/ileri_test_esik_v1.json) — her bant × likidite ayrı; geçmiş = 29 Eki 16:11'den
+// beri temiz lab (bilgi), pencere = 2–9 Kas ön kayıt (karar). Token başına ilk gölge; kopya kolu Jupiter teklifiyle giriş.
+// 2 Kas: likidite 5 banda bölündü (esik_v2, 20 hücre); satırlar likidite bandına göre gruplu.
+const ESIK_RENK = { "KÂRLI ADAY": "yesil", "ZARARDA": "kirmizi", "BELİRSİZ": "", "VERİ BİRİKİYOR": "altin" };
+function esikKart(r) {
+  if (!r || r.hata) return r && r.hata ? kart("Eşik takibi", `<div class="bos">${E(r.hata)}</div>`) : "";
+  const G = r.gecmis, P = r.pencere, pen = {};
+  for (const h of P.hucreler) pen[`${h.ad}|${h.lik}`] = h;
+  const ga = (a) => (a.ga ? ` · %99,5 GA ${yuzde(a.ga[0], 0)} … ${yuzde(a.ga[1], 0)}` : "");
+  const sat = (h) => {
+    const a = h.ana, k = h.kopya, p = pen[`${h.ad}|${h.lik}`] || { ana: { n: 0 }, etiket: "VERİ BİRİKİYOR" };
+    const pa = p.ana.n ? `${yuzde(p.ana.ort, 1)} n${p.ana.n}` : "henüz yok";
+    return satir(a.n ? renk(a.ort) : "bos", `${E(h.ad)} <small>· likidite ${E(h.lik)}</small>${h.kural ? ' <span class="etiket">ŞU ANKİ KURAL</span>' : ""} <span class="etiket ${ESIK_RENK[p.etiket] || ""}">${E(p.etiket)}</span>`,
+      `kopya ${k.n ? `${yuzde(k.ort, 1)} n${k.n}` : "—"} · günde ${sayi(a.gunluk || 0, 0)} token${ga(a)} · pencere ${pa}`,
+      a.n ? `<span class="${renk(a.ort)}">${yuzde(a.ort, 1)}</span>` : "—", `n${a.n || 0} · kazanma %${sayi(100 * (a.kazanma || 0), 0)}`, _oRenk);
+  };
+  const kalan = Math.max(0, P.bit - Date.now() / 1000), basla = P.bas - Date.now() / 1000;
+  const durum = basla > 0 ? `ön kayıt penceresi ${sure(basla)} sonra başlar` : kalan > 0 ? `pencere sürüyor, ${sure(kalan)} kaldı` : `pencere bitti · açık gölge ${P.acik}`;
+  const bir = (G.birikimli || []).map((b) => `≥${b.esik}$ ${b.n ? yuzde(b.ort, 1) : "—"}`).join(" · ");
+  const grup = (likit) => liste(G.hucreler.filter((h) => h.likit === likit && (h.ana.n || (pen[`${h.ad}|${h.lik}`] || { ana: {} }).ana.n)), sat, "Bu likidite bantlarında henüz gölge yok.");
+  return kart("Eşik takibi · likit (30k$+)", grup(true),
+      `Büyük sayı: 29 Eki 16:11'den beri temiz lab sonucu (${sayi(G.gun, 1)} gün, token başına ilk gölge). Etiket: ön kayıt (${durum}). Birikimli (bilgi): ${bir}.`)
+    + kart("Eşik takibi · sığ (30k$ altı)", grup(false),
+      "Boş hücreler gizli. Sığ havuzda lab 0,05 SOL ile girer, canlı ~0,16 SOL — fiyat etkisi canlıda daha büyük; kopya kolu onaylamadan aday sayılmaz. Canlı eşik değişmez, karar senin.");
+}
+// 2 Kas: kaldıraç ölçümü (ön kayıt araclar/ileri_test_kal_olcum_v1.json): trader inancı (pozisyon $ / hesap) × büyüklük;
+// büyük sayı = 19 Eki'den beri lab (bilgi), etiket = 2–12 Kas penceresi (karar). Üstte uzlaşı: lab n6_h12 + ana masa.
+function kalOlcumKart(r) {
+  if (!r || r.hata) return r && r.hata ? kart("Kaldıraç ölçümü", `<div class="bos">${E(r.hata)}</div>`) : "";
+  const G = r.gecmis, P = r.pencere, pen = {}, u = r.uzlasi || {};
+  for (const h of P.hucreler) pen[`${h.inanc}|${h.buyukluk}`] = h;
+  const sat = (h) => {
+    const a = h.ana, p = pen[`${h.inanc}|${h.buyukluk}`] || { ana: { n: 0 }, etiket: "VERİ BİRİKİYOR" };
+    return satir(a.n ? renk(a.ort) : "bos", `inanç ${E(h.inanc)} <small>· büyüklük ${E(h.buyukluk)}</small> <span class="etiket ${ESIK_RENK[p.etiket] || ""}">${E(p.etiket)}</span>`,
+      `${a.ga ? `GA ${yuzde(a.ga[0], 1)} … ${yuzde(a.ga[1], 1)} · ` : ""}pencere ${p.ana.n ? `${yuzde(p.ana.ort, 1)} n${p.ana.n}` : "henüz yok"}`,
+      a.n ? `<span class="${renk(a.ort)}">${yuzde(a.ort, 2)}</span>` : "—", `n${a.n || 0} · kazanma %${sayi(100 * (a.kazanma || 0), 0)}`, _oRenk);
+  };
+  const kalan = Math.max(0, P.bit - Date.now() / 1000), basla = P.bas - Date.now() / 1000;
+  const durum = basla > 0 ? `pencere ${sure(basla)} sonra başlar` : kalan > 0 ? `pencere sürüyor, ${sure(kalan)} kaldı` : "pencere bitti";
+  return kart("Kaldıraç · uzlaşı", izgara(
+      olcu("Lab (≥6 trader, 12 sa, kaldıraçsız)", u.lab_n ? `<span class="${renk(u.lab_ort)}">${yuzde(u.lab_ort, 2)}</span> <small>n${u.lab_n} · kazanma %${sayi(100 * u.lab_w / u.lab_n, 0)}</small>` : "n0"),
+      olcu("Ana masa (2x)", u.ana_n ? `<span class="${renk(u.ana_pnl)}">${usd(u.ana_pnl, true)}</span> <small>n${u.ana_n} · ort ${yuzde(u.ana_ort, 1)}</small>` : "henüz kapanan yok"),
+      olcu("Açık uzlaşı", u.ana_acik || 0)),
+      "6+ izlenen trader 6 saat içinde aynı coinde aynı yöne girince ana masa 2x kaldıraçla girer, 12 saatte çıkar. Bireysel kopya sürer.")
+    + kart("Kaldıraç ölçümü · inanç × büyüklük", liste(G.hucreler.filter((h) => h.ana.n), sat, "Henüz gölge yok."),
+      `İnanç = trader'ın açtığı pozisyon $ / trader'ın hesap değeri. Büyük sayı: 19 Eki'den beri lab (bilgi, n${G.tum.n || 0}). Etiket: ön kayıt (${durum}). Canlı kural değişmez.`);
+}
 // G9: liderlik takibi
 function liderTakipKart(L) {
   if (!L) return "";
   const s = (d) => `${(d.izleniyor || 0)} izleniyor · ${(d.aday || 0)} aday · ${(d.oda || 0) + (d.deneme || 0)} oda/deneme${d.elendi ? ` · ${d.elendi} elendi` : ""}`;
   const t = (x) => (x ? `${sure(Date.now() / 1000 - x)} önce` : "—");
-  return kart("LİDERLİK TAKİBİ", izgara(olcu("FOMO 7g/30g (son 3 gün)", `${Object.values(L.fomo || {}).reduce((a, b) => a + b, 0)} <small>${s(L.fomo || {})}</small>`),
+  return kart("Liderlik takibi", izgara(olcu("FOMO 7g/30g (son 3 gün)", `${Object.values(L.fomo || {}).reduce((a, b) => a + b, 0)} <small>${s(L.fomo || {})}</small>`),
       olcu("Hyperliquid ilk 150", `${Object.values(L.hl || {}).reduce((a, b) => a + b, 0)} <small>${s(L.hl || {})}</small>`),
       olcu("Son FOMO turu", t(L.son && L.son.kesif_spot)), olcu("Son HL / Kolscan turu", `${t(L.son && L.son.hl_lider)} <small>Kolscan ${t(L.son && L.son.kolscan)}</small>`)),
     "Liderlik tablolarındaki trader'lar izlemeye alınır ve 3 gün kapasite tahliyesinden korunur; koltuk yine lab testiyle kazanılır.");
@@ -246,10 +272,10 @@ ODALAR.kesif = (v) => {
     x.lab_n != null ? `<span class="${renk(x.lab_ort)}">${x.lab_n ? yuzde(x.lab_ort) : "—"}</span>` : `<span class="hafta">${hafta(x.hafta_getiri)}</span>`,
     x.lab_n != null ? `lab n${x.lab_n}` : "haftalar", _oRenk);
   return taraf("spot", "SPOT", ODA_RENK.spot) + taraf("kaldirac", "KALDIRAÇ", ODA_RENK.kaldirac)
-    + kart("KOHORT VE KONTROL", liste(v.kohort, ts, "Henüz ölçütü geçen yok — kuyruk işleniyor."),
+    + kart("Kohort ve kontrol", liste(v.kohort, ts, "Henüz ölçütü geçen yok — kuyruk işleniyor."),
       "Tutarlı bulunan trader'lar lab'da izlenir; para açmaz. Kontrol grubu: aynı kaynaktan (GeckoTerminal) gelen ama ölçütü GEÇEMEYEN rastgele cüzdanlar — işe yarayanın kural mı kaynak mı olduğunu ayırır.")
-    + kart("SON ANALİZLER", liste(v.son, ts), `${v.analiz_n} cüzdan analiz edildi · kuyrukta ${v.kuyruk} cüzdan · ölçüt sürümü ${E(v.surum)}. Sağdaki çubuklar haftalık getiri (yeşil kâr, kırmızı zarar).`)
-    + kart("ÖLÇÜTLER (DONMUŞ)", `<p class="acikla">SPOT tutarlı: son ${K.spot.hafta} haftada ≥${K.spot.min_hafta} ölçülebilir hafta (her biri ≥${K.spot.min_tur_hafta} tur), kârlı hafta ≥%${K.spot.pozitif_oran * 100}, en iyi işlem hariç kâr &gt; 0, medyan tutma ≥${K.spot.min_tutma_dk} dk, günde ≤${K.spot.maks_token_gun} token.<br>
+    + kart("Son analizler", liste(v.son, ts), `${v.analiz_n} cüzdan analiz edildi · kuyrukta ${v.kuyruk} cüzdan · ölçüt sürümü ${E(v.surum)}. Sağdaki çubuklar haftalık getiri (yeşil kâr, kırmızı zarar).`)
+    + kart("Ölçütler (donmuş)", `<p class="acikla">SPOT tutarlı: son ${K.spot.hafta} haftada ≥${K.spot.min_hafta} ölçülebilir hafta (her biri ≥${K.spot.min_tur_hafta} tur), kârlı hafta ≥%${K.spot.pozitif_oran * 100}, en iyi işlem hariç kâr &gt; 0, medyan tutma ≥${K.spot.min_tutma_dk} dk, günde ≤${K.spot.maks_token_gun} token.<br>
       KALDIRAÇ tutarlı: son ${K.kal.hafta} haftada ≥${K.kal.min_hafta} hafta, kârlı hafta ≥%${K.kal.pozitif_oran * 100}, en kötü hafta ≥ %${K.kal.en_kotu_hafta * 100}.</p>`);
 };
 { const asil = ODALAR.kesif; ODALAR.kesif = (v) => liderTakipKart(v.lider_takip) + asil(v); }
@@ -259,7 +285,9 @@ for (const [k, f, t] of [["spot_oda", "oda", "spot"], ["kaldirac_oda", "oda", "k
 }
 
 async function traderKarne(id) {
+  if (!+id) return;
   const v = await API.al(`/api/trader/${id}`);
+  if (!v || !v.trader) return;
   const t = v.trader, p = v.param || {};
   _oRenk = ODA_RENK[t.taraf] || ODA_RENK.genel;
   try {
@@ -271,14 +299,14 @@ async function traderKarne(id) {
     });
     Uygulama.modal(`<div class="oda-bas"><h1>${E(t.ad || kisa(t.kimlik))} · ${t.taraf === "spot" ? "SPOT" : "KALDIRAÇ"}</h1>
       <button class="dugme" onclick="Uygulama.modalKapat()">Kapat ✕</button></div>
-      ${kart("KİMLİK", `<p>${kopyalanir(t.kimlik)}</p>` + izgara(olcu("Durum", E(t.durum)), olcu("Puan", sayi(t.puan || 0, 0)),
+      ${kart("Kimlik", `<p>${kopyalanir(t.kimlik)}</p>` + izgara(olcu("Durum", E(t.durum)), olcu("Puan", sayi(t.puan || 0, 0)),
         olcu("Lab testi", `${v.test.n}/${v.test.gerek} · ${yuzde(v.test.toplam)}`, renk(v.test.toplam)), olcu("Test", v.test.gecti ? "geçti" : "sürüyor", v.test.gecti ? "arti" : ""))
         + (t.durum_neden ? `<p class="acikla">${E(t.durum_neden)}</p>` : "") + (p.bayrak ? `<p class="eksi">${E(p.bayrak)}</p>` : ""))}
-      <div class="iki"><div>${kart("10 PARAMETRE", prm, "Her parametre diğer trader'lara göre yüzdelik sıradır.")}</div>
-      <div>${kart("GÖLGE SONUÇLARI", liste(v.lab.slice(-20).reverse(), (r) => satir(renk(r.sonuc), `<span class="${nedenSinif(r.neden)}">${E(cikisTr(r.neden))}</span>`, tarih(r.cikis_ts),
+      <div class="iki"><div>${kart("10 parametre", prm, "Her parametre diğer trader'lara göre yüzdelik sıradır.")}</div>
+      <div>${kart("Gölge sonuçları", liste(v.lab.slice(-20).reverse(), (r) => satir(renk(r.sonuc), `<span class="${nedenSinif(r.neden)}">${E(cikisTr(r.neden))}</span>`, tarih(r.cikis_ts),
         `<span class="${renk(r.sonuc)}">${yuzde(r.sonuc)}</span>`, "", _oRenk)))}</div></div>
-      ${kart("ANA DEFTER İŞLEMLERİ", liste(v.ana, (r) => satir(renk(r.sonuc_pct), E(r.sembol || kisa(r.varlik)), `${tarih(r.acilis_ts)}${r.cikis_neden ? " · " + E(r.cikis_neden) : ""}`,
+      ${kart("Ana defter işlemleri", liste(v.ana, (r) => satir(renk(r.sonuc_pct), E(r.sembol || kisa(r.varlik)), `${tarih(r.acilis_ts)}${r.cikis_neden ? " · " + E(r.cikis_neden) : ""}`,
         r.sonuc_pct != null ? `<span class="${renk(r.sonuc_pct)}">${yuzde(r.sonuc_pct)}</span>` : "açık", "", _oRenk), "Ana defterde işlemi yok."))}
-      ${kart("KADRO GEÇMİŞİ", liste(v.log, (l) => sar(satir("", `${E(l.eski || "—")} → ${E(l.yeni)}`, E(l.neden || ""), "", tarih(l.ts), _oRenk))))}`);
+      ${kart("Kadro geçmişi", liste(v.log, (l) => sar(satir("", `${E(l.eski || "—")} → ${E(l.yeni)}`, E(l.neden || ""), "", tarih(l.ts), _oRenk))))}`);
   } finally { _oRenk = ODA_RENK.genel; }
 }

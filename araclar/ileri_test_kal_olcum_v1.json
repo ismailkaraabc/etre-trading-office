@@ -1,0 +1,19 @@
+{
+ "ad": "kal_olcum_v1",
+ "olusturma": "2026-11-02",
+ "amac": "Kaldıraçta işlem özelliği (trader inancı = pozisyon değişimi $ / trader hesap değeri, pozisyon büyüklüğü $) kâr ayırıyor mu? Spot'taki büyük alım etkisinin kaldıraç karşılığı aranıyor.",
+ "veri": "lab_sonuc taraf='kaldirac' kol='ana' (lab gölgesi, ana kurallar), sinyal.usd ve sinyal.ekstra.hesap; coin başına değil işlem başına; sonuç [-1, +1] kırpık",
+ "hucreler": {
+  "inanc": [[0, 0.05], [0.05, 0.5], [0.5, 3], [3, null]],
+  "buyukluk_usd": [[0, 10000], [10000, 100000], [100000, null]]
+ },
+ "pencere": {"baslangic": "2026-11-02 23:00", "baslangic_ts": 1793649600, "bitis": "2026-11-12 23:00", "bitis_ts": 1794513600},
+ "olcutler": {
+  "n": ">= 150",
+  "ort": "> 0",
+  "ga": "%99,4 bootstrap GA alt > 0 (12 hücre çoklu test)",
+  "gun": "artı gün oranı >= %60 (en az 5 işlemli günler)"
+ },
+ "geri_bakis": "2026-10-19..11-02 geçmiş (n 7981): hiçbir kova belirgin değil (inanç 0,2–0,5 +%0,37, diğerleri −%0,5..+%0,0) -> yalnız bilgi",
+ "karar": "KÂRLI ADAY hücre olursa kullanıcıya kaldıraç ana masası için o hücreye özel giriş kuralı önerilir; canlı kural kendiliğinden değişmez"
+}

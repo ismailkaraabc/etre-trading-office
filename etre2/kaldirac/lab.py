@@ -30,7 +30,9 @@ class KaldiracLab:
         return lev * (2 * kal["hl_taker_pct"] / 100 + bps / 1e4)
 
     async def olay(self, e: dict, t: dict, sid: int):
-        acik = [p for p in self.acik() if p["trader_id"] == t["id"] and p["varlik"] == e["coin"]]
+        # 3 Kas: tüm açık lab (~1000 satır) her HL olayında çekiliyordu (döngü 1+ sn takılıyordu) -> SQL'de süz
+        acik = self.m.db.q("SELECT * FROM pozisyon WHERE trader_id=? AND taraf='kaldirac' AND defter='lab' AND durum='acik'"
+                           " AND varlik=?", (t["id"], e["coin"]))
         K = KR.kaldirac_kollar(KR.kaldirac_kural(self.m.ayar))
         if e["eylem"] in ("close", "flip", "reduce"):
             o = 1.0 if e["eylem"] != "reduce" else (1 - abs(e["sonra"]) / abs(e["once"]) if e["once"] else 1.0)
@@ -141,7 +143,8 @@ class KaldiracLab:
                 dj["fnd"] = dj.get("fnd", 0.0) + oran * (simdi_h - int(dj["f_h"])) * (p["kaldirac"] or 1) *                     (1 if p["yon"] == "long" else -1)
                 dj["f_h"] = simdi_h
             r_acik = self._r_acik(p, mid)
-            mm = 1.0 / (2.0 * float((self.m.hl_meta.get(p["varlik"]) or {}).get("maks_kaldirac") or 20))
+            maks_lev = float((self.m.hl_meta.get(p["varlik"]) or {}).get("maks_kaldirac") or 20)
+            mm = 1.0 / (2.0 * maks_lev)
             likide = r_acik <= -(1 - mm * (p["kaldirac"] or 1))
             yas = (now - p["acilis_ts"]) / 3600
             for k, kural in K.items():
@@ -149,7 +152,8 @@ class KaldiracLab:
                     continue                           # (zirve 1,0) başlayıp hemen 'zirve' ile kapanıyordu
                 D = Durum.yukle(dj["kollar"][k])
                 if not D.bitti:
-                    KR.kaldirac_adim(D, r_acik * D.kalan, yas, kural, likide=likide)
+                    KR.kaldirac_adim(D, r_acik * D.kalan, yas, KR.kaldirac_stop_kirp(kural, p["kaldirac"], maks_lev),
+                                     likide=likide)
                     dj["kollar"][k] = D.js()
             self._kaydet(p, dj, mid)
 

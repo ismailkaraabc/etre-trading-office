@@ -1,8 +1,8 @@
-"""ETRE v2 · Trading Office — Windows uygulaması: kendi penceresi (WebView2) + sistem tepsisi.
+"""ETRE v2 · Trading — Windows uygulaması: kendi penceresi (WebView2) + sistem tepsisi.
 
 Açılışta gözetmeni (calistir.py) ve dolayısıyla motoru ayağa kaldırır, panel hazır olunca gösterir.
-Pencereyi kapatmak tepsiye indirir; ofis ve motor arka planda çalışmaya devam eder (Telegram mesajları sürer).
-Tepsi menüsü: Ofisi göster · Tarayıcıda aç · Kayıt klasörü · Motoru yeniden başlat · Uygulamayı kapat · Her şeyi durdur.
+Pencereyi kapatmak tepsiye indirir; motor arka planda çalışmaya devam eder (Telegram mesajları sürer).
+Tepsi menüsü: Paneli göster · Tarayıcıda aç · Kayıt klasörü · Motoru yeniden başlat · Uygulamayı kapat · Her şeyi durdur.
 Not (v1 dersi): pywebview'e js_api nesnesi VERİLMEZ (pencere nesnesini tarayan iş parçacığı kilitlenmeye yol açıyordu).
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ YOK = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED
 YUKLENIYOR = """<html><body style="margin:0;background:#0E1420;color:#8FA0B8;font:15px Segoe UI;display:flex;align-items:center;
 justify-content:center;height:100vh"><div style="text-align:center"><div style="font:700 42px Consolas;color:#F2B544;letter-spacing:.12em">
 ETRE <span style="color:#2CC6A8">v2</span></div><div style="letter-spacing:.3em;margin:6px 0 24px">TRADING OFFICE</div>
-<div id="d">Ofis açılıyor…</div></div><script>
+<div id="d">Panel açılıyor…</div></div><script>
 async function b(){try{const r=await fetch('%s'+'api/ping',{cache:'no-store'});if(r.ok){location.href='%s';return}}catch(e){}
 setTimeout(b,1000)}b();</script></body></html>""" % (URL, URL)
 
@@ -99,6 +99,7 @@ def sayfa_bekcisi(pencere, durum: dict):
         except OSError:
             pass
     ardisik = 0
+    son_yukleme = 0.0
     time.sleep(45)
     while not durum.get("cik"):
         time.sleep(15)
@@ -109,7 +110,8 @@ def sayfa_bekcisi(pencere, durum: dict):
         def sor():
             try:
                 sonuc["v"] = pencere.evaluate_js(
-                    "(typeof Uygulama === 'object' && !!document.getElementById('ofis')) ? 'ok' : (location.href + ' | ' + document.title)")
+                    # 10 Kas: sayfa sağlığı panelin kök öğesine (#t-app) bakar
+                    "(typeof Uygulama === 'object' && !!document.getElementById('t-app')) ? 'ok' : (location.href + ' | ' + document.title)")
             except Exception as e:  # noqa: BLE001
                 sonuc["h"] = repr(e)[:200]
         t = threading.Thread(target=sor, daemon=True)
@@ -119,57 +121,31 @@ def sayfa_bekcisi(pencere, durum: dict):
             ardisik = 0
             continue
         ardisik += 1
-        yaz(f"sayfa canlı değil ({ardisik}): {sonuc.get('v') or sonuc.get('h') or 'yanıt yok (8 sn)'}")
-        if ardisik >= 2 and panel_hazir(5):
+        yanit = sonuc.get("v") or sonuc.get("h")
+        if ardisik <= 2 or ardisik % 40 == 0:
+            yaz(f"sayfa canlı değil ({ardisik}): {yanit or 'yanıt yok (8 sn)'}")
+        # 10 Kas: yanıt gelmemesi (8 sn) çoğu zaman sayfanın bozuk olduğunu değil WebView'in askıda olduğunu gösterir (kilit
+        # ekranı, simge durumu, arkada ağır render): pencere 9 Kas gecesi 46 sn'de bir yeniden yükleniyordu, her yükleme bütün
+        # API uçlarını yeniden çağırıp motoru yoruyordu. Kesin "bozuk" yanıtta 2 okuma, yanıtsızlıkta 5 dk beklenir ve
+        # iki yeniden yükleme arasında en az 10 dk olur.
+        if ardisik >= (2 if yanit else 20) and time.time() - son_yukleme >= 600 and panel_hazir(5):
             yaz("sayfa yeniden yükleniyor")
             try:
                 pencere.load_url(URL)
             except Exception as e:  # noqa: BLE001
                 yaz(f"load_url hata: {e!r}"[:200])
             ardisik = 0
+            son_yukleme = time.time()
 
 
 def pencere_duzeni(pencere, durum: dict):
-    """24 Eki (kullanıcı): ofis kapalıyken pencere İNCE UZUN olur — genişlik sol panelin ofis açıkken ölçülen genişliği
-    (panel boyutu değişmez), yükseklik ekranın çalışma alanı, sol kenara yaslı. Ofis açılınca pencere ekranı kaplar.
-    Ofis düğmesi sayfayı yeniler; sayfanın durumuna 1.5 sn'de bir bakılır, yalnız durum DEĞİŞİNCE pencereye dokunulur
-    (kullanıcı arada pencereyi elle boyutlarsa ezilmez)."""
-    time.sleep(3)
-    while not durum.get("cik"):
-        time.sleep(1.5)
-        if durum.get("tepside") or durum.get("gizli"):
-            continue
-        sonuc: dict = {}
-
-        def sor():
-            try:
-                sonuc["v"] = pencere.evaluate_js(
-                    "document.body && typeof Uygulama === 'object' ? JSON.stringify([document.body.classList.contains('ofis-kapali'),"
-                    " +(localStorage.getItem('etre_sol_gen') || 0), screen.availWidth, screen.availHeight,"
-                    " screen.availLeft || 0, screen.availTop || 0]) : ''")
-            except Exception:  # noqa: BLE001
-                pass
-        t = threading.Thread(target=sor, daemon=True)
-        t.start()
-        t.join(5)
+    """Açılıştan kısa süre sonra pencere ekranı kaplar (10 Kas: ofis kaldırıldı; ofis açık/kapalı genişlik geçişi yok)."""
+    time.sleep(4.5)
+    if not (durum.get("cik") or durum.get("tepside") or durum.get("gizli")):
         try:
-            kapali, sol, gen, yuk, x, y = json.loads(sonuc.get("v") or "null")
-        except (TypeError, ValueError):
-            continue                                  # sayfa yükleniyor / yanıt yok
-        mod = "dar" if kapali else "genis"
-        if mod == durum.get("mod"):
-            continue
-        durum["mod"] = mod
-        try:
-            if kapali:
-                sol = int(sol) if 300 <= (sol or 0) <= gen * 0.6 else 480
-                pencere.restore()
-                pencere.resize(sol + 16, int(yuk))      # +16: pencere çerçevesi
-                pencere.move(int(x), int(y))
-            else:
-                pencere.maximize()
+            pencere.maximize()
         except Exception:  # noqa: BLE001
-            durum["mod"] = None
+            pass
 
 
 def simge_ayarla(deneme: int = 40) -> bool:
@@ -221,7 +197,7 @@ def main():
     if (KOK / "veri" / "pencere_hata_ayikla.txt").exists():      # geçici tanı: WebView2 DevTools portu (yalnız yerel)
         os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = "--remote-debugging-port=9229 --remote-debugging-address=127.0.0.1"
     import webview
-    pencere = webview.create_window("ETRE v2 · Trading Office", html=YUKLENIYOR, width=1680, height=980,
+    pencere = webview.create_window("ETRE v2 · Trading", html=YUKLENIYOR, width=1680, height=980,
                                     min_size=(380, 480), background_color="#0E1420")
     durum = {"cik": False}
 
@@ -291,8 +267,8 @@ def main():
         def hepsini_durdur(*_):
             (KOK / "veri" / "motor_durdur.txt").write_text("tepsiden durduruldu", encoding="utf-8")
             kapat()
-        ikon = pystray.Icon("etre2", simge, "ETRE v2 · Trading Office", pystray.Menu(
-            pystray.MenuItem("Ofisi göster", goster, default=True), pystray.MenuItem("Tarayıcıda aç", tarayici),
+        ikon = pystray.Icon("etre2", simge, "ETRE v2 · Trading", pystray.Menu(
+            pystray.MenuItem("Paneli göster", goster, default=True), pystray.MenuItem("Tarayıcıda aç", tarayici),
             pystray.MenuItem("Kayıt klasörü", klasor), pystray.MenuItem("Motoru yeniden başlat", yeniden),
             pystray.Menu.SEPARATOR, pystray.MenuItem("Uygulamayı kapat (motor çalışır)", kapat),
             pystray.MenuItem("Her şeyi durdur (bakım)", hepsini_durdur)))

@@ -81,29 +81,37 @@ def satis_orani(satilan: float, kalan: float | None) -> float | None:
     return round(min(1.0, satilan / (satilan + kalan)), 4)
 
 
-def kendi_dolum(tx: dict, cuzdan: str, mint: str) -> dict | None:
-    """Botun kendi onaylı işleminin dolumu (eşik yok: toz satışlar da okunur). sol = SOL+WSOL değişimi (ücret dahil)."""
+def kendi_dolum(tx: dict, cuzdan: str, mint: str, kote: str | None = None) -> dict | None:
+    """Botun kendi onaylı işleminin dolumu (eşik yok: toz satışlar da okunur). sol = SOL+WSOL değişimi (ücret dahil).
+    kote (v3): karşı para SOL değilse (USDC) onun mint'i; sonuçta 'kote' = cüzdanın o paradaki net değişimi (alımda eksi,
+    satışta artı). Bu durumda 'sol' yalnız ağ ücreti + bahşiş + hesap kirasıdır."""
     if not isinstance(tx, dict):
         return None
     meta = tx.get("meta") or {}
     if meta.get("err"):
         return None
     sol = _sol_degisim(tx, cuzdan)
-    delta = kalan = 0.0
+    delta = kalan = kd = 0.0
     for isaret, bals in ((-1, meta.get("preTokenBalances") or []), (1, meta.get("postTokenBalances") or [])):
         for b in bals:
             if b.get("owner") != cuzdan:
                 continue
             if b.get("mint") == WSOL:
                 sol += isaret * miktar(b)
+            elif kote and b.get("mint") == kote and kote != mint:
+                kd += isaret * miktar(b)
             elif b.get("mint") == mint:
                 delta += isaret * miktar(b)
                 if isaret > 0:
                     kalan += miktar(b)
     if delta == 0:
         return None
-    return {"yon": "buy" if delta > 0 else "sell", "miktar": abs(delta), "sol": sol, "kalan": kalan,
-            "ucret": (meta.get("fee") or 0) / 1e9}
+    out = {"yon": "buy" if delta > 0 else "sell", "miktar": abs(delta), "sol": sol, "kalan": kalan,
+           "ucret": (meta.get("fee") or 0) / 1e9}
+    if kote and kote != mint:
+        out["kote"] = kd
+        out["kote_mint"] = kote
+    return out
 
 
 TAKAS_DISI = frozenset({

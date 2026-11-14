@@ -1,5 +1,10 @@
-"""Telegram işlem bülteni görseli: kısa bir pencerede biriken olaylar (alım, satış, kâr satışı, oda giriş/çıkış,
-uyarı, para çekme, konsey) TEK görselde. Her satır teknik ayrıntılı; başlıklar piksel yazı, ayrıntılar okunur yazı."""
+"""Telegram işlem bülteni görseli — BİLANÇO tasarımı (11 Kas), panel işlem ayrıntısı gibi.
+
+Kısa pencerede biriken olaylar (alım, açılış, kapanış, ana para / kâr / kısmi satış, uyarı, para çekme, karar) TEK görselde.
+Her olay: başlık + tutar · ne olduğunu söyleyen tek cümle · etiket/değer ızgarası (yatırılan, geri alınan, giriş/çıkış fiyatı,
+katsayı, zirve, stop ve ana para seviyesi, likidasyon, ücret, kira, fonlama, gecikme, kayma, süre). Telefonda okunur boy.
+Olaylara bot `_poz` (pozisyon satırı) ve `_kural` (canlı çıkış kuralları) ekler; yoksa olay verisiyle yetinilir.
+"""
 from __future__ import annotations
 
 import json
@@ -7,16 +12,41 @@ import time
 
 from ..kurallar import neden_tr
 from ..yardim import sayi, sure, usd, yuzde
+from .bilanco import ARTI, EKSI, GRAFIT, KAL, KURSUN, MUREKKEP, SATIR, SILIK, SPOT, Kagit
 from .kart import tarih
-from .pui import C, Tuval, baslik_seridi
 
-W, PAD = 560, 10
+W, PAD = 600, 24
+SAG = W - PAD
+UYARI = (161, 98, 7)
+
+ACIKLAMA = {
+    "stop": "Stop seviyesine indi; kalan pozisyon satıldı.",
+    "sureli_kar": "Süreli kâr kuralı: süre dolduğunda kârdaydı, satıldı.",
+    "sureli_stop": "Süreli stop: süre doldu ve zarardaydı, satıldı.",
+    "trader_satti": "Trader sattı; aynı oranda satıldı (ayna satış).",
+    "maks_sure": "Azami süre sınırı doldu; pozisyon kapatıldı.",
+    "hacim_bosaldi": "Tokenın işlem hacmi boşaldı; erken çıkıldı.",
+    "zirve": "Zirveden geri çekilme sınırı aşıldı; kalan satıldı.",
+    "trader_kapatti": "Trader pozisyonunu kapattı; aynı anda kapatıldı.",
+    "trader_azaltti": "Trader pozisyonunu azalttı; aynı oranda azaltıldı.",
+    "yon_degisti": "Trader yön değiştirdi; pozisyon kapatıldı.",
+    "elle": "Elle kapatıldı.",
+    "likidasyon": "Likidasyon fiyatına ulaştı; teminat kaybedildi.",
+}
+
+
+def kural_seviye(m) -> dict:
+    """Bülten için canlı çıkış kuralları (bot ekler)."""
+    A = m.ayar
+    return {"stop": float(A.get("spot.stop_pct")) / 100, "ana_x": float(A.get("spot.ana_para_x")),
+            "merdiven": [x[0] for x in (A.get("spot.merdiven") or [])], "spot_saat": A.get("spot.maks_saat"),
+            "kal_saat": A.get("kaldirac.secim_maks_saat"), "zirve_pct": float(A.get("spot.zirve_dusus_pct") or 0)}
 
 
 def _renk(v):
     if v is None or abs(v) < 1e-9:
-        return C["soluk"]
-    return C["arti"] if v > 0 else C["eksi"]
+        return MUREKKEP
+    return ARTI if v > 0 else EKSI
 
 
 def _fiyat(x):
@@ -30,96 +60,171 @@ def _fiyat(x):
     return "$" + sayi(x, min(12, max(2, -int(floor(log10(abs(x)))) + 3)))
 
 
+def _x(v) -> str:
+    return "—" if v is None else sayi(v, 2) + "x"
+
+
+def _kisa(s, n: int = 4) -> str:
+    s = str(s or "")
+    return s if len(s) <= 2 * n + 1 else f"{s[:n]}…{s[-n:]}"
+
+
+def _tutar(x, birim: str, ondalik: int = 4, isaret: bool = False) -> str:
+    """Hesap birimi tutarı: SOL kasada '0,1600 SOL', USDC kasada '$13,00' (ücret / kira gibi küçük tutarlar da $)."""
+    if birim == "SOL":
+        return f"{sayi(x or 0, ondalik, isaret)} SOL"
+    return usd(x or 0, isaret, 2 if abs(x or 0) >= 1 else 3)
+
+
 def _satirlar(o: dict, kayit) -> dict | None:
-    """Olay -> {renk, baslik, sag, sag_renk, satirlar[]}."""
+    """Olay -> {renk, baslik, sag, sag_renk, aciklama, alanlar[(etiket, değer, renk)]}."""
     v = json.loads(o.get("veri") or "{}")
     if v.get("sembol"):
         v["sembol"] = str(v["sembol"]).upper()
     tur, taraf = o["tur"], o.get("taraf")
-    rk = C["spot"] if taraf == "spot" else (C["kal"] if taraf == "kaldirac" else C["altin"])
+    P, K = o.get("_poz") or {}, o.get("_kural") or {}
+    rk = SPOT if taraf == "spot" else (KAL if taraf == "kaldirac" else MUREKKEP)
     mod = "GERÇEK" if v.get("gercek") else "SİM"
+    M = MUREKKEP
+    # spot hesap birimi (olay verisinden; eski kayıtlarda yok -> SOL). USDC'de tutarlar zaten $: ikinci birim yazılmaz.
+    birim = str(v.get("birim") or (v.get("h") or {}).get("birim") or "SOL").upper()
+    sol_b = birim == "SOL"
     if tur == "acilis" and taraf == "spot":
-        return {"renk": rk, "baslik": f"SPOT ALIM · {v.get('sembol')}", "sag": usd(v.get("usd")), "sag_renk": C["metin"],
-                "satirlar": [f"{v.get('trader')} · trader {usd(v.get('trader_usd'))} aldı · gecikme {sayi(v.get('gecikme') or 0, 1)} sn"
-                             + (" · deneme (yarım tutar)" if v.get("deneme") else ""),
-                             f"giriş {_fiyat(v.get('fiyat'))} · trader {_fiyat(v.get('trader_fiyat'))} · bant "
-                             f"{yuzde(v.get('bant_fark'), 2)} · kayma {yuzde(v.get('kayma'), 2)}",
-                             f"{sayi(v.get('sol'), 4)} SOL · ücret {sayi(v.get('ucret') or 0, 5)} · kira {sayi(v.get('kira') or 0, 4)} (geri gelir) · {mod}"]}
+        g = v.get("fiyat")
+        alan = [("Yatırılan", f"{usd(v.get('usd'))} · {sayi(v.get('sol'), 4)} SOL" if sol_b else usd(v.get("usd")), M),
+                ("Kasa payı", f"%{sayi(v.get('kasa_pct') or 0, 0)}", M),
+                ("Giriş fiyatı", _fiyat(g), M), ("Trader fiyatı", _fiyat(v.get("trader_fiyat")), M),
+                ("Bant", yuzde(v.get("bant_fark"), 2), M), ("Kayma", yuzde(v.get("kayma"), 2), M),
+                ("Gecikme", f"{sayi(v.get('gecikme') or 0, 1)} sn", M), ("Kaynak", str(v.get("kaynak") or "—"), M)]
+        if K and g:
+            alan += [("Stop seviyesi", f"{_fiyat(g * (1 - K['stop']))} · −%{sayi(K['stop'] * 100, 0)}", EKSI),
+                     ("Ana para seviyesi", f"{_fiyat(g * K['ana_x'])} · {_x(K['ana_x'])}", ARTI),
+                     ("Kademeler", "·".join(sayi(x, 0) for x in K.get("merdiven") or []) + "x", M),
+                     ("Süre sınırı", f"{sayi(K.get('spot_saat') or 48, 0)} sa", M)]
+        alan += [("Ücret", _tutar(v.get("ucret"), birim, 5), KURSUN), ("Kira", f"{_tutar(v.get('kira'), birim, 4)} · iade", KURSUN),
+                 ("Mod", mod, M), ("Mint", _kisa(v.get("mint")), KURSUN)]
+        return {"renk": rk, "baslik": f"Spot alım · {v.get('sembol')}", "sag": usd(v.get("usd")), "sag_renk": M,
+                "aciklama": f"{v.get('trader')} {usd(v.get('trader_usd'), ondalik=0)} aldı; giriş kuralları sağlandı, kasanın "
+                            f"%{sayi(v.get('kasa_pct') or 0, 0)}'i ile kopyalandı." + (" Deneme koltuğu: yarım tutar." if v.get("deneme") else ""),
+                "alanlar": alan}
     if tur == "acilis":
-        return {"renk": rk, "baslik": f"KALDIRAÇ AÇILIŞ · {v.get('sembol')} {'LONG' if v.get('yon') == 'long' else 'SHORT'} "
-                                      f"{sayi(v.get('kaldirac') or 1, 0)}X",
-                "sag": usd(v.get("teminat")), "sag_renk": C["metin"],
-                "satirlar": [f"{v.get('trader')} · trader {sayi(v.get('trader_kaldirac') or 0, 0)}x kullanıyor (tavan 5x) · gecikme "
-                             f"{sayi(v.get('gecikme') or 0, 1)} sn" + (" · deneme" if v.get("deneme") else ""),
-                             f"giriş {_fiyat(v.get('fiyat'))} · trader {_fiyat(v.get('trader_fiyat'))} · bant {yuzde(v.get('bant_fark'), 2)}",
-                             f"boy {usd(v.get('notional'))} · likidasyon {_fiyat(v.get('likidasyon'))} · ücret {usd(v.get('ucret'))} · {mod}"]}
+        g, liq = v.get("fiyat"), v.get("likidasyon")
+        uz = abs(g - liq) / g if g and liq else None
+        yon = "long" if v.get("yon") == "long" else "short"
+        alan = [("Teminat", usd(v.get("teminat")), M), ("Büyüklük", usd(v.get("notional")), M),
+                ("Kaldıraç", f"{sayi(v.get('kaldirac') or 1, 0)}x · izole", M), ("Trader kaldıracı", f"{sayi(v.get('trader_kaldirac') or 0, 0)}x", M),
+                ("Giriş fiyatı", _fiyat(g), M), ("Trader fiyatı", _fiyat(v.get("trader_fiyat")), M),
+                ("Bant", yuzde(v.get("bant_fark"), 2), M), ("Gecikme", f"{sayi(v.get('gecikme') or 0, 1)} sn", M),
+                ("Likidasyon", f"{_fiyat(liq)}" + (f" · %{sayi(uz * 100, 0)} uzakta" if uz is not None else ""), EKSI),
+                ("Çıkış planı", "trader kapatınca · stop yok", M),
+                ("Süre sınırı", f"{sayi((K or {}).get('kal_saat') or 48, 0)} sa", M), ("Ücret", usd(v.get("ucret")), KURSUN), ("Mod", mod, M)]
+        return {"renk": rk, "baslik": f"Kaldıraç açılış · {v.get('sembol')} {yon}", "sag": usd(v.get("teminat")), "sag_renk": M,
+                "aciklama": f"{v.get('trader')} {v.get('sembol')} {yon} açtı; seçimli kopya kuralıyla aynı yönde, "
+                            f"{sayi(v.get('kaldirac') or 1, 0)}x ile açıldı." + (" Deneme: yarım tutar." if v.get("deneme") else ""),
+                "alanlar": alan}
     if tur == "kapanis":
-        p = v.get("pnl_usd")
+        p, kod = v.get("pnl_usd"), v.get("neden") or ""
+        acik = ACIKLAMA.get(kod) or (neden_tr(kod) + ".")
         if taraf == "spot":
-            alt = (f"yatırılan {sayi(v.get('maliyet_sol') or 0, 4)} SOL → dönen {sayi(v.get('toplam_gelen') or 0, 4)} SOL"
-                   f" + kira {sayi(v.get('kira') or 0, 4)} · {mod}")
-            bas = f"SPOT SATIŞ · {v.get('sembol')}"
-        else:
-            alt = (f"giriş {_fiyat(v.get('giris'))} → çıkış {_fiyat(v.get('fiyat'))} · ücret {usd(v.get('ucret_top'))} · "
-                   f"funding {usd(-(v.get('funding') or 0), True)} · {mod}")
-            bas = f"KALDIRAÇ KAPANIŞ · {v.get('sembol')} {'LONG' if v.get('yon') == 'long' else 'SHORT'}"
-        return {"renk": rk, "baslik": bas, "sag": f"{usd(p, True)}  {yuzde(v.get('sonuc'), 1)}", "sag_renk": _renk(p),
-                "satirlar": [f"neden: {neden_tr(v.get('neden'))} · süre {sure(v.get('sure'))} · {v.get('trader')}", alt]}
+            h = v.get("h") or {}
+            alan = [("Yatırılan", usd(h.get("yatirilan_usd")), M), ("Geri alınan", usd(h.get("geri_usd")), M),
+                    ("Sonuç", f"{usd(p, True)} · {sayi(h.get('kz_sol') or v.get('pnl_sol') or 0, 4, True)} SOL" if sol_b else usd(p, True),
+                     _renk(p)),
+                    ("Sonuç %", yuzde(v.get("sonuc"), 1), _renk(p)),
+                    ("Giriş fiyatı", _fiyat(P.get("giris_fiyat")), M), ("Son satış fiyatı", _fiyat(v.get("fiyat")), M),
+                    ("Çıkış katsayısı", _x(v.get("x")), M), ("Zirve", _x(P.get("zirve")), M),
+                    ("Süre", sure(v.get("sure")), M), ("Çıkış", neden_tr(kod), M),
+                    ("Ücret", _tutar(h.get("ucret_sol"), birim, 5), KURSUN),
+                    ("Kira iadesi", _tutar(h.get("kira_sol") or v.get("kira"), birim, 4), KURSUN),
+                    ("Trader", str(v.get("trader") or "—"), M), ("Mod", mod, M)]
+            return {"renk": rk, "baslik": f"Spot kapandı · {v.get('sembol')}", "sag": usd(p, True), "sag_renk": _renk(p),
+                    "aciklama": acik + f" Yatırılan {usd(h.get('yatirilan_usd'))}, geri alınan {usd(h.get('geri_usd'))}.", "alanlar": alan}
+        tem = v.get("teminat") or 0
+        g, c = v.get("giris"), v.get("fiyat")
+        fd = (c / g - 1) if g and c else None
+        alan = [("Teminat", usd(tem), M), ("Geri dönen", usd(tem + (p or 0)), M),
+                ("Sonuç", usd(p, True), _renk(p)), ("Sonuç % (teminata)", yuzde(v.get("sonuc"), 1), _renk(p)),
+                ("Giriş → çıkış", f"{_fiyat(g)} → {_fiyat(c)}", M), ("Fiyat değişimi", yuzde(fd, 2), M),
+                ("Kaldıraç", f"{sayi(v.get('kaldirac') or 1, 0)}x", M), ("Süre", sure(v.get("sure")), M),
+                ("Ücret", usd(v.get("ucret_top")), KURSUN), ("Fonlama", usd(-(v.get("funding") or 0), True), KURSUN),
+                ("Trader", str(v.get("trader") or "—"), M), ("Mod", mod, M)]
+        yon = "long" if v.get("yon") == "long" else "short"
+        return {"renk": rk, "baslik": f"Kaldıraç kapanış · {v.get('sembol')} {yon}", "sag": usd(p, True), "sag_renk": _renk(p),
+                "aciklama": acik, "alanlar": alan}
     if tur == "kismi":
         n = v.get("neden") or ""
-        b = "ANA PARA" if n == "ana_para" else ("KÂR SATIŞI" if n.startswith("kar_") else "KISMİ SATIŞ")
-        sag = usd(v.get("gelen_usd")) if taraf == "spot" else usd(v.get("parca_pnl"), True)
-        return {"renk": rk, "baslik": f"{'SPOT' if taraf == 'spot' else 'KALDIRAÇ'} {b} · {v.get('sembol')}", "sag": sag,
-                "sag_renk": C["arti"],
-                "satirlar": [f"%{sayi((v.get('oran') or 0) * 100, 0)} satıldı · {neden_tr(n)} · fiyat {_fiyat(v.get('fiyat'))} · "
-                             f"{v.get('trader')} · {mod}"]}
-    if tur == "kadro":
-        eski, yeni = v.get("eski"), v.get("yeni")
-        girdi = yeni in ("oda", "deneme") and eski not in ("oda", "deneme")
-        cikti = eski in ("oda", "deneme") and yeni not in ("oda", "deneme")
-        if not (girdi or cikti):
-            return None
-        t = kayit.get(int(o["kim"])) if str(o.get("kim") or "").isdigit() else None
-        ad = ((t or {}).get("ad") or ((t or {}).get("kimlik") or "?")[:10]).upper()
-        return {"renk": C["arti"] if girdi else C["eksi"],
-                "baslik": f"ODAYA {'GİRDİ' if girdi else 'ÇIKTI'} · {'SPOT' if taraf == 'spot' else 'KALDIRAÇ'} · {ad}",
-                "sag": "deneme" if yeni == "deneme" else ("aday kadro" if yeni == "aday" else ""), "sag_renk": C["soluk"],
-                "satirlar": [str(v.get("neden") or "")]}
+        oran = f"%{sayi((v.get('oran') or 0) * 100, 0)}"
+        if taraf == "spot":
+            h = v.get("h") or {}
+            if n == "ana_para":
+                b, acik = "ana para alındı", (f"Fiyat {_x(v.get('x'))} oldu; pozisyonun {oran}'i satıldı ve yatırılan para geri alındı. "
+                                              "İçeride kalan kısım artık kârdan; zarar riski kalmadı.")
+            elif n.startswith("kar_"):
+                b, acik = "kâr satışı", f"Kâr kademesi: fiyat {_x(v.get('x'))} oldu, kalanın {oran}'i satıldı."
+            else:
+                b, acik = "kısmi satış", f"{neden_tr(n)}: pozisyonun {oran}'i satıldı (ayna satış)."
+            alan = [("Bu satışta geri alınan", usd(v.get("gelen_usd")), ARTI), ("Satılan oran", oran, M),
+                    ("Fiyat", _fiyat(v.get("fiyat")), M), ("Katsayı", _x(v.get("x")), M),
+                    ("Toplam yatırılan", usd(h.get("yatirilan_usd")), M), ("Toplam geri alınan", usd(h.get("geri_usd")), M),
+                    ("İçeride", f"{usd(h.get('ic_usd'))} · %{sayi((h.get('ic_pay') or 0) * 100, 0)}", M),
+                    ("İçerideki K/Z", yuzde(h.get("ic_kz_pct"), 1), _renk(h.get("ic_kz_pct"))),
+                    ("İşlem toplamı", f"{usd(h.get('kz_usd'), True)} · {yuzde(h.get('kz_pct'), 1)}", _renk(h.get("kz_usd"))),
+                    ("Süre", sure(v.get("sure")), M), ("Trader", str(v.get("trader") or "—"), M), ("Mod", mod, M)]
+            return {"renk": rk, "baslik": f"Spot {b} · {v.get('sembol')}", "sag": usd(v.get("gelen_usd")), "sag_renk": ARTI,
+                    "aciklama": acik, "alanlar": alan}
+        alan = [("Kapatılan oran", oran, M), ("Bu parçanın K/Z", usd(v.get("parca_pnl"), True), _renk(v.get("parca_pnl"))),
+                ("Fiyat", _fiyat(v.get("fiyat")), M), ("Kaldıraç", f"{sayi(v.get('kaldirac') or 1, 0)}x", M),
+                ("Süre", sure(v.get("sure")), M), ("Trader", str(v.get("trader") or "—"), M), ("Mod", mod, M)]
+        b = "ana para alındı" if n == "ana_para" else "azaltma"
+        return {"renk": rk, "baslik": f"Kaldıraç {b} · {v.get('sembol')}", "sag": usd(v.get("parca_pnl"), True),
+                "sag_renk": _renk(v.get("parca_pnl")),
+                "aciklama": f"{ACIKLAMA.get(n) or neden_tr(n)} Pozisyonun {oran}'i kapatıldı, kalan açık.", "alanlar": alan}
     if tur in ("uyari", "cekim", "karar", "ara") or (tur == "sistem" and (o.get("onem") or 0) >= 2):
-        et = {"uyari": "UYARI", "cekim": "PARA ÇEKME", "karar": "KONSEY", "ara": "FREN", "sistem": "SİSTEM"}[tur]
-        return {"renk": C["eksi"] if tur == "uyari" else C["altin"], "baslik": et, "sag": "", "sag_renk": C["soluk"],
-                "satirlar": [o.get("metin") or ""]}
+        et = {"uyari": "Uyarı", "cekim": "Para çekme", "karar": "Karar", "ara": "Fren", "sistem": "Sistem"}[tur]
+        return {"renk": UYARI if tur == "uyari" else MUREKKEP, "baslik": et, "sag": "", "sag_renk": GRAFIT,
+                "aciklama": o.get("metin") or "", "alanlar": []}
     return None
 
 
 def ciz_bulten(olaylar: list[dict], kayit, ozet: str) -> bytes | None:
-    """Biriken olaylar tek piksel görselde: her olay renk şeritli bir blok, sağ üstte tutar, altında teknik satırlar."""
-    kartlar = [k for k in (_satirlar(o, kayit) for o in olaylar) if k]
+    """Biriken olaylar tek görselde (en çok 10 olay; bot zaten 10'da gönderir)."""
+    kartlar = [k for k in (_satirlar(o, kayit) for o in olaylar) if k][:10]
     if not kartlar:
         return None
-    olc = Tuval(W, 10)
+    olc = Kagit(W, 10)
     for k in kartlar:
-        sat = []
-        for s_ in k["satirlar"]:
-            sat += olc.sar(s_, W - 2 * PAD - 24, 13)
-        k["_sat"] = sat[:6]
-    H = 60 + sum(30 + 16 * len(k["_sat"]) + 10 for k in kartlar) + 30
-    t = Tuval(W, H)
-    y = baslik_seridi(t, tarih(time.time()), "işlem bülteni") + 8
-    t.yazi(PAD, y, ozet, 11, C["soluk"], sigdir=W - 2 * PAD)
-    y += 18
+        k["_ac"] = olc.sar(k["aciklama"], W - 2 * PAD - 20, 14.5)[:6]
+    H = int((140 + sum(70 + 22 * len(k["_ac"]) + 46 * ((len(k["alanlar"]) + 1) // 2) for k in kartlar) + 60) * 1.1) + 200
+    t = Kagit(W, H)
+    y = 24
+    t.logo(PAD, y, 26)
+    t.yazi(PAD + 108, y + 4, "işlem bülteni", 15, GRAFIT)
+    t.yazi(SAG, y + 6, tarih(time.time()), 13, GRAFIT, mono=True, sag=True)
+    y += 46
+    t.cizgi(PAD, SAG, y, MUREKKEP)
+    y += 14
+    t.yazi(PAD, y, ozet, 14, GRAFIT, genislik=W - 2 * PAD)
+    y += 30
+    sutun = (W - 2 * PAD - 20) / 2
     for k in kartlar:
-        h = 26 + 16 * len(k["_sat"])
-        t.kutu(PAD, y, W - 2 * PAD - 3, h)
-        t.d.rectangle([PAD + 1, y + 1, PAD + 3, y + h - 2], fill=k["renk"])
-        t.piksel(PAD + 14, y + 6, k["baslik"], k["renk"])
-        if k["sag"]:
-            t.yazi(W - PAD - 10, y + 3, k["sag"], 13, k["sag_renk"], kalin=True, sag=True)
-        yy = y + 19
-        for s_ in k["_sat"]:
-            t.yazi(PAD + 14, yy, s_, 13, C["metin"])
-            yy += 16
-        y += h + 10
-    t.d.rectangle([PAD, y, W - PAD - 1, y], fill=C["ince"])
-    t.piksel(PAD, y + 7, "ETRE V2 · İŞLEM BÜLTENİ", C["soluk"])
-    return t.bitir(y + 22)
+        t.cizgi(PAD, SAG, y, SATIR)
+        y += 16
+        t.kare(PAD, y + 6, 10, 10, k["renk"], 2)
+        sag_w = t.yazi(SAG, y, k["sag"], 17, k["sag_renk"], mono=True, sag=True, kalin=500) if k["sag"] else 0
+        t.yazi(PAD + 20, y, k["baslik"], 17, kalin=600, genislik=W - 2 * PAD - 20 - sag_w - 12)
+        y += 32
+        for s_ in k["_ac"]:
+            t.yazi(PAD + 20, y, s_, 14.5, MUREKKEP)
+            y += 22
+        if k["alanlar"]:
+            y += 8
+            for i, (et, d, rk) in enumerate(k["alanlar"]):
+                x = PAD + 20 + (i % 2) * sutun
+                yy = y + (i // 2) * 46
+                t.yazi(x, yy, et, 12.5, GRAFIT, genislik=sutun - 10)
+                t.yazi(x, yy + 18, d, 14, rk, mono=True, genislik=sutun - 10)
+            y += ((len(k["alanlar"]) + 1) // 2) * 46
+        y += 10
+    t.cizgi(PAD, SAG, y, MUREKKEP)
+    t.yazi(PAD, y + 14, f"{len(kartlar)} olay · 45 sn'de toplanır · tümü panelde İşlemler'de", 12.5, SILIK, mono=True)
+    return t.bitir(y + 44)

@@ -54,7 +54,7 @@ class SahteHL:
     async def mid(self, coin):
         return self.mids.get(coin)
 
-    async def durum(self, adres, dex=None):
+    async def durum(self, adres, dex=None, ek=0):
         self.durum_n += 1
         return {"assetPositions": [{"position": {"coin": c, "szi": str(s), "entryPx": "100", "leverage": {"value": 5}}}
                                    for c, s in self.hesap.items() if s]}
@@ -208,6 +208,10 @@ async def main():
         await K.olay(e, tr[5], sid)
         K._son_coz = 0
         await K.belirsiz_coz()
+        ok(poz(m, tr[5]["id"], 1)["durum"] == "belirsiz", "12 Kas: 2 dk dolmadan iptal edilmez (geç ulaşan emir)")
+        m.db.x("UPDATE pozisyon SET acilis_ts=acilis_ts-200 WHERE id=?", (poz(m, tr[5]["id"], 1)["id"],))
+        K._son_coz = 0
+        await K.belirsiz_coz()
         ok(poz(m, tr[5]["id"], 1)["durum"] == "iptal", "ulaşmayan emir iptal")
 
         # ---------------- 6) likidasyon: borsada pozisyon duruyorsa piyasa emriyle kapatılır
@@ -249,6 +253,41 @@ async def main():
         p = poz(m, tr[7]["id"], 1)
         ok(abs(p["kalan"] - m.hl.hesap["BTC"]) < 1e-9 and "ekle_bekle" not in json.loads(p["durum_json"]),
            f"belirsiz ekleme deftere işlendi ({p['kalan']:.6f} / {m.hl.hesap['BTC']:.6f})")
+        m.borsa.mod = "tamam"
+
+        # ---------------- 7c) 12 Kas: sonucu belirsiz KISMİ kapatma hesapla eşleşir
+        p = poz(m, tr[7]["id"], 1)
+        k0 = p["kalan"]
+        m.borsa.mod = "ag_dustu"                         # emir doldu ama yanıt kayboldu
+        await K._kapat(p, 0.5, "ana_para")
+        p = poz(m, tr[7]["id"], 1)
+        dj = json.loads(p["durum_json"])
+        ok("azalt_bekle" in dj and abs(p["kalan"] - k0) < 1e-12, "belirsiz kısmi kapatma: iz bırakıldı, defter değişmedi")
+        dj["azalt_bekle"]["ts"] -= 120
+        m.db.guncelle("pozisyon", p["id"], {"durum_json": dj})
+        K._son_coz = 0
+        await K.belirsiz_coz()
+        p = poz(m, tr[7]["id"], 1)
+        ok(abs(p["kalan"] - m.hl.hesap["BTC"]) < 1e-9 and p["kalan"] < k0 and "azalt_bekle" not in json.loads(p["durum_json"]),
+           f"dolmuş belirsiz kısmi kapatma deftere işlendi ({p['kalan']:.6f} / {m.hl.hesap['BTC']:.6f})")
+        k1 = p["kalan"]
+        m.borsa.mod = "ag_gitmedi"                       # emir gitmedi, yanıt da yok
+        m.db.guncelle("pozisyon", p["id"], {"durum_json": {**json.loads(p["durum_json"]), "a": 1}})
+        await K._kapat(poz(m, tr[7]["id"], 1), 0.5, "ana_para")
+        p = poz(m, tr[7]["id"], 1)
+        dj = json.loads(p["durum_json"])
+        dj["azalt_bekle"]["ts"] -= 120
+        m.db.guncelle("pozisyon", p["id"], {"durum_json": dj})
+        K._son_coz = 0
+        await K.belirsiz_coz()
+        p = poz(m, tr[7]["id"], 1)
+        dj = json.loads(p["durum_json"])
+        ok(abs(p["kalan"] - k1) < 1e-12 and "azalt_bekle" not in dj and not dj.get("a"),
+           "dolmamış belirsiz ana para satışı: defter aynı, yeniden denenecek (a=0)")
+        m.borsa.mod = "dolmadi"                          # kesin dolmadı
+        m.db.guncelle("pozisyon", p["id"], {"durum_json": {**dj, "a": 1}})
+        await K._kapat(poz(m, tr[7]["id"], 1), 0.5, "ana_para")
+        ok(not json.loads(poz(m, tr[7]["id"], 1)["durum_json"]).get("a"), "kesin dolmayan ana para satışı yeniden denenir")
         m.borsa.mod = "tamam"
 
         # ---------------- 8) bayat orta fiyat karar vermez
@@ -303,6 +342,38 @@ async def sinirlar():
 
 asyncio.run(sinirlar())
 
+
+async def uzlasi_ana():
+    """2 Kas: uzlaşı tetiği ana masada sanal trader 0 ile açılır (kapalıyken açılmaz, coin başına bir, süre dolunca kapanır)."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+        m = M(td)
+        m.kasa.baslat("kaldirac")
+        m.hl.mids.update({"U1": 50.0, "U2": 20.0})
+        await m.kal_masa.uzlasi_ac("U1", "short", 7)
+        ok(not m.db.q("SELECT id FROM pozisyon WHERE trader_id=0"), "uzlasi_ana kapalıyken açılmadı")
+        m.ayar.ayarla({"kaldirac.uzlasi_ana": True, "kaldirac.uzlasi_maks_poz": 1, "kaldirac.maks_marj_oran": 0.0001}, kim="test")
+        await m.kal_masa.uzlasi_ac("U1", "short", 7)
+        await m.kal_masa.uzlasi_ac("U2", "long", 6)
+        ps = m.db.q("SELECT * FROM pozisyon WHERE trader_id=0 AND durum='acik'")
+        ok(len(ps) == 1 and ps[0]["varlik"] == "U1" and ps[0]["yon"] == "short" and ps[0]["kaldirac"] == 2.0,
+           f"uzlaşı açıldı (teminat tavanı dolu olsa da), sınır 1 ({[(p['varlik'], p['kaldirac']) for p in ps]})")
+        m.db.x("UPDATE pozisyon SET acilis_ts=? WHERE id=?", (time.time() - 12.1 * 3600, ps[0]["id"]))
+        await m.kal_masa.izle()
+        q = m.db.one("SELECT durum, cikis_neden FROM pozisyon WHERE id=?", (ps[0]["id"],))
+        ok(q["durum"] == "kapali" and q["cikis_neden"] == "uzlasi_sure", f"12 saatte kapandı ({q['cikis_neden']})")
+        # 2 Kas: bireysel trader kopyası kapalı -> trader açılışı ana masaya gelmez, uzlaşı yine açılır
+        m.ayar.ayarla({"kaldirac.trader_kopya": False, "kaldirac.uzlasi_maks_poz": 6}, kim="test")
+        t = m.kayit.ekle("kaldirac", "0xk", "tk", "0xk", "test", durum="oda", takip="hl")
+        e, sid = olay(m, t, lev=5)
+        await m.kal_masa.olay(e, t, sid)
+        ok(not m.db.q("SELECT id FROM pozisyon WHERE trader_id=?", (t["id"],)), "trader_kopya kapalı: bireysel açılış yok")
+        await m.kal_masa.uzlasi_ac("U2", "long", 6)
+        ok(m.db.one("SELECT id FROM pozisyon WHERE trader_id=0 AND varlik='U2' AND durum='acik'"), "trader_kopya kapalı: uzlaşı açıldı")
+        m.db.kapat()
+
+
+asyncio.run(uzlasi_ana())
+
 # 26 Eki: lab 'sure_yok' kolu — yalnız süreli stop kapalı; 13. saatte −%30 marjda ana kapanır, sure_yok açık kalır
 from etre2 import kurallar as KR  # noqa: E402
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
@@ -313,5 +384,16 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
     KR.kaldirac_adim(Da, -0.30 * Da.kalan, 13, kol["ana"])
     KR.kaldirac_adim(Ds, -0.30 * Ds.kalan, 13, kol["sure_yok"])
     ok(Da.bitti and Da.neden == "sureli_stop" and not Ds.bitti, "13 sa −%30: ana süreli stop, sure_yok açık")
+
+    # 28 Eki: stop likidasyon mesafesine kırpılır (3x / maks 3x: likidasyon r −0,5 -> stop −0,35; 5x / maks 10x değişmez)
+    ana = kol["ana"]
+    k3 = KR.kaldirac_stop_kirp(ana, 3, 3)
+    ok(abs(k3.stop - 0.35) < 1e-9, f"3x/maks 3x stop 0,35 ({k3.stop})")
+    ok(KR.kaldirac_stop_kirp(ana, 5, 10).stop == ana.stop, "5x/maks 10x stop aynı (likidasyon −0,75)")
+    ok(KR.kaldirac_stop_kirp(kol["ayna_saf"], 3, 3).stop == kol["ayna_saf"].stop, "ayna_saf kırpılmaz")
+    ok(KR.kaldirac_stop_kirp(kol["stop30"], 3, 3).stop == 0.30, "stop30 zaten içeride")
+    D = KR.Durum(zirve=0.0)
+    e = KR.kaldirac_adim(D, -0.40, 1, k3)
+    ok(D.bitti and D.neden == "stop" and e[0][0] == "stop", "3x/maks 3x −%40: likidasyondan önce stop")
 print(f"{GECEN} test geçti, {len(KALAN)} başarısız")
 sys.exit(1 if KALAN else 0)

@@ -36,6 +36,21 @@ class Kayit:
         with self._kilit:
             self._onbellek, self._ad, self._cuzdan = ob, ad_, cz
 
+    def yenile_tek(self, tid: int):
+        """10 Kas: tek satırı veritabanından tazeler (cüzdan bağlama/çözme). yenile() 17 bin satırı olay döngüsünde okuyordu
+        (178 yavaş çağrı, 3,5 sn'ye kadar). Eski cüzdan/ad eşlemesi de temizlenir."""
+        r = self.db.one("SELECT * FROM trader WHERE id=?", (tid,))
+        if not r:
+            return
+        with self._kilit:
+            eski = self._onbellek.get((r["taraf"], tid))
+            if eski:
+                if eski.get("cuzdan") and self._cuzdan.get(eski["cuzdan"]) == tid:
+                    self._cuzdan.pop(eski["cuzdan"], None)
+                if eski.get("ad") and self._ad.get((eski["taraf"], eski["ad"].lower())) == tid:
+                    self._ad.pop((eski["taraf"], eski["ad"].lower()), None)
+            self._ekle_bellek(r)
+
     def _ekle_bellek(self, r: dict, ob: dict | None = None, ad_: dict | None = None, cz: dict | None = None):
         ob = self._onbellek if ob is None else ob
         ad_ = self._ad if ad_ is None else ad_

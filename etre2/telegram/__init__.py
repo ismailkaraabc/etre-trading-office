@@ -1,1 +1,1 @@
-"""Telegram: istemci, mesaj metinleri, komutlar, zamanlanmış görseller, karakter sözleri."""
+"""Telegram: istemci, mesaj metinleri, komutlar, zamanlanmış görseller."""

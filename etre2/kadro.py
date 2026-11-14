@@ -1,6 +1,6 @@
 """Kadro yöneticisi (iki taraf): parametreleri topla -> puanla -> aday / oda / deneme / elendi geçişleri.
 
-Kurallar (Sekreter kitabında da yazar):
+Kurallar (kural kitabında da yazar):
   * Elendi: bot (günde ≥ bot_gunluk yeni token, ya da makine izi), scalper (medyan tutma < scalper_dk), kaldıraçta HFT.
   * Aday kadro (≤ aday_max): puan ≥ eşik (eşik doluluğa göre kendini ayarlar; düşen 5 puan tolerans).
   * Ana oda (en çok oda_max): aday + lab'a girdikten sonraki son test_n canlı gölge: kırpık (+%30) toplam > 0,
@@ -54,6 +54,8 @@ class Kadro:
         self.son_ozet: dict = {}
         import threading
         self._tur_kilit = threading.Lock()
+        self._buyuk_kilit = threading.Lock()       # 30 Eki: büyük alıcı önbelleği (kadro iş parçacığı + ana döngü)
+        self._buyuk_son_id = None
 
     def ayar(self, k: str):
         return self.m.ayar.get(f"{self.L}.{k}")
@@ -323,6 +325,7 @@ class Kadro:
         # 3) ana oda
         self._oda(puanlar)
         # 4) izleme kapasitesi
+        self._buyuk_alici_geri_al()
         self._kapasite(puanlar, ham)
         try:
             from .ogrenme import param_anlik
@@ -533,6 +536,49 @@ class Kadro:
             return True
         return int(prm.get("lider_sira") or 10 ** 9) <= 150 and now - float(prm.get("lider_ts") or 0) < gun * 86400
 
+    def _buyuk_alicilar(self, now: float, doldur: bool = True) -> set:
+        """30 Eki: spot havuz kopyada son 7 günde ≥spot.kopya_min_usd alım yapmış trader'lar (A kuralının kaynağı).
+        Havuz kapalıysa ya da kaldıraçta boş küme. 7 günlük tarama ~7 sn sürüyor -> önbellek {trader: son büyük alım ts}
+        ilk seferde doldurulur (doldur=True: kadro iş parçacığı), sonra yalnız yeni sinyal satırları (id) okunur.
+        doldur=False (ana döngü, izleme_esitle): önbellek henüz yoksa beklemeden boş küme."""
+        A = self.m.ayar
+        if self.taraf != "spot" or A.get("spot.kopya_kaynak") != "havuz":
+            return set()
+        # 5 Kas: en küçük kural tutarı (ek bantlar dahil), 1000$ alan da kopya kaynağı
+        esik = min([float(A.get("spot.kopya_min_usd"))] + [float(b[0]) for b in A.get("spot.ek_bantlar") or []])
+        if not self._buyuk_kilit.acquire(blocking=doldur):      # ana döngü kadro dolumunu beklemez: son bilinen küme
+            return set(getattr(self, "_buyuk", None) or {})
+        try:
+            if self._buyuk_son_id is None:
+                if not doldur:
+                    return set()
+                bas = self.m.db.val("SELECT id FROM sinyal WHERE ts>=? ORDER BY ts LIMIT 1", (now - 7 * 86400,))
+                self._buyuk_son_id = (bas or 1) - 1
+                self._buyuk: dict[int, float] = {}
+            for r in self.m.db.q("SELECT id, trader_id, ts FROM sinyal WHERE id>? AND taraf='spot' AND yon='buy'"
+                                 " AND usd>=? ORDER BY id", (self._buyuk_son_id, esik)):
+                self._buyuk[r["trader_id"]] = max(self._buyuk.get(r["trader_id"], 0.0), r["ts"])
+            self._buyuk_son_id = self.m.db.val("SELECT MAX(id) FROM sinyal", (), self._buyuk_son_id)
+            self._buyuk = {k: v for k, v in self._buyuk.items() if v >= now - 7 * 86400}
+            return set(self._buyuk)
+        finally:
+            self._buyuk_kilit.release()
+
+    def _buyuk_alici_geri_al(self, tur_max: int = 100):
+        """30 Eki: kapasite yüzünden çıkarılmış büyük alıcılar izlemeye geri alınır (son 7 günde 518'i çıkarılmıştı,
+        izlenen 308); yer, aşağıda _kapasite'nin küçük alıcıları çıkarmasıyla açılır."""
+        K = self.m.kayit
+        buyuk = self._buyuk_alicilar(time.time())
+        if not buyuk:
+            return
+        n = 0
+        for t in K.liste(self.taraf, ("cikarildi",)):
+            if n >= tur_max:
+                break
+            if t["id"] in buyuk and str(t.get("durum_neden") or "").startswith("izleme kapasitesi"):
+                K.durum(t["id"], "izleniyor", "büyük alıcı (son 7 günde ≥3000$ alım): izlemeye geri alındı", olay=False)
+                n += 1
+
     def _kapasite(self, puanlar: dict, ham: dict):
         K = self.m.kayit
         izl = K.liste(self.taraf, ("izleniyor", "aday", "oda", "deneme", "elendi"))
@@ -540,11 +586,13 @@ class Kadro:
         if fazla <= 0:
             return
         now = time.time()
+        buyuk = self._buyuk_alicilar(now)              # 30 Eki: büyük alıcı kapasiteden çıkarılmaz
         # açık (ana/lab) pozisyonu olan çıkarılmaz: çıkış sinyali izlenmeli, pozisyon yetim kalmasın
         acik = {r["trader_id"] for r in self.m.db.q("SELECT DISTINCT trader_id FROM pozisyon WHERE taraf=? AND"
                                                      " durum IN ('acik','aciliyor','belirsiz')", (self.taraf,))}
         # uzun dönem keşif kohortu/kontrolü ölçüm süresince (14 gün) çıkarılmaz: önceden kayıtlı deney bozulmasın
         aday_olmayan = [t for t in izl if t["durum"] in ("izleniyor", "elendi") and t["id"] not in acik
+                        and t["id"] not in buyuk
                         and now - (t.get("eklenme_ts") or now) > 2 * 86400
                         and not self._liderde(t, now)
                         and not ('"kohort": "uzun' in (t.get("param") or "") and

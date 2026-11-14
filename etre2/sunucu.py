@@ -1,14 +1,14 @@
 """Yerel web sunucusu (127.0.0.1): panel + API. Dışarıya açılmaz.
 
-GET  /api/durum                 canlı durum (sol ekran)            GET /api/ofis       personel, kadro, vardiya, son olaylar
-GET  /api/oda/{kod}             oda sayfası verisi                 GET /api/kurallar   Sekreter kural kitabı
-GET  /api/konsey                kararlar                           GET /api/cuzdan     cüzdanlar + içerik
-GET  /api/trader/{id}           trader karnesi                     GET /api/soz/{kod}  karakter sözü (balon)
-GET  /api/kart.png              Telegram durum kartı önizleme      GET /api/saglik     sistem sağlığı
+GET  /api/durum                 canlı durum                        GET /api/akis       son olaylar
+GET  /api/oda/{kod}             sayfa verisi (Lab, Trader, Finans…) GET /api/kurallar   kural kitabı
+GET  /api/konsey                karar defteri (ayar komutları)     GET /api/cuzdan     cüzdanlar + içerik
+GET  /api/trader/{id}           trader karnesi                     GET /api/saglik     sistem sağlığı
+GET  /api/kart.png              Telegram durum kartı önizleme
 POST /api/cek                   {taraf, sol | fazla}               POST /api/ana_cuzdan {adres}
-POST /api/ayar                  {yol: değer}  (konsey: patron emri)  POST /api/durdur {taraf, durdur}
+POST /api/ayar                  {yol: değer} (karar defterine yazılır)  POST /api/durdur {taraf, durdur}
 POST /api/telegram              {aktif}                             POST /api/gercek/{adim}  gerçeğe geçiş sihirbazı
-POST /api/telegram/test         {tur: durum|gunsonu|soz}
+POST /api/telegram/test         {tur: durum|gunsonu}
 """
 from __future__ import annotations
 
@@ -21,12 +21,10 @@ from aiohttp import web
 
 from . import SURUM, durum as DR
 from .gorsel.kart import ciz_kart
-from .trader import ad
 from .zincir.cuzdan import gecerli_solana_adresi
 
 log = logging.getLogger("sunucu")
 WEB = __import__("pathlib").Path(__file__).resolve().parent / "web"
-GORSEL = WEB.parent / "gorsel"
 BASLAMA = time.time()
 
 
@@ -59,6 +57,10 @@ async def _guvenlik(req, handler):
       çekim isteyebilir, gerçeğe geçiş adımlarını tetikleyebilirdi (req.json() içerik türüne bakmıyor)."""
     if not _izinli_host(req):
         return web.json_response({"hata": "izin yok"}, status=403)
+    # 12 Kas: başka bir sitenin <img src=127.0.0.1:8800/api/...> ile ağır uçları (kart, bekçi yenile, keşif) tetikleyip
+    # olay döngüsünü (canlı stoplar) yormasını engeller. Panelin kendi istekleri 'same-origin', elle açılan adres 'none'.
+    if req.path.startswith("/api/") and req.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+        return web.json_response({"hata": "izin yok"}, status=403)
     if req.method not in ("GET", "HEAD") and req.path.startswith("/api/"):
         org = req.headers.get("Origin")
         if req.headers.get(PANEL_BASLIK) != "1" or (org and org.split("://", 1)[-1] not in (req.host, f"127.0.0.1:{req.url.port}",
@@ -79,13 +81,88 @@ def web_imzasi() -> str:
     return f"{h:08x}-{int(BASLAMA)}"
 
 
-def gorsel_eski_mi() -> bool:
-    """Ofis çizim kodu, üretilmiş görsellerden yeniyse True."""
-    hedef = [WEB / n for n in ("izo_atlas.png", "izo.json", "izo_zemin_gun.png")]
-    if not all(p.exists() for p in hedef):
-        return True
-    kaynak = max(p.stat().st_mtime for p in GORSEL.glob("*.py"))
-    return kaynak > min(p.stat().st_mtime for p in hedef)
+def _bellek_dokumu(m) -> dict:
+    import ctypes
+    import gc
+    import sys
+    import threading
+    from collections import Counter
+    out: dict = {"is_parcacigi": threading.active_count()}
+    try:                                                  # Windows: özel (commit) ve çalışma kümesi
+        import ctypes.wintypes as w
+
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", w.DWORD), ("pf", w.DWORD)] + [(a, ctypes.c_size_t) for a in
+                                                               ("pws", "ws", "a", "b", "c", "d", "pagefile", "ppagefile", "ozel")]
+        k32, ps = ctypes.windll.kernel32, ctypes.windll.psapi
+        k32.GetCurrentProcess.restype = w.HANDLE
+        ps.GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.c_void_p, w.DWORD]
+        p = PMC()
+        p.cb = ctypes.sizeof(p)
+        ps.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(p), p.cb)
+        out.update(ozel_mb=round(p.ozel / 1048576, 1), calisma_mb=round(p.ws / 1048576, 1))
+    except Exception:  # noqa: BLE001
+        pass
+    say, boy = Counter(), Counter()
+    for o in gc.get_objects():
+        t = type(o).__name__
+        say[t] += 1
+        try:
+            boy[t] += sys.getsizeof(o)
+        except Exception:  # noqa: BLE001
+            pass
+    out["python_nesne_mb"] = round(sum(boy.values()) / 1048576, 1)
+    out["tur"] = [{"tur": t, "n": say[t], "mb": round(b / 1048576, 1)} for t, b in boy.most_common(14)]
+
+    def uz(yol: str):
+        o = m
+        try:
+            for p_ in yol.split("."):
+                o = getattr(o, p_)
+            return len(o)
+        except Exception:  # noqa: BLE001
+            return None
+    out["yapi"] = {y: uz(y) for y in ("kayit._onbellek", "pump_akis._aday", "fiyat._mum", "kal_izle.durum", "kal_izle.katman")}
+    # büyük kaplar: motordan başlayıp öznitelik / sözlük değeri / liste öğesi boyunca 4 düzey yürünür (yalnız atomik değer
+    # taşıyan sözlükler gc listesinde görünmez), sığ boyutu ≥ 1 MB olanlar yoluyla raporlanır
+    buyuk, gorulen = [], set()
+
+    def yuru(o, yol: str, d: int):
+        if id(o) in gorulen or d > 4:
+            return
+        gorulen.add(id(o))
+        if isinstance(o, (dict, set, frozenset, list, tuple, bytearray, bytes, str)) or type(o).__name__ in ("deque", "OrderedDict"):
+            try:
+                b = sys.getsizeof(o)
+                if b >= 1 << 20:
+                    buyuk.append({"yol": yol, "tur": type(o).__name__, "n": len(o), "mb": round(b / 1048576, 1)})
+            except Exception:  # noqa: BLE001
+                pass
+        if isinstance(o, dict):
+            if len(o) <= 5000:
+                for k_, v in list(o.items()):
+                    yuru(v, f"{yol}[{str(k_)[:20]}]", d + 1)
+        elif isinstance(o, (list, tuple)) and len(o) <= 200:
+            for i, v in enumerate(list(o)):
+                yuru(v, f"{yol}[{i}]", d + 1)
+        elif hasattr(o, "__dict__") and not isinstance(o, type) and type(o).__module__.split(".")[0] in ("etre2", "__main__"):
+            for k_, v in list(vars(o).items()):
+                yuru(v, f"{yol}.{k_}", d if d == 0 else d + 1)
+    try:
+        yuru(m, "m", 0)
+    except Exception as e:  # noqa: BLE001
+        out["yuru_hata"] = repr(e)
+    for o in gc.get_objects():                            # gc'nin izlediği, yukarıda ulaşılamayan büyük kaplar
+        if id(o) not in gorulen and isinstance(o, (dict, set, list)):
+            try:
+                b = sys.getsizeof(o)
+            except Exception:  # noqa: BLE001
+                continue
+            if b >= 1 << 20:
+                buyuk.append({"yol": "gc:?", "tur": type(o).__name__, "n": len(o), "mb": round(b / 1048576, 1),
+                              "ornek": repr(next(iter(o), None))[:80]})
+    out["buyuk"] = sorted(buyuk, key=lambda x: -x["mb"])[:40]
+    return out
 
 
 def _js(veri, durum=200):
@@ -96,21 +173,22 @@ class Sunucu:
     def __init__(self, m):
         self.m = m
         self.app = web.Application(client_max_size=1 << 20, middlewares=[_guvenlik, _onbelleksiz])
-        self.uretiliyor = False
         r = self.app.router
         r.add_get("/", self.ana)
         r.add_get("/api/durum", self.durum)
-        r.add_get("/api/ofis", self.ofis)
+        r.add_get("/api/detay", self.detay)
         r.add_get("/api/akis", self.akis)
         r.add_get("/api/oda/{kod}", self.oda)
         r.add_get("/api/kurallar", self.kurallar)
+        r.add_get("/api/islem/{id}", self.islem)          # 9 Kas: Terminal paneli işlem ayrıntısı
+        r.add_get("/api/islemler", self.islemler)
+        r.add_get("/api/bekci", self.bekci)
         r.add_get("/api/konsey", self.konsey)
         r.add_get("/api/cuzdan", self.cuzdan)
         r.add_get("/api/trader/{id}", self.trader)
-        r.add_get("/api/soz/{kod}", self.soz)
-        r.add_get("/api/sahne", self.sahne_sozleri)
         r.add_get("/api/kart.png", self.kart)
         r.add_get("/api/saglik", self.saglik)
+        r.add_get("/api/bellek", self.bellek)
         r.add_get("/api/ping", lambda _: _js({"ok": True, "surum": SURUM}))
         r.add_get("/api/surum", self.surum)
         r.add_post("/api/cek", self.cek)
@@ -120,6 +198,8 @@ class Sunucu:
         r.add_post("/api/telegram", self.telegram)
         r.add_post("/api/telegram/test", self.telegram_test)
         r.add_post("/api/gercek/{adim}", self.gercek)
+        r.add_post("/api/yedek/{adim}", self.yedek)          # 11 Kas: anahtar yedeği
+        r.add_post("/api/anahtar/rpc3", self.rpc3_anahtar)    # 11 Kas: yan RPC (Alchemy vb.) adresi; değer hiçbir yere yazılmaz
         r.add_static("/web/", WEB, show_index=False)
         self._onbellek: dict = {}
 
@@ -129,39 +209,9 @@ class Sunucu:
         port = int(self.m.ayar.get("web.port"))
         await web.TCPSite(run, "127.0.0.1", port).start()
         log.info("panel http://127.0.0.1:%d", port)
-        if gorsel_eski_mi():
-            asyncio.get_running_loop().create_task(self._gorsel_uret())
-
-    async def _gorsel_uret(self):
-        """Çizim kodu değişmişse ofis görsellerini yeniden üret; bitene kadar panel eski sürümde kalır."""
-        self.uretiliyor = True
-        try:
-            # 24 Eki v6: HD üretim ağır (mobilya 4×, insan ışın yürütme, HD zemin) -> AYRI SÜREÇ: motorun olay döngüsü GIL
-            # yüzünden takılmaz; süreç kendi içinde insan karelerini çekirdeklere dağıtır (motor içinde çoklu süreç güvenli değil)
-            import sys as _sys
-            t0 = time.time()
-            sp = await asyncio.create_subprocess_exec(
-                _sys.executable, "-X", "utf8", "-m", "etre2.gorsel.ofis", cwd=str(WEB.parent.parent),
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                # 24 Eki: düşük öncelik (havuz işçileri de devralır) — makine 16 GB, ani kapanmalar yaşandı
-                creationflags=getattr(__import__("subprocess"), "CREATE_NO_WINDOW", 0) | 0x00004000)   # BELOW_NORMAL
-            cikti, hata = await sp.communicate()
-            if sp.returncode != 0:
-                raise RuntimeError((hata or b"").decode("utf-8", "replace")[-800:])
-            from .gorsel import izo as _izo
-            _izo.onbellek_sifirla()                     # Telegram sahnesi yeni dosyaları okusun
-            log.info("ofis görselleri yeniden üretildi (%.1f sn): %s", time.time() - t0,
-                     (cikti or b"").decode("utf-8", "replace").strip()[-300:])
-        except Exception:  # noqa: BLE001
-            log.exception("ofis görselleri üretilemedi")
-        finally:
-            self.uretiliyor = False
-            self._onbellek.pop("surum", None)
 
     async def surum(self, _):
-        """Panel 3 sn'de bir sorar; değer değişince kendini yeniler (görsel üretimi sürerken 'hazir' false)."""
-        if self.uretiliyor:
-            return _js({"hazir": False})
+        """Panel 3 sn'de bir sorar; değer değişince kendini yeniler."""
         return _js({"hazir": True, "imza": self._cache("surum", 1.5, web_imzasi), "surum": SURUM})
 
     def _buda(self):
@@ -194,20 +244,9 @@ class Sunucu:
                     v[t] = {k: x for k, x in v[t].items() if k != "seri_tum"}
         return _js(v)
 
-    async def ofis(self, _):
-        def yap():
-            m = self.m
-            kadro = {}
-            for taraf, od in (("spot", "spot_oda"), ("kaldirac", "kaldirac_oda")):
-                kadro[od] = [{"id": t["id"], "ad": ad(t), "puan": t.get("puan"), "deneme": t["durum"] == "deneme"}
-                             for t in sorted(m.kayit.liste(taraf, ("oda", "deneme")), key=lambda t: t["id"])][:20]
-            olay = m.db.q("SELECT id, ts, tur, taraf, metin, veri FROM olay WHERE id > ? AND tur IN"
-                          " ('acilis','kapanis','kismi','kadro','uyari','cekim','karar') ORDER BY id DESC LIMIT 30",
-                          (int(m.db.val("SELECT COALESCE(MAX(id),0) FROM olay", (), 0)) - 400,))
-            return {"kadro": kadro, "olay": olay, "saat": time.localtime().tm_hour, "ts": time.time(),
-                    "acik": {t: m.db.val("SELECT COUNT(*) FROM pozisyon WHERE taraf=? AND defter='ana' AND durum='acik'",
-                                         (t,), 0) for t in ("spot", "kaldirac")}}
-        return _js(self._cache("ofis", 3.0, yap))
+    async def detay(self, _):
+        # 29 Eki: Detay istatistikleri; tüm kapanan işlemleri tarar -> 10 sn önbellek
+        return _js(self._cache("detay", 10.0, lambda: {t: DR.detay(self.m, t) for t in ("spot", "kaldirac")}))
 
     async def akis(self, _):
         def yap():
@@ -216,13 +255,9 @@ class Sunucu:
             olay = m.db.q("SELECT id, ts, tur, taraf, metin, veri FROM olay WHERE ts>=? AND (tur IN ('acilis','kapanis',"
                           "'kismi','atla','uyari','cekim','ara') OR (tur='kadro' AND onem>=3)) ORDER BY id DESC LIMIT 12",
                           (time.time() - 6 * 3600,))
-            oda = m.db.val("SELECT COUNT(*) FROM sinyal s JOIN trader t ON t.id=s.trader_id WHERE s.alinan_ts>=? AND"
-                           " t.durum IN ('oda','deneme')", (t0,), 0)
-            say = {"oda_sinyal": oda,
-                   "sinyal": m.db.val("SELECT COUNT(*) FROM sinyal WHERE alinan_ts>=?", (t0,), 0),
-                   "golge": m.db.val("SELECT COUNT(*) FROM pozisyon WHERE defter='lab' AND acilis_ts>=?", (t0,), 0),
-                   "ana": m.db.val("SELECT COUNT(*) FROM pozisyon WHERE defter='ana' AND acilis_ts>=?", (t0,), 0)}
-            return {"olay": olay, "sayim": say}
+            # 10 Kas: 'sayim' (saatlik sinyal/gölge sayıları) kaldırıldı — yeni panel okumuyor, sinyal×trader birleşimi zaman
+            # sınırı olmadan indeks tarıyordu (6,5 sn'ye kadar olay döngüsü kilidi)
+            return {"olay": olay, "sayim": {}}
         return _js(self._cache("akis", 3.0, yap))
 
     async def oda(self, req):
@@ -241,6 +276,27 @@ class Sunucu:
             return _js(veri)
         except KeyError:
             return _js({"hata": "oda yok"}, 404)
+
+    async def islem(self, req):
+        from .islem_detay import islem_detay
+        try:
+            pid = int(req.match_info["id"])
+        except ValueError:
+            return _js({"hata": "geçersiz numara"}, 400)
+        v = await asyncio.to_thread(islem_detay, self.m, pid)
+        return _js(v) if v else _js({"hata": "işlem yok"}, 404)
+
+    async def islemler(self, req):
+        from .islem_detay import islem_defteri
+        gun = min(60.0, float(req.query.get("gun", 14) or 14))
+        return _js(await asyncio.to_thread(lambda: self._cache(f"islemler:{gun}", 5.0, lambda: islem_defteri(self.m, gun))))
+
+    async def bekci(self, req):
+        """9 Kas: son bekçi karnesi (gece 04:00); ?yenile=1 ile hemen hesaplanır."""
+        if req.query.get("yenile") and getattr(self.m, "bekci", None):
+            await self.m.bekci.karne()
+        v = self.m.db.meta("bekci_karne", "")
+        return _js(json.loads(v) if v else {"kural": None, "secim": None})
 
     async def kurallar(self, _):
         return _js(self.m.ayar.kurallar())
@@ -264,21 +320,6 @@ class Sunucu:
             return _js({"hata": "geçersiz trader numarası"}, 400)
         return _js(trader_karnesi(self.m, tid))
 
-    async def soz(self, req):
-        try:
-            from .sozler import soz
-            return _js({"metin": soz(req.match_info["kod"], self.m, ofis=True)})
-        except Exception:  # noqa: BLE001
-            return _js({"metin": None})
-
-    async def sahne_sozleri(self, req):
-        """Ofis patron sahneleri için replik havuzları (panel ofisi: para sayma, puro, sekreter)."""
-        from .sozler import sahne as SH
-        from .sozler import flort as FL
-        from .sozler.ask import ASK
-        return _js({"ask": ASK, "para": SH.PARA, "puro": SH.PURO, "sekreter": SH.SEKRETER, "flort": FL.FLORT,
-                    "kadin_soz": FL.KADIN_SOZ, "cikis": FL.CIKIS, "giris": FL.GIRIS})
-
     async def kart(self, req):
         gun = req.query.get("gun") == "1"
         veri = DR.tum(self.m)
@@ -291,7 +332,7 @@ class Sunucu:
 
     async def saglik(self, _):
         m = self.m
-        d = m.ajanlar.kod["denetci"].saglik() if m.ajanlar else {}
+        d = m.saglik()
         d.update(kalite=getattr(getattr(m, "kalite", None), "durum", {}),
                  izleyici=[m.izleyici_oda.durum(), m.izleyici_aday.durum(), m.pump_akis.durum()], hl=m.kal_izle.durum_ozet(),
                  fomo=m.fomo.durum(), telegram={"aktif": bool(m.ayar.get("telegram.aktif")),
@@ -302,6 +343,11 @@ class Sunucu:
                         "son_calisma": {r["k"].split(":", 1)[1]: float(r["v"]) for r in
                                         m.db.q("SELECT k, v FROM meta WHERE k LIKE 'dongu_son:%'")}})
         return _js(d)
+
+    async def bellek(self, _):
+        """12 Kas: bellek dökümü (elle çağrılır; iş parçacığında ~1–3 sn sürer). Süreç özel/çalışma belleği, iş parçacığı
+        sayısı, türe göre nesne sayısı + sığ boyut ve bilinen büyük yapıların uzunlukları."""
+        return _js(await asyncio.to_thread(_bellek_dokumu, self.m))
 
     # ------------------------------------------------------------------ eylemler
     async def _govde(self, req) -> dict:
@@ -333,9 +379,31 @@ class Sunucu:
             return _js({"hata": "Geçerli bir Solana cüzdan adresi değil"}, 400)
         if a in (self.m.spot_cuzdan.adres,):
             return _js({"hata": "Botun kendi adresi ana cüzdan olamaz"}, 400)
+        eski = self.m.ayar.get("anahtar.ana_cuzdan") or ""
         self.m.ayar.ayarla({"anahtar.ana_cuzdan": a}, "panel")
+        if eski and eski != a:
+            # 12 Kas güvenlik: adres DEĞİŞİRSE gerçek çekimler 12 saat bekler (motor.cekim_isle). Yerel bir süreç adresi
+            # değiştirip hemen çekim isteyebilirdi; Telegram uyarısı para gittikten sonra geliyordu.
+            import time as _t
+            self.m.db.meta_yaz("ana_cuzdan_degisti", _t.time())
+            self.m.db.olay("uyari", f"Ana cüzdan adresi DEĞİŞTİ: {eski[:4]}…{eski[-4:]} → {a[:4]}…{a[-4:]} · gerçek çekimler "
+                                    "12 saat bekletilecek. Bunu siz yapmadıysanız hemen panelden eski adrese döndürün.", onem=3)
+            return _js({"ok": True, "bekleme_saat": 12})
         self.m.db.olay("sistem", f"Ana cüzdan adresi ayarlandı: {a[:4]}…{a[-4:]}", onem=2)
         return _js({"ok": True})
+
+    async def rpc3_anahtar(self, req):
+        """Yan RPC adresi (anahtar içerir): yalnız settings.json'a; günlük/olay/karar defterine yazılmaz. Boş = kaldır."""
+        g = await self._govde(req)
+        url = str(g.get("url") or "").strip()
+        if url and (not url.startswith("https://") or any(ch.isspace() for ch in url) or len(url) > 400):
+            return _js({"hata": "adres https:// ile başlamalı (ör. https://solana-mainnet.g.alchemy.com/v2/...)"}, 400)
+        self.m.ayar.ayarla({"anahtar.rpc3_http": url, "anahtar.rpc3_ws": ""}, "panel: yan RPC")
+        try:
+            self.m.rpc3.kota_ts = 0.0
+        except Exception:  # noqa: BLE001
+            pass
+        return _js({"ok": True, "tanimli": bool(url)})
 
     async def ayar(self, req):
         g = await self._govde(req)
@@ -344,20 +412,14 @@ class Sunucu:
         korumali = [k for k in g if k.startswith(("anahtar.", "genel.mod_"))]
         if korumali:
             return _js({"hata": f"bu ayar buradan değişmez: {', '.join(korumali)}"}, 400)
-        if self.m.ajanlar:
-            o = self.m.ajanlar.konsey.kullanici_komutu(g, "Panel ayarı")
-            return _js({"ok": True, "karar": o})
-        self.m.ayar.ayarla(g, "panel")
-        return _js({"ok": True})
+        o = self.m.ayar_komutu(g, "Panel ayarı")
+        return _js({"ok": True, "karar": o})
 
     async def durdur(self, req):
         g = await self._govde(req)
         taraf = "kaldirac" if g.get("taraf") == "kaldirac" else "spot"
         deg = {f"genel.durdur_{taraf}": bool(g.get("durdur"))}
-        if self.m.ajanlar:
-            self.m.ajanlar.konsey.kullanici_komutu(deg, f"Panel: {taraf} {'dur' if g.get('durdur') else 'devam'}")
-        else:
-            self.m.ayar.ayarla(deg, "panel")
+        self.m.ayar_komutu(deg, f"Panel: {taraf} {'dur' if g.get('durdur') else 'devam'}")
         return _js({"ok": True})
 
     async def telegram(self, req):
@@ -373,11 +435,31 @@ class Sunucu:
         tur = g.get("tur", "durum")
         if tur == "gunsonu":
             ok = await h.gunsonu_gonder()
-        elif tur == "soz":
-            ok = await h.soz_gonder(g.get("kod"))
         else:
             ok = await h.durum_gonder()
         return _js({"ok": bool(ok)})
+
+    async def yedek(self, req):
+        """Anahtar yedeği: goster (onay metni şart) -> dogrula (3 parça). Yanıt önbelleğe alınmaz; anahtar hiçbir yere yazılmaz."""
+        from .gercek import ONAY
+        adim, g = req.match_info["adim"], await self._govde(req)
+        taraf = "kaldirac" if g.get("taraf") == "kaldirac" else "spot"
+        try:
+            if adim == "durum":
+                v = {"ok": True, **self.m.anahtar_yedek.durum()}
+            elif adim == "goster":
+                if (g.get("onay") or "").strip().upper() != ONAY:
+                    return _js({"ok": False, "hata": f"Anahtarı göstermek için onay metni gerekli: {ONAY}"}, 400)
+                v = self.m.anahtar_yedek.goster(taraf)
+            elif adim == "dogrula":
+                v = self.m.anahtar_yedek.dogrula(taraf, g.get("jeton"), g.get("cevaplar") or [])
+            else:
+                return _js({"hata": "bilinmeyen adım"}, 404)
+        except ValueError as e:
+            return _js({"ok": False, "hata": str(e)}, 400)
+        yan = _js(v)
+        yan.headers["Cache-Control"] = "no-store"
+        return yan
 
     async def gercek(self, req):
         from .gercek import Gecis

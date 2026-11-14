@@ -65,8 +65,13 @@ class PumpAkis:
     KUYRUK_MAKS = 50_000         # alıcı kuyruğu (mesaj); dolarsa en yeni mesaj düşer, sayılır
     BAGLANTI = {"pump": 2, "amm": 2}   # abonelik başına bağlantı (ayar pump_akis.pump_baglanti / amm_baglanti)
     YENILE_SN = 15.0             # bacağın ham gecikme medyanı (son 30 olay) bunu aşarsa bağlantı yenilenir
-    GERIDE_FARK_SN = 5.0         # 27 Eki: ...ve en iyi diğer bacaktan bu kadar gerideyse (hepsi yavaşsa kaynak yavaştır)
+    GERIDE_FARK_SN = 15.0        # 27 Eki: ...ve en iyi diğer bacaktan bu kadar gerideyse (hepsi yavaşsa kaynak yavaştır)
+    #   3 Kas: 5 -> 15. Dört bacak da ücretsiz RPC'de 20-35 sn geride; 30 olaylık medyanın gürültüsü 5 sn'yi hep aşıyordu
+    #   (saatte ~260 yenileme, gecikme hiç düşmedi, yenileme anlarında olay kaçıp yetim gölge %11'e çıktı)
+    YENILE_ARA_SN = 300.0        # 3 Kas: aynı bacak en çok 5 dk'da bir yenilenir
     IMZA_BELLEK = 60_000         # tekilleştirme: son görülen işlem imzaları
+    PENCERE_SAKLA_SN = 900       # 3 Kas: tüm cüzdanların son 15 dk işlemleri (FOMO cüzdan eşleştirmesi, Helius'suz)
+    PENCERE_MIN_SOL = 0.05       # bundan küçük işlem saklanmaz (eşleştirme ≥20$ alarmla çalışır)
 
     def __init__(self, m):
         self.m = m
@@ -87,10 +92,12 @@ class PumpAkis:
         self._imza: OrderedDict = OrderedDict()             # imza -> 1 (yedekli bağlantıdan gelen kopya atılır)
         self._ham_akis: dict[str, deque] = {}               # akış adı -> alınış − zincir zamanı (sn)
         self._son_med: dict[str, tuple] = {}                # 27 Eki: akış adı -> (son ham gecikme medyanı, ts)
+        self._son_yenile: dict[str, float] = {}             # 3 Kas: akış adı -> son yenileme ts
         self._kilit: dict[str, asyncio.Lock] = {}          # cüzdan başı sıra (alım satıştan önce işlenir)
         self._gecikme: deque = deque(maxlen=300)           # izlenen olay: işleme anı − zincir zamanı (sn)
         self._ham: deque = deque(maxlen=500)               # her olay: soketten alınış − zincir zamanı (sn)
         self._bekleme: deque = deque(maxlen=500)           # her mesaj: işleme − alınış (kuyrukta bekleme, sn)
+        self._saniye: dict[int, list] = {}                 # 3 Kas: zincir saniyesi -> [(cüzdan, alım, lamport, mint|None, pool|None)]
 
     def ayar(self, k, vars=None):
         v = self.m.ayar.get(f"pump_akis.{k}")
@@ -112,6 +119,12 @@ class PumpAkis:
             n_amm = int(self.ayar("amm_baglanti", self.BAGLANTI["amm"]) or 1)
             alicilar = [self._alici(websockets, PUMP, f"pump{i + 1}") for i in range(n_pump)]
             alicilar += [self._alici(websockets, AMM, f"amm{i + 1}") for i in range(n_amm)]
+            # 12 Kas: FOMO aktarıcısı (her FOMO uygulaması işleminin ücretini öder) -> FOMO trader'larının pump.fun / PumpSwap
+            # işlemleri ~10 işlem/sn'lik küçük bir akışta, medyan ~2,4 sn (FOMO API akışı 1 Kas'tan beri 15 sn gecikmeli;
+            # tüm pump.fun bacağı herkese açık uçta 17-40 sn geride). Olay biçimi aynı; imza tekilleştirmesi yinelenenleri eler.
+            from . import FOMO_ROLE
+            n_fomo = int(self.ayar("fomo_baglanti", 1) or 0)
+            alicilar += [self._alici(websockets, FOMO_ROLE, f"fomo{i + 1}") for i in range(n_fomo)]
             await asyncio.gather(*alicilar)
         finally:
             isci.cancel()
@@ -211,13 +224,22 @@ class PumpAkis:
         self._son_med[ad] = (med, now)            # yenilemede sıfırlanmaz: diğer bacaklar ölçüm biriktirirken de kıyas var
         if med <= float(self.ayar("yenile_sn", self.YENILE_SN)):
             return False
+        if now - self._son_yenile.get(ad, 0) < float(self.ayar("yenile_ara_sn", self.YENILE_ARA_SN)):
+            return False
         # önce aynı aboneliğin eşi (pump1 <-> pump2): olayı ikisinden hızlı olan taşır; eşi yoksa tüm bacaklar
         aile = ad.rstrip("0123456789")
-        taze = {a: m for a, (m, ts) in self._son_med.items() if a != ad and now - ts < 600}
+        taze = {a: m for a, (m, ts) in self._son_med.items() if a != ad and now - ts < 600
+                and (a.rstrip("0123456789") != "fomo" or aile == "fomo")}
         diger = [m for a, m in taze.items() if a.rstrip("0123456789") == aile] or list(taze.values())
         if not diger:                             # diğer bacaklar henüz ölçülmedi: bekle; tek bacak varsa mutlak eşik
-            return len(self._ham_akis) <= 1
-        return med > min(diger) + self.GERIDE_FARK_SN
+            if len(self._ham_akis) <= 1:
+                self._son_yenile[ad] = now
+                return True
+            return False
+        if med > min(diger) + float(self.ayar("geride_fark_sn", self.GERIDE_FARK_SN)):
+            self._son_yenile[ad] = now
+            return True
+        return False
 
     def _al(self, m, ad: str = "?"):
         """Alıcı: ucuz süzgeç (bildirim mi, olay verisi var mı), imzayla tekilleştirme, kuyruk. Hiç beklemez."""
@@ -266,6 +288,7 @@ class PumpAkis:
                 o = None
             if o:
                 self.say["olay"] += 1
+                self.say[f"olay_{ad}"] = self.say.get(f"olay_{ad}", 0) + 1
                 if o.get("ts") and t_al:
                     self._ham.append(t_al - float(o["ts"]))
                     self._ham_akis.setdefault(ad, deque(maxlen=30)).append(t_al - float(o["ts"]))
@@ -275,6 +298,7 @@ class PumpAkis:
         """Bilinmeyen cüzdan: keşif istatistiği hemen (beklemesiz). İzlenen cüzdan: cüzdan başı sıralı görev (fiyat/DB
         beklemeleri işçiyi ve diğer cüzdanları tutmaz; aynı cüzdanın alımı satışından önce işlenir)."""
         w = o["user"]
+        self._sakla(o)
         if self.m.kayit.cuzdanla(w) is None:
             if o["tur"] == "pump" and self.ayar("kesif", True):
                 self._kesif(o)
@@ -371,7 +395,7 @@ class PumpAkis:
         if len(q) > self.GURULTU_DK:
             self.gurultu[w] = now
             self._dk.pop(w, None)
-            log.warning("pump akış: %s… dakikada %d+ işlem (bot) -> 6 saat dışarıda", w[:6], self.GURULTU_DK)
+            log.info("pump akış: %s… dakikada %d+ işlem (bot) -> 6 saat dışarıda", w[:6], self.GURULTU_DK)
             return True
         if len(self._dk) > 20_000:
             self._dk = {a: d for a, d in self._dk.items() if d and now - d[-1] < 60}
@@ -400,6 +424,48 @@ class PumpAkis:
             self._havuz.popitem(last=False)
         return bilgi
 
+    # ------------------------------------------------------------------ eşleştirme penceresi (3 Kas)
+    def _sakla(self, o: dict):
+        """Her işlemi (cüzdan kim olursa olsun) zincir saniyesine göre kısa süre saklar: FOMO alarmı ~40 sn geç gelince
+        o saniyelerde o tokeni alan cüzdanlar Helius kotası harcamadan buradan bulunur."""
+        if not o.get("ts") or o["lamport"] < self.PENCERE_MIN_SOL * 1e9:
+            return
+        sn = int(o["ts"])
+        b = self._saniye.get(sn)
+        if b is None:
+            b = self._saniye[sn] = []
+            if len(self._saniye) > self.PENCERE_SAKLA_SN + 120:
+                sinir = sn - self.PENCERE_SAKLA_SN
+                for k in [k for k in self._saniye if k < sinir]:
+                    del self._saniye[k]
+        b.append((o["user"], o["alim"], o["lamport"], o.get("mint"), o.get("pool")))
+
+    async def pencere(self, mint: str, alim: bool, ts: float, pay: float, usd: float | None = None,
+                      sol_usd: float = 0.0) -> dict[str, float] | None:
+        """mint'te ts ± pay sn içinde alim yönünde işlem yapan cüzdanlar -> {cüzdan: kotasyon değişimi (SOL)}
+        (eslesme.islemciler ile aynı işaret: alımda −). PumpSwap olayında mint yok: yalnız tutarı alarma yakın olanların
+        havuzu çözülür (tek getAccountInfo, önbellekli). None: pencere saklanan aralıkta değil / akış kapalı."""
+        if not self.bagli or not self._saniye:
+            return None
+        if ts < min(self._saniye) or ts > max(self._saniye):
+            return None
+        out: dict[str, float] = {}
+        for sn in range(int(ts - pay), int(ts + pay) + 1):
+            for w, a, lam, mt, pool in self._saniye.get(sn, ()):
+                if a != alim:
+                    continue
+                sol = lam / 1e9
+                if mt is None:
+                    if not usd or not sol_usd or abs(sol * sol_usd - usd) / usd > 0.25:
+                        continue
+                    hv = await self._havuz_bilgi(pool)
+                    if not hv:
+                        continue
+                    mt = hv[0]
+                if mt == mint:
+                    out[w] = out.get(w, 0.0) + (-sol if alim else sol)
+        return out
+
     # ------------------------------------------------------------------ keşif
     def _kesif(self, o: dict):
         """Bilinmeyen cüzdan istatistiği; gerçek tutarla birden çok tokena giren, bot olmayan cüzdan havuza eklenir."""
@@ -421,6 +487,14 @@ class PumpAkis:
                 a["alim"] += 1
                 a["mint"].add(o["mint"])
                 a["sol"] += o["lamport"] / 1e9
+            # 30 Eki: spot havuz kopyanın A kuralı büyük alıma bakıyor -> tek ≥kopya_min_usd alım yapan cüzdan 3 token
+            # şartını beklemez (bot / gözlem süresi / satış şartı aynı); eklenince param pump_kesif.buyuk=True
+            try:
+                su = float(self.m.fiyat.sol_usd_hizli() or 0)
+            except Exception:  # noqa: BLE001
+                su = 0.0
+            if su and o["lamport"] / 1e9 * su >= float(self.m.ayar.get("spot.kopya_min_usd") or 1e18):
+                a["buyuk"] = True
         else:
             a["satis"] += 1
         sure = max(0.5, (now - a["ilk"]) / 3600)
@@ -428,7 +502,7 @@ class PumpAkis:
             a["bot"] = True
             return
         # en az kesif_min_dk gözlenmeli: bot oranı ancak o zaman anlamlı (dakikada 10 işlem yapan bot 3 tokena çabuk girer)
-        if (len(a["mint"]) >= int(self.ayar("kesif_min_token", 3)) and a["satis"] >= 1 and not a.get("eklendi")
+        if ((len(a["mint"]) >= int(self.ayar("kesif_min_token", 3)) or a.get("buyuk")) and a["satis"] >= 1 and not a.get("eklendi")
                 and now - a["ilk"] >= float(self.ayar("kesif_min_dk", 30)) * 60):
             self._ekle(w, a, now)
 
@@ -446,7 +520,7 @@ class PumpAkis:
         t = K.ekle("spot", w, f"{w[:4]}…{w[-4:]}·pf", w, "pump-akis", takip="zincir")
         if t and t.get("kaynak") == "pump-akis":
             K.param_guncelle(t["id"], {"pump_kesif": {"alim": a["alim"], "token": len(a["mint"]), "sol": round(a["sol"], 2),
-                                                      "satis": a["satis"], "ts": now}})
+                                                      "satis": a["satis"], "ts": now, "buyuk": bool(a.get("buyuk"))}})
             self.say["kesif_ekle"] += 1
 
     def _aday_temizle(self, now: float):

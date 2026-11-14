@@ -1,4 +1,4 @@
-"""ETRE v2 · Trading Office — spot meme token + kaldıraçlı kopya ticaret ofisi (tek motor, tek düzen)."""
+"""ETRE v2 · Trading — spot meme token + kaldıraçlı kopya ticaret sistemi (tek motor, tek düzen)."""
 from pathlib import Path
 
 SURUM = "2.0.0"

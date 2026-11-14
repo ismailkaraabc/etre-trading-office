@@ -27,12 +27,17 @@ VARSAYILAN = {
     "ucret_sol": [0.000012, 0.000015, 0.00002, 0.00003, 0.00005, 0.00008, 0.00012, 0.0002],
     "likidite": [[10000, 1.9], [30000, 1.45], [100000, 0.75], [1000000, 0.5], [1e18, 0.15]],
     "kira_sol": 0.00203928,
+    "alim_basarisiz": 0.013,     # 2 Kas: v1 gerçek alımlarının 5/371'i zincirde 'failed' (satış 1/424: ihmal)
     "kapatma_ucret_sol": 0.000005,
     "bahsis_sol": 0.00001,
     "hl_taker_pct": 0.045,
     "hl_makas_bps": {"varsayilan": 2.0},
     "kaynak": "varsayılan (v1 ölçümleri)",
 }
+
+
+ALT_MAKAS_BPS = 4.0                       # kendi makas ölçümü olmayan altcoin için sim tabanı (bps)
+BUYUK_COIN = {"BTC", "ETH", "SOL"}
 
 
 class Kalibrasyon:
@@ -72,48 +77,47 @@ class Dolum:
         return random.Random(zlib.crc32(str(tohum).encode()))
 
     # ---- spot ana defter (teklif var)
-    def spot_alim(self, sol: float, teklif_token: float, tohum) -> dict:
+    def spot_alim(self, sol: float, teklif_token: float, tohum, kat: float = 1.0) -> dict:
+        """kat (v3): SOL -> hesap birimi çevirimi (SOL kasada 1; USDC kasada SOL fiyatı). Ücret ve kira SOL olarak ölçülmüştür,
+        deftere hesap biriminde yazılır."""
         r = self.rng(("a", tohum))
+        if r.random() < float(self.kal.d.get("alim_basarisiz", 0)):
+            return {"basarisiz": True}
         sapma = self.kal.ornek("alim_sapma", r) / 100
         token = teklif_token / (1 + sapma)
         ucret = self.kal.ornek("ucret_sol", r) + self.kal.d["bahsis_sol"]
-        return {"token": token, "ucret": ucret, "kira": self.kal.d["kira_sol"], "sapma": sapma}
+        return {"token": token, "ucret": ucret * kat, "kira": self.kal.d["kira_sol"] * kat, "sapma": sapma}
 
-    def spot_satim(self, teklif_sol: float, tohum, son: bool, neden: str | None = None) -> dict:
+    def spot_satim(self, teklif_sol: float, tohum, son: bool, neden: str | None = None, kat: float = 1.0) -> dict:
         r = self.rng(("s", tohum))
         # stop satışları düşen fiyata gider: v1'de dağılımın kuyruğu çok daha kalın (p10 −%10,6 vs genel −%4,3)
         anahtar = "satis_sapma_stop" if neden == "stop" and self.kal.d.get("satis_sapma_stop") else "satis_sapma"
-        sapma = self.kal.ornek(anahtar, r) / 100
+        # 10 Kas: 'satis_sapma' v1'de "gerçek gelen / SON ORTA FİYAT işareti" olarak ölçülmüş (teklife göre değil): örneklerin
+        # %71'i artı (medyan +%0,79, stop'ta +%1,49) ve sim bunu taze satılabilir teklifin ÜSTÜNE ekliyordu = satışlarda bedava
+        # kazanç. v2 gerçek dolumlarıyla yeniden ölçülene dek yalnız eksi örnekler uygulanır (teklif en iyi durumdur).
+        sapma = min(0.0, self.kal.ornek(anahtar, r) / 100)
         ucret = self.kal.ornek("ucret_sol", r) + self.kal.d["bahsis_sol"]
         if son:
             ucret += self.kal.d["kapatma_ucret_sol"]
-        return {"sol": max(0.0, teklif_sol * (1 + sapma)), "ucret": ucret, "sapma": sapma}
-
-    # ---- teklif yok (yedek) ya da lab
-    def spot_orta_alim(self, sol: float, fiyat_usd: float, sol_usd: float, likidite: float | None, tohum) -> dict:
-        r = self.rng(("ao", tohum))
-        m = self.kal.lik_maliyet(likidite) + max(0.0, self.kal.ornek("alim_sapma", r) / 100)
-        token = sol * sol_usd / fiyat_usd / (1 + m)
-        return {"token": token, "ucret": self.kal.ornek("ucret_sol", r) + self.kal.d["bahsis_sol"],
-                "kira": self.kal.d["kira_sol"], "sapma": m}
-
-    def spot_orta_satim(self, token: float, fiyat_usd: float, sol_usd: float, likidite: float | None, tohum,
-                        son: bool) -> dict:
-        r = self.rng(("so", tohum))
-        m = self.kal.lik_maliyet(likidite)
-        ucret = self.kal.ornek("ucret_sol", r) + self.kal.d["bahsis_sol"] + (self.kal.d["kapatma_ucret_sol"] if son else 0)
-        return {"sol": max(0.0, token * fiyat_usd / sol_usd * (1 - m)), "ucret": ucret, "sapma": -m}
+        return {"sol": max(0.0, teklif_sol * (1 + sapma)), "ucret": ucret * kat, "sapma": sapma}
 
     def lab_maliyet(self, likidite: float | None) -> float:
         """Lab gölgesi gidiş-dönüş maliyeti (oran): iki yön likidite + ücretlerin ~0,05 SOL işlemdeki payı."""
         return 2 * self.kal.lik_maliyet(likidite) + 0.004
+
+    def lab_maliyet_kopya(self, likidite: float | None) -> float:
+        """10 Kas: 'kopya' kolu Jupiter teklifiyle girer (havuz ücreti + fiyat etkisi teklifin içinde): yalnız çıkış yönü + ücret payı."""
+        return self.kal.lik_maliyet(likidite) + 0.004
 
     # ---- kaldıraç
     def hl_dolum(self, mid: float, alis: bool, notional: float, coin: str, tohum, defter: dict | None = None) -> dict:
         """mid ± (makas/2 + derinlik etkisi) ; ücret = notional × taker."""
         r = self.rng(("h", tohum))
         mk = self.kal.d["hl_makas_bps"]
-        bps = float(mk.get(coin, mk.get("varsayilan", 2.0)))
+        # 10 Kas: 'varsayilan' (0,69 bps) BTC/HYPE/ETH ağırlıklı ölçümün medyanı; seçimli kopyanın işlem yaptığı altcoinlerin
+        # çoğunun kendi ölçümü yok -> kendi değeri olmayan coin için taban ALT_MAKAS_BPS (ölçülenler: PUMP 2,4 · PYTH 3,1 · STX 7,5)
+        bps = float(mk[coin]) if coin in mk else max(float(mk.get("varsayilan", 2.0)),
+                                                     0.0 if coin in BUYUK_COIN else ALT_MAKAS_BPS)
         etki = 0.0
         if defter:
             derin = defter.get("alis_derinlik" if alis else "satis_derinlik") or 0

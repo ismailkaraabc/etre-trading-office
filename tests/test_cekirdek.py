@@ -187,21 +187,15 @@ ok(not t["gecti"] and "en iyi" in t["neden"], "oda testi: en iyi hariç eksi ge�
 ok(not PU.oda_testi([0.1, 0.1, 0.1], 8)["gecti"] and PU.oda_testi([0.1, 0.1, 0.1], 8)["neden"] == "gölge yetersiz",
    "oda testi: 3 gölge yetmez")
 
-# ------------------------------------------------------------------ konsey sınırları
-from etre2.ajanlar.konsey import SINIR  # noqa: E402
-
-ok("spot.stop_pct" in SINIR and SINIR["spot.stop_pct"] == (20, 50) and "genel.mod_spot" not in SINIR,
-   "konsey: mod anahtarları ajan değiştiremez")
-
 # ------------------------------------------------------------------ mesaj metinleri
 from etre2.telegram import metin as MT  # noqa: E402
 
 m = MT.spot_acilis({"sembol": "BONK", "usd": 5.2, "sol": 0.05, "trader": "x<y", "fiyat": 0.0000123, "trader_fiyat": 0.0000122,
                     "bant_fark": 0.008, "kayma": 0.003, "gecikme": 1.2, "ucret": 0.00004, "kira": 0.002, "mint": "M"})
-ok("SPOT · ALIM" in m and "x&lt;y" in m and "+%0,80" in m, "alım metni (HTML kaçış, Türkçe sayı)")
+ok("Spot · alım" in m and "x&lt;y" in m and "+%0,80" in m, "alım metni (HTML kaçış, Türkçe sayı)")
 m = MT.kal_kapanis({"sembol": "BTC", "yon": "long", "pnl_usd": -1.5, "sonuc": -0.15, "neden": "stop", "sure": 3600,
                     "trader": "t", "giris": 100, "fiyat": 97, "ucret_top": 0.04, "funding": 0.01})
-ok("KALDIRAÇ · KAPANIŞ" in m and "−$1,50" in m, "kaldıraç kapanış metni")
+ok("Kaldıraç · kapanış" in m and "−$1,50" in m, "kaldıraç kapanış metni")
 
 # ------------------------------------------------------------------ ayrıştırma
 from etre2.zincir.ayristir import kesin_takas_degil, satis_orani, trader_takas  # noqa: E402
@@ -216,16 +210,6 @@ ok(p and p["yon"] == "buy" and p["mint"] == "MINT" and yakin(p["sol"], -1.0), "t
 ok(satis_orani(30, 70) == 0.3, "satış oranı")
 ok(kesin_takas_degil(["Program 11111111111111111111111111111111 invoke [1]"]) and
    not kesin_takas_degil(["Program JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4 invoke [1]"]), "takas dışı süzgeç")
-
-# ------------------------------------------------------------------ söz havuzları
-import importlib  # noqa: E402
-
-from etre2.sozler import KARAKTER, soz  # noqa: E402
-
-for kod in KARAKTER:
-    lst = importlib.import_module(f"etre2.sozler.{kod}").SOZ
-    ok(len(set(lst)) >= 250, f"{kod} en az 250 söz")
-ok(soz("patron", None) is not None, "söz üretimi (veri yokken yer tutuculu sözler atlanır)")
 
 print(f"{GECEN} test geçti, {len(KALAN)} başarısız")
 sys.exit(1 if KALAN else 0)

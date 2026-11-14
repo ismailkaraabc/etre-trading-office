@@ -1,5 +1,5 @@
 """Telegram testleri (24 Eki tarama 12): gönderilemeyen bülten olayları kaybolmaz (geri çekilmeyle yeniden denenir);
-fotoğraf altyazısındaki bozuk HTML görseli düşürmez; flört/sahne aralığı yeniden başlatmada sıfırlanmaz.
+fotoğraf altyazısındaki bozuk HTML görseli düşürmez; ofis/söz/flört özellikleri ve komutları yok (10 Kas).
 Çalıştırma: .venv\\Scripts\\python.exe -X utf8 tests\\test_telegram.py"""
 from __future__ import annotations
 
@@ -74,17 +74,12 @@ async def main():
         await h._olaylar()
         ok(db.val("SELECT tg FROM olay WHERE id=?", (oid,)) == 1 and h._bulten_hata == 0, "ağ düzelince gönderildi")
 
-        # flört aralığı kalıcı
-        db.meta_yaz("tg_son_flort", time.time())
-        h2 = Haberci.__new__(Haberci)
-        h2.m, h2.api = m, Api()
-        A.ayarla({"telegram.flort_gunluk": 100000}, "test")
-        from datetime import datetime
-        if 9 <= datetime.now().hour < 18:
-            await h2._flort_zamani()
-            ok(h2.api.n == 0, "yeniden başlatma sonrası flört aralığı korunuyor")
-        else:
-            ok(True, "flört saati dışında (atlandı)")
+        # 10 Kas: ofis kaldırıldı — ofis/söz/flört komutları ve zamanlayıcıları yok
+        from etre2.telegram import bot as BOT
+        ok(not {"ofis", "patron", "flort"} & {k for k, _ in BOT.KOMUTLAR}, "Telegram menüsünde ofis komutu yok")
+        ok(not any(hasattr(Haberci, a) for a in ("_flort_zamani", "_soz_zamani", "_sahne_zamani", "_cift_zamani", "soz_gonder")),
+           "ofis zamanlayıcıları yok")
+        ok(await Haberci.cevap(h, "ofis", []) is None, "/ofis artık bilinmeyen komut")
 
         # foto: bozuk HTML altyazı -> düz metinle yeniden
         A.ayarla({"anahtar.telegram_token": "123:abc", "anahtar.telegram_chat_id": "-1"}, "test")

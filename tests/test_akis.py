@@ -59,6 +59,9 @@ class SahteFiyat:
     async def ondalik(self, mint):
         return 6, "Tokenkeg"
 
+    async def guvenlik(self, mint):
+        return list(getattr(self, "risk", {}).get(mint, []))
+
     def token(self, mint):
         return {}
 
@@ -191,6 +194,8 @@ async def main():
         await m.spot_lab.sinyal(s6, t, True)
         m.fiyat.px["LABM"] = 0.0065
         await m.spot_lab.izle()
+        ok(not m.db.val("SELECT COUNT(*) FROM lab_sonuc WHERE kol='ana'"), "lab: tek okumalık −%35 hemen işlenmez (10 Kas teyit)")
+        await m.spot_lab.izle()                          # ikinci okuma aynı yönde: teyit, stop işlenir
         ok(m.db.val("SELECT COUNT(*) FROM lab_sonuc WHERE kol='ana'") == 1, "lab gölge stop sonucu yazıldı")
         ok(m.db.val("SELECT COUNT(DISTINCT kol) FROM lab_sonuc") >= 6, "lab kolları sonuçlandı")
         m.fiyat.px["LABESKI"] = 0.01                     # 5 dk önceki alım (akış birikimi) gölgeye alınmaz
@@ -210,6 +215,7 @@ async def main():
         m.db.x("UPDATE pozisyon SET durum_json=? WHERE defter='lab' AND varlik='LABTAB'", (json.dumps({**djt, "bayat": 1}),))
         m.fiyat.px["LABTAB"] = 0.005
         await m.spot_lab.izle()
+        await m.spot_lab.izle()                          # 10 Kas: tek okuma teyidi (ikinci tur)
         ok(m.db.val("SELECT COUNT(*) FROM lab_sonuc l JOIN pozisyon p ON p.id=l.pozisyon_id WHERE p.varlik='LABTAB'"
                     " AND l.kol='ana:bayat:gec'") == 1, "lab: bayat gölge ':bayat:gec' koluyla yazılır")
         # ---------------- art arda iki zarar -> aday (MINT3 stop + MINT4 zarar)

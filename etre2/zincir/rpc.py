@@ -17,6 +17,8 @@ import httpx
 
 log = logging.getLogger("rpc")
 GENEL = "https://api.mainnet-beta.solana.com"
+GENEL_WS = "wss://api.mainnet-beta.solana.com"
+GENEL_WS_PARCA = 80        # 10 Kas ölçümü: bağlantı başına 100 abonelik denemesi, sonra 1013 -> pay bırakılır (liste değişimi)
 
 IKINCIYE = frozenset({"getTransaction", "getBalance", "getMultipleAccounts", "getAccountInfo", "getSlot",
                       "getBlockHeight", "getLatestBlockhash", "simulateTransaction"})
@@ -24,6 +26,45 @@ IKINCIYE = frozenset({"getTransaction", "getBalance", "getMultipleAccounts", "ge
 
 class RpcHata(Exception):
     pass
+
+
+class UcSecici:
+    """12 Kas: aynı sağlayıcının birden çok ucu (ör. iki Chainstack hesabı; anahtar.rpc2_http + anahtar.rpc2_ek). Kotası dolmamış
+    ilk uç kullanılır; etkin uç dolmadıkça değişmez (6 saatte bir dolu uca dönüp bağlantı düşürmesin). Dolu bilgisi uç ÖZETİYLE
+    tutulur (adres anahtar içerir; meta tablosuna adres yazılmaz)."""
+
+    def __init__(self, liste_fn, sure: float = 6 * 3600.0):
+        self.liste_fn, self.sure = liste_fn, sure
+        self.dolu: dict[str, float] = {}     # uç özeti -> kotanın dolduğu an
+        self.aktif = ""
+
+    @staticmethod
+    def ozet(u: str) -> str:
+        import hashlib
+        return hashlib.sha1((u or "").strip().encode()).hexdigest()[:12]
+
+    def liste(self) -> list[str]:
+        return list(dict.fromkeys(u.strip() for u in (self.liste_fn() or []) if u and u.strip()))
+
+    def bos(self, u: str) -> bool:
+        return time.time() - self.dolu.get(self.ozet(u), 0.0) >= self.sure
+
+    def url(self) -> str:
+        L = self.liste()
+        if not L:
+            self.aktif = ""
+        elif not (self.aktif in L and self.bos(self.aktif)):
+            self.aktif = next((u for u in L if self.bos(u)), L[0])
+        return self.aktif
+
+    def doldu(self, u: str | None = None) -> bool:
+        """Ucu (verilmediyse etkin ucu) dolu işaretler. Döner: kotası dolmamış başka uç var mı (varsa o artık etkin)."""
+        L = self.liste()
+        u = u.strip() if u and u.strip() in L else self.url()
+        if u:
+            self.dolu[self.ozet(u)] = time.time()
+        y = self.url()
+        return bool(y) and self.bos(y)
 
 
 class Rpc:
@@ -36,24 +77,40 @@ class Rpc:
         self.sayac: deque = deque()          # (ts, method)
         self.hata = Counter()
         self._id = 0
-        self.kota_ts = 0.0                   # 25 Eki: aylık kota doldu ('max usage') -> KOTA_SN boyunca kullanılmaz
+        self.kota_ts = 0.0                   # 25 Eki: aylık kota doldu ('max usage') -> kota_sure boyunca kullanılmaz
+        self.kota_sure = self.KOTA_SN
         self.kota_bildir = None              # kota ilk dolduğunda çağrılır (motor: olay/Telegram uyarısı)
 
     KOTA_SN = 3600.0
+    AYLIK_KOTA_SN = 6 * 3600.0              # 10 Kas: Chainstack 'monthly quota' -> ay dolmadan açılmaz; saatlik deneme bağlantı yeniler
+    YEDEK_RPS = 4.0                          # herkese açık RPC: 40 istek/10 sn yöntem başı (IP başına)
 
     def kota_dolu(self) -> bool:
-        return time.time() - self.kota_ts < self.KOTA_SN
+        return time.time() - self.kota_ts < self.kota_sure
 
-    def kota_isaretle(self, neden: str):
+    @staticmethod
+    def kota_mesaji(metin: str) -> bool:
+        """Sağlayıcının 'kota bitti' yanıtı mı (geçici hız sınırı değil). 10 Kas: Chainstack HTTP 403 + -32005
+        'You've reached your monthly quota of Request Units' döndürüyordu; yalnız 429 'max usage' tanındığından
+        her istek önce Chainstack'te ~2 sn soğuyup sonra yedeğe düşüyordu (11:33'ten beri)."""
+        m = (metin or "").lower()
+        return any(k in m for k in ("max usage", "usage cap", "monthly quota", "quota of request units"))
+
+    def kota_isaretle(self, neden: str, sure: float | None = None, url: str | None = None):
         yeni = not self.kota_dolu()
+        self.kota_url = url                  # 12 Kas: kotası dolan uç (çok uçlu sağlayıcıda hangisi; None = etkin uç)
         self.kota_ts = time.time()
+        self.kota_sure = float(sure or self.KOTA_SN)
         if yeni:
-            log.warning("%s kotası dolu (%s): %d dk yedek sağlayıcı kullanılacak", self.ad, neden, self.KOTA_SN // 60)
+            log.warning("%s kotası dolu (%s): %d dk yedek sağlayıcı kullanılacak", self.ad, neden, self.kota_sure // 60)
             if self.kota_bildir:               # günde-bir sınırı çağıranda (motor: veritabanında, yeniden başlatmaya dayanıklı)
                 try:
                     self.kota_bildir(neden)
                 except Exception:  # noqa: BLE001
                     log.exception("kota bildirimi")
+
+    kota_url: str | None = None
+    toplam = 0
 
     def saatlik(self) -> int:
         cut = time.time() - 3600
@@ -71,7 +128,8 @@ class Rpc:
             now = time.monotonic()
             while self._son and now - self._son[0] > 1.0:
                 self._son.popleft()
-            if len(self._son) < self.rps and now >= self.soguma:
+            rps = min(self.rps, self.YEDEK_RPS) if (self.yedek and self.kota_dolu()) else self.rps
+            if len(self._son) < rps and now >= self.soguma:
                 self._son.append(now)
                 return
             await asyncio.sleep(max(0.02, self.soguma - now if now < self.soguma else 0.05))
@@ -89,6 +147,8 @@ class Rpc:
             self._id += 1
             try:
                 self.sayac.append((time.time(), method))
+                if hedef != self.yedek:
+                    self.toplam += 1             # 12 Kas: sağlayıcının kendi ucuna giden istek sayısı (kota sayacı)
                 r = await self.c.post(hedef, json={"jsonrpc": "2.0", "id": self._id, "method": method,
                                                    "params": params or []})
                 if r.status_code == 429:
@@ -101,6 +161,14 @@ class Rpc:
                     self.hata["429"] += 1
                     son = "HTTP 429"
                     continue
+                if r.status_code in (402, 403) and self.kota_mesaji(r.text[:400]) and hedef != self.yedek:
+                    self.kota_isaretle(f"HTTP {r.status_code} kota", self.AYLIK_KOTA_SN, url=hedef)
+                    self.hata["kota"] += 1
+                    son = f"HTTP {r.status_code} kota"
+                    if self.yedek:
+                        url = self.yedek
+                        continue
+                    break
                 if r.status_code >= 500:
                     son = f"HTTP {r.status_code}"
                     await asyncio.sleep(0.4 * (i + 1))
@@ -109,6 +177,14 @@ class Rpc:
                 if "error" in j:
                     e = j["error"]
                     msg = e.get("message") if isinstance(e, dict) else str(e)
+                    if self.kota_mesaji(msg) and hedef != self.yedek:
+                        self.kota_isaretle("kota yanıtı", self.AYLIK_KOTA_SN, url=hedef)
+                        self.hata["kota"] += 1
+                        son = msg
+                        if self.yedek:
+                            url = self.yedek
+                            continue
+                        break
                     if isinstance(e, dict) and e.get("code") in (-32005, -32429):
                         self.soguma = time.monotonic() + 2
                         son = msg
@@ -142,11 +218,19 @@ class Rpc:
 class Bolusum:
     """Yöntemi uygun sağlayıcıya yönlendirir. ikinci yoksa her şey ana sağlayıcıya gider."""
 
-    def __init__(self, ana: Rpc, ikinci: Rpc | None, arsiv: Rpc | None = None):
+    def __init__(self, ana: Rpc, ikinci: Rpc | None, arsiv: Rpc | None = None, oncelikli: bool = False):
         self.ana, self.ikinci, self.arsiv = ana, ikinci, arsiv
+        # 11 Kas: oncelikli=True (gerçek işlem yolu, yürütücü): ikinci sağlayıcının kotası doluyken çağrılar ana sağlayıcıya
+        # gider. Önceden blockhash/bakiye/dolum okuması herkese açık RPC'ye (≤4 rps, lab/fiyat trafiğiyle aynı sırada)
+        # düşüyordu -> daha çok 'belirsiz' ve geç dolum. Diğer trafik Helius kredisini korumak için yedekte kalır.
+        self.oncelikli = oncelikli
+
+    def _ikinci_uygun(self) -> bool:
+        return bool(self.ikinci and self.ikinci.url_fn() and not (self.oncelikli and self.ikinci.kota_dolu()
+                                                                    and not self.ana.kota_dolu()))
 
     def _sec(self, method: str, arka: bool) -> Rpc:
-        if self.ikinci and self.ikinci.url_fn() and method in IKINCIYE:
+        if method in IKINCIYE and self._ikinci_uygun():
             return self.ikinci
         if self.ana.kota_dolu() and self.ikinci and self.ikinci.url_fn() and method != "getSignaturesForAddress":
             return self.ikinci                 # ana sağlayıcının kotası dolu: her şey ikinciye (Chainstack imza sorgusunu reddeder)
@@ -158,12 +242,13 @@ class Bolusum:
         return await self._sec(method, arka).call(method, params, tries)
 
     async def tx(self, imza: str, tries: int = 5):
-        return await (self.ikinci if self.ikinci and self.ikinci.url_fn() else self.ana).tx(imza, tries)
+        return await (self.ikinci if self._ikinci_uygun() else self.ana).tx(imza, tries)
 
     def durum(self) -> dict:
         d = {"ana": self.ana.saatlik(), "ana_yontem": self.ana.yontemler()}
         if self.ikinci:
             d["ikinci"] = self.ikinci.saatlik()
+            d["ikinci_yontem"] = self.ikinci.yontemler()
         if self.arsiv:
             d["genel"] = self.arsiv.saatlik()
         return d

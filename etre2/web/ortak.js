@@ -66,6 +66,42 @@ function tost(metin) {
 function kopyalanir(adres, et) {
   return adres ? `<span class="kopya" data-kopya="${E(adres)}" title="Tıkla: kopyala">${E(et || adres)}</span>` : '<span class="soluk">tanımlı değil</span>';
 }
+function disLinkler(a, spot) {
+  if (!a) return "";
+  if (spot && a.mint) {
+    return `<a href="https://dexscreener.com/solana/${a.mint}" target="_blank" rel="noopener" class="link-ikon" title="DexScreener grafiği">DEX</a>`
+      + `<a href="https://solscan.io/token/${a.mint}" target="_blank" rel="noopener" class="link-ikon" title="Solscan token sayfası">SOL</a>`;
+  }
+  if (!spot && a.sembol) {
+    const coin = a.sembol.replace(/^[kK]/, "");
+    return `<a href="https://app.hyperliquid.xyz/trade/${coin}" target="_blank" rel="noopener" class="link-ikon" title="Hyperliquid işlemi">HL</a>`;
+  }
+  return "";
+}
+function pnlCubuk(a, spot) {
+  const pnl = a.sonuc || 0;
+  const zirve = spot ? (a.zirve ? a.zirve - 1 : pnl) : pnl;
+  const minVal = Math.min(-0.25, pnl * 1.2);
+  const maxVal = Math.max(0.35, zirve * 1.15, pnl * 1.15);
+  const range = (maxVal - minVal) || 1;
+  const sifirPct = Math.max(0, Math.min(100, ((-minVal) / range) * 100));
+  const simdiPct = Math.max(0, Math.min(100, ((pnl - minVal) / range) * 100));
+  const zirvePct = Math.max(0, Math.min(100, ((zirve - minVal) / range) * 100));
+
+  const barLeft = pnl >= 0 ? sifirPct : simdiPct;
+  const barWidth = Math.abs(simdiPct - sifirPct);
+  const renkCls = pnl >= 0 ? "arti" : "eksi";
+  const zirveEl = (spot && zirve > pnl + 0.03)
+    ? `<span class="pnl-zirve-isaret" style="left:${zirvePct.toFixed(1)}%" title="Zirve: +%${Math.round(zirve * 100)}">▲</span>`
+    : "";
+
+  return `<div class="pnl-ray" title="Mevcut: ${yuzde(pnl, 1)}${spot && zirve > pnl ? ' · Zirve: +' + Math.round(zirve * 100) + '%' : ''}">
+    <span class="pnl-sifir" style="left:${sifirPct.toFixed(1)}%"></span>
+    <span class="pnl-dolgu ${renkCls}" style="left:${barLeft.toFixed(1)}%;width:${Math.max(2, barWidth).toFixed(1)}%"></span>
+    <span class="pnl-nokta ${renkCls}" style="left:${simdiPct.toFixed(1)}%"></span>
+    ${zirveEl}
+  </div>`;
+}
 document.addEventListener("click", (e) => {
   const k = e.target.closest("[data-kopya]");
   if (k) { navigator.clipboard.writeText(k.dataset.kopya).then(() => tost("Adres kopyalandı")); }
@@ -80,7 +116,7 @@ function grafik(cv, seri, renkHex, birim = "USD", taban = null, imlec = null) {
   const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 90;
   if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
   const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
-  const YAZI = "'Segoe UI', system-ui, sans-serif", SOLUK = "#7A7486", ARTI = "#12803F", EKSI = "#C8321F";
+  const YAZI = "'Geist', 'Segoe UI', system-ui, sans-serif", SOLUK = "#737373", ARTI = "#15803D", EKSI = "#B91C1C";
   const p = (seri || []).filter((x) => x[1]);
   const fmt = (v) => (birim === "SOL" ? sayi(v, 4) + " SOL" : usd(v));
   const kucuk = H < 80;
@@ -115,7 +151,7 @@ function grafik(cv, seri, renkHex, birim = "USD", taban = null, imlec = null) {
   const yazilan = [];
   for (let v = lo; v <= hi + 1e-9; v += adim) {
     const y = Math.round(Y(v)) + 0.5, sifir = Math.abs(v) < 1e-9;
-    c.strokeStyle = sifir ? "#A39C8E" : "#EEE9DF"; c.setLineDash(sifir ? [3, 3] : []);
+    c.strokeStyle = sifir ? "#A3A3A3" : "#F0F0F0"; c.setLineDash(sifir ? [3, 3] : []);
     c.beginPath(); c.moveTo(gx0, y); c.lineTo(gx1, y); c.stroke();
     if (sifir || yazilan.every((yy) => Math.abs(yy - y) >= 11)) { c.fillStyle = SOLUK; c.fillText(sifir ? "%0" : pc(v), gx0 - 4, y); yazilan.push(y); }
   }
@@ -129,7 +165,7 @@ function grafik(cv, seri, renkHex, birim = "USD", taban = null, imlec = null) {
   let sagKenar = -1e9;
   for (const [t, et] of isaret.slice(0, 8)) {
     const x = X(t), w = c.measureText(et).width;
-    c.strokeStyle = "#F3EFE7"; c.beginPath(); c.moveTo(Math.round(x) + 0.5, gy0); c.lineTo(Math.round(x) + 0.5, gy1); c.stroke();
+    c.strokeStyle = "#F5F5F5"; c.beginPath(); c.moveTo(Math.round(x) + 0.5, gy0); c.lineTo(Math.round(x) + 0.5, gy1); c.stroke();
     if (x - w / 2 < sagKenar + 6 || x + w / 2 > W) continue;
     c.fillText(et, x, gy1 + 2); sagKenar = x + w / 2;
   }
@@ -166,19 +202,64 @@ function grafik(cv, seri, renkHex, birim = "USD", taban = null, imlec = null) {
   // fareyle inceleme
   if (imlec !== null && imlec >= gx0 && imlec <= gx1) {
     let q = pts[0]; for (const r of pts) if (Math.abs(r[0] - imlec) < Math.abs(q[0] - imlec)) q = r;
-    c.strokeStyle = "#1E1A2B"; c.lineWidth = 1; c.setLineDash([2, 2]);
+    c.strokeStyle = "#0A0A0A"; c.lineWidth = 1; c.setLineDash([2, 2]);
     c.beginPath(); c.moveTo(Math.round(q[0]) + 0.5, gy0); c.lineTo(Math.round(q[0]) + 0.5, gy1); c.stroke(); c.setLineDash([]);
-    c.fillStyle = "#1E1A2B"; c.beginPath(); c.arc(q[0], q[1], 3, 0, 7); c.fill();
+    c.fillStyle = "#0A0A0A"; c.beginPath(); c.arc(q[0], q[1], 3, 0, 7); c.fill();
     const d = new Date(q[2] * 1000), v = yuzde(q[3]);
     const s1 = `${d.getDate()} ${AY_KISA[d.getMonth()]} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     const s2 = `${pc(v, 2)} · ${fmt(q[3])}`;
     c.font = `600 10px ${YAZI}`;
     const kw = Math.max(c.measureText(s1).width, c.measureText(s2).width) + 10, kh = 26;
     const kx = Math.min(Math.max(gx0, q[0] - kw / 2), gx1 - kw), ky = gy0;
-    c.fillStyle = "rgba(30,26,43,.92)"; c.fillRect(kx, ky, kw, kh);
-    c.fillStyle = "#fff"; c.textAlign = "left"; c.textBaseline = "top"; c.fillText(s1, kx + 5, ky + 2);
-    c.fillStyle = v >= 0 ? "#7FE0A6" : "#FF9A8C"; c.fillText(s2, kx + 5, ky + 13);
+    c.fillStyle = "#FFFFFF"; c.fillRect(kx, ky, kw, kh); c.strokeStyle = "#E5E5E5"; c.strokeRect(kx + 0.5, ky + 0.5, kw - 1, kh - 1);
+    c.fillStyle = "#0A0A0A"; c.textAlign = "left"; c.textBaseline = "top"; c.fillText(s1, kx + 5, ky + 2);
+    c.fillStyle = v >= 0 ? "#15803D" : "#B91C1C"; c.fillText(s2, kx + 5, ky + 13);
   }
 }
 // başlıklardaki rakamlar okunur yazı tipiyle (piksel başlık fontunda 5/S, 2/8 karışıyor)
 const num = (s) => String(s).replace(/\d[\d.,:/ ]*\d|\d/g, (m) => `<span class="n">${m}</span>`);
+// 29 Eki (Detay modu): çubuk grafik — günlük K/Z ve sonuç dağılımı. veri: [{et, v, alt}] · artı yeşil, eksi kırmızı
+// (renkli=false: tek renk), sıfır çizgisi, değer etiketleri sığarsa, fareyle üstüne gelince etiket + alt bilgi.
+function cubukGrafik(cv, veri, ayar = {}, imlec = null) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 300, H = cv.clientHeight || 120;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const YAZI = "'Geist', 'Segoe UI', system-ui, sans-serif", SOLUK = "#737373", ARTI = "#15803D", EKSI = "#B91C1C";
+  const fmt = ayar.fmt || ((v) => usd(v, true)), renkli = ayar.renkli !== false;
+  cv._cubuk = [veri, ayar];
+  if (!cv._dinle) {
+    cv._dinle = true;
+    cv.addEventListener("mousemove", (e) => { const r = cv.getBoundingClientRect(); cubukGrafik(cv, ...cv._cubuk, e.clientX - r.left); });
+    cv.addEventListener("mouseleave", () => cubukGrafik(cv, ...cv._cubuk, null));
+  }
+  c.font = `10px ${YAZI}`;
+  if (!veri.length || veri.every((d) => !d.v)) { c.fillStyle = SOLUK; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("veri yok", W / 2, H / 2); return; }
+  const lo = Math.min(0, ...veri.map((d) => d.v)), hi = Math.max(0, ...veri.map((d) => d.v)), ar = (hi - lo) || 1;
+  const gx0 = 4, gx1 = W - 4, gy0 = 14, gy1 = H - 15, bw = (gx1 - gx0) / veri.length;
+  const Y = (v) => gy1 - (v - lo) / ar * (gy1 - gy0), y0 = Y(0);
+  c.strokeStyle = "#A3A3A3"; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(gx0, Math.round(y0) + 0.5); c.lineTo(gx1, Math.round(y0) + 0.5); c.stroke(); c.setLineDash([]);
+  const etAdim = Math.max(1, Math.ceil(veri.length / Math.max(1, Math.floor((gx1 - gx0) / 34))));
+  veri.forEach((d, i) => {
+    const x = gx0 + i * bw + Math.max(1, bw * 0.14), w = Math.max(1, bw * 0.72), y = Y(d.v);
+    c.fillStyle = d.renk || (renkli ? (d.v >= 0 ? ARTI : EKSI) : (ayar.renk || "#0A0A0A"));
+    if (imlec !== null && imlec >= gx0 + i * bw && imlec < gx0 + (i + 1) * bw) c.globalAlpha = 0.65;
+    if (d.v) c.fillRect(x, Math.min(y, y0), w, Math.max(1, Math.abs(y0 - y))); c.globalAlpha = 1;
+    c.fillStyle = SOLUK; c.textAlign = "center"; c.textBaseline = "top";
+    if (i % etAdim === 0) c.fillText(d.et, x + w / 2, gy1 + 3);
+    if (d.v && bw >= 20 && ayar.degerYaz !== false) {
+      c.font = `600 9.5px ${YAZI}`; c.fillStyle = d.v >= 0 || !renkli ? (renkli ? ARTI : "#0A0A0A") : EKSI;
+      c.textBaseline = d.v >= 0 ? "bottom" : "top"; c.fillText(ayar.kisa ? ayar.kisa(d.v) : fmt(d.v), x + w / 2, d.v >= 0 ? y - 1 : y + 1);
+      c.font = `10px ${YAZI}`;
+    }
+  });
+  if (imlec !== null && imlec >= gx0 && imlec <= gx1) {
+    const i = Math.min(veri.length - 1, Math.floor((imlec - gx0) / bw)), d = veri[i];
+    const s1 = `${d.et} · ${fmt(d.v)}`, s2 = d.alt || "";
+    c.font = `600 10px ${YAZI}`;
+    const kw = Math.max(c.measureText(s1).width, c.measureText(s2).width) + 10, kh = s2 ? 26 : 15;
+    const kx = Math.min(Math.max(gx0, gx0 + i * bw + bw / 2 - kw / 2), gx1 - kw);
+    c.fillStyle = "#FFFFFF"; c.fillRect(kx, 0, kw, kh); c.strokeStyle = "#E5E5E5"; c.strokeRect(kx + 0.5, 0.5, kw - 1, kh - 1);
+    c.fillStyle = "#0A0A0A"; c.textAlign = "left"; c.textBaseline = "top"; c.fillText(s1, kx + 5, 2);
+    if (s2) { c.fillStyle = "#525252"; c.fillText(s2, kx + 5, 13); }
+  }
+}

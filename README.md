@@ -1,16 +1,17 @@
 <p align="center">
-  <img src="docs/img/ofis.jpg" alt="ETRE v2 · Trading Office — izometrik piksel ofis" width="100%">
+  <img src="docs/img/panel_v3.jpg" alt="ETRE paneli: toplam varlık, işlem sonucu, spot kasası (USDC)" width="100%">
 </p>
 
-<h1 align="center">ETRE v2 · Trading Office</h1>
+<h1 align="center">ETRE · kopya işlem botu (v3)</h1>
 
 <p align="center">
-  <b>İzometrik bir piksel ofiste çalışan, kâğıt üzerinde öğrenen kopya-trade botu.</b><br>
-  Solana meme token (spot) + Hyperliquid perps (kaldıraç) · Windows masaüstü uygulaması · Telegram bülteni
+  <b>Trader'ları izleyen, küçük tutarla kopyalayan ve her kararı ölçen açık kaynak bot.</b><br>
+  Solana meme token (spot, USDC kasalı) + Hyperliquid perps (kaldıraç) · Windows masaüstü uygulaması · Telegram bülteni
 </p>
 
 <p align="center">
   <a href="https://x.com/yavruetre_tr">𝕏 @yavruetre_tr</a> ·
+  <a href="#v3te-ne-değişti">v3'te ne değişti</a> ·
   <a href="#kurulum">Kurulum</a> ·
   <a href="CONTRIBUTING.md">Katkı</a> ·
   <a href="SECURITY.md">Güvenlik</a> ·
@@ -21,40 +22,68 @@
 > [!WARNING]
 > **Finansal tavsiye değildir.** Bu bir deney ve öğrenme projesidir. Varsayılan mod **simülasyondur**. Gerçek paraya
 > geçersen her türlü kayıp senin sorumluluğundadır. Meme token ve kaldıraçlı işlemler paranın tamamını kaybettirebilir.
-> Şu ana kadar hiçbir kuralın kalıcı kâr ettiği **kanıtlanmadı**. Aşağıdaki ekran görüntüleri gerçek, düzenlenmemiş simülasyon
-> sonuçlarıdır: ikisi de eksidedir.
+> **Şu ana kadar hiçbir kopya kuralının kâr ettiği kanıtlanmadı** (aşağıdaki "Ölçümler ne diyor?" bölümü). Ekran
+> görüntüleri gerçek, düzenlenmemiş simülasyon sonuçlarıdır.
 
 ---
 
 ## Ne yapar?
 
-ETRE, başarılı trader'ları izler, aldıklarında küçük tutarla kopyalar ve her kararı ölçer. Arayüzü bir ofistir: her
-departman bir odadır, her çalışan bir ajandır, her trader bir masada oturur.
-
-<p align="center"><img src="docs/img/panel.jpg" alt="Panel: solda canlı kasa, sağda ofis" width="100%"></p>
+ETRE, zincirdeki trader'ları izler, belirli koşullarda küçük tutarla kopyalar ve sonucu ölçer. İki ayrı masa vardır;
+her birinin kendi kasası, kuralı ve ölçümü bulunur.
 
 | | |
 |---|---|
-| **İki eşit taraf** | **Spot:** Solana meme token'ları, Jupiter üzerinden. **Kaldıraç:** Hyperliquid perps. İkisi de ayrı kasa, ayrı kural ve ayrı oda kullanır. |
-| **Trader odası** | En iyi 20 trader "ana odada" oturur, adaylar sırada bekler. Odaya giriş ve çıkış, ölçülen gerçek sonuçlara bağlıdır. |
-| **Lab (gölge test)** | Her kural birkaç farklı koldan kâğıt üzerinde aynı anda denenir. Kural değişikliği yalnız ileri testten geçince uygulanır; ölçütler test başlamadan dondurulur (`araclar/ileri_test_*.json`). |
-| **Gerçekçi simülasyon** | Gerçek Jupiter teklifleri, ölçülmüş kayma ve ücretler, hesap kirası, funding ve likidasyon. "Sim'de kâr, gerçekte zarar" farkını küçültmek için. |
-| **Çıkış kuralları** | Ana parayı çekme (1,5x), kâr merdiveni, zirveden düşüş, süreli stop/kâr, trader satınca aynı oranda satış (ayna). |
-| **Ofis** | Kodla çizilmiş izometrik piksel ofis: gündüz, akşam ve gece vardiyası. 10+ oda, ajanlar, konsey kararları. Lisanslı görsel yok, her piksel `etre2/gorsel/` içinde üretilir. |
-| **Telegram** | 5 dakikada bir durum kartı, her alım ve satışın teknik ayrıntısı, gün sonu özeti, `/durum` `/kasa` `/oda` `/dur` gibi komutlar. |
+| **Spot** | Solana meme token'ları, Jupiter üzerinden. İzlenen trader'ın ≥3000 $'lık ilk alımı, likidite ≥30 bin $, trader puanı ≥45, token 12 saat öncesinden yukarıda, fiyat bandı içinde. Kasa **USDC** tutulur. |
+| **Kaldıraç** | Hyperliquid perps. Son 14 günde kopya getirisi artıda olan trader'ların altcoin açılışları, 2x, en çok 10 pozisyon, fiyat %10 aleyhe stop, trader kapatınca çıkış. Hızlı görme: herkese açık işlem akışı (~1 sn). |
+| **Kanıta bağlı boy** | İşlem boyu masanın kendi kapanmış işlemlerine bağlıdır: kanıt yokken yarım boy ("pilot"), anlamlı zararda çeyrek, kanıt oluştukça tam boy. Bot kendini durdurmaz, yalnız boyu ayarlar (`etre2/risk.py`). |
+| **Lab (gölge test)** | Her sinyal, ana masadan bağımsız olarak kâğıt üzerinde birkaç çıkış kuralıyla aynı anda izlenir. 150 binden fazla spot, 16 binden fazla kaldıraç gölgesi. |
+| **Gerçekçi simülasyon** | Gerçek Jupiter teklifleri, ölçülmüş kayma ve ücretler, hesap kirası, fonlama ve likidasyon. Sim ve gerçek aynı kuralla çalışır. |
+| **Çıkış kuralları** | Stop, ana parayı çekme (1,5x), kâr merdiveni, zirveden düşüş, süreli stop/kâr, trader satınca aynı oranda satış (ayna). |
+| **Panel** | `http://127.0.0.1:8800`: her işlem üç sayıyla okunur (yatırılan · geri alınan · içeride), kasa eğrisi, işlem ayrıntısı, bekçi karnesi. |
+| **Telegram** | 5 dakikada bir durum kartı, her alım ve satışın teknik ayrıntısı, gün sonu özeti, `/durum` `/kasa` `/bekci` `/dur` gibi komutlar. |
 | **Canlı geliştirme** | `settings.json` 2 saniyede uygulanır. Kod değişince gözetmen önce içe aktarma testi yapar; geçerse motoru yeniden başlatır, geçmezse eskisi çalışmaya devam eder. |
-| **Testler** | 24 dosya, 460+ test: `tests/hepsi.py`. |
+| **Testler** | 55 dosya, 1190 test, ağ gerektirmez: `tests/hepsi.py`. |
 
-<table>
-<tr>
-<td width="50%"><img src="docs/img/izo_gun.jpg" alt="Gündüz vardiyası"></td>
-<td width="50%"><img src="docs/img/izo_aksam.jpg" alt="Akşam vardiyası"></td>
-</tr>
-<tr>
-<td width="50%"><img src="docs/img/ofis_yakin.jpg" alt="Spot trader odası ve lab"></td>
-<td width="50%"><img src="docs/img/telegram_kart_ust.jpg" alt="Telegram 5 dakikalık durum kartı"></td>
-</tr>
-</table>
+<p align="center"><img src="docs/img/telegram_kart_v3.png" alt="Telegram durum kartı: spot ve kaldıraç kasaları, açık ve kapanan işlemler" width="46%"></p>
+
+## v3'te ne değişti
+
+14 Kasım 2026'da sistem sıfırlandı ve elden geçirildi (ayrıntı: [geliştirme günlüğü](docs/GELISIM_GUNLUGU.md), son bölümler).
+
+- **Spot kasası SOL'den USDC'ye geçti.** 19 Ekim–13 Kasım arasında spot kasa SOL cinsinden %9,5 arttı; aynı dönemde SOL
+  104 $'dan 80 $'a düştüğü için dolar karşılığı %16 eridi. Nakdin çoğu boşta durduğundan hesap birimi artık dolar.
+  Ağ ücreti ve hesap kirası SOL olarak ödenir, deftere o anki kurla yazılır. Gerçek yürütme yolu da USDC'ye taşındı
+  (zincirde henüz denenmedi; gerçeğe geçiş 1 USDC'lik deneme alım-satımı ister).
+- **Kanıta bağlı boyutlama** eklendi: pilot ×0,5 · zayıf ×0,25 · aday ×0,75 · kanıtlı ×1,0; kasa dönem zirvesinden %10
+  gerideyse ayrıca ×0,5.
+- **Hata düzeltmeleri:** kaldıraç kapanışı pozisyon başına kilitlendi (aynı pozisyon eşzamanlı iki kez kapatılabiliyordu);
+  ana masa artık ölçüm katmanını beklemeden karar verir; panel ve kart tutarları hesap birimine göre gösterir.
+- **Ofis kaldırıldı.** İzometrik piksel ofis, ajanlar ve konsey 10 Kasım'da projeden çıkarıldı; yerini sade bir bilanço
+  paneli aldı. Eski ofis kodu ve görselleri `araclar/arsiv/` ile `docs/img/` altında tarih olarak duruyor.
+- **Temizlik:** kapanmış ön kayıtlı testler ve tek seferlik betikler `araclar/arsiv/` altına taşındı.
+
+## Ölçümler ne diyor?
+
+Bu proje sonuçlarını olduğu gibi yayımlar. 14 Kasım itibarıyla:
+
+| Ölçüm | Sonuç |
+|---|---|
+| Spot ana masa, 5–13 Kasım (56 kapanış) | +0,17 SOL; en iyi 3 işlem hariç −0,31 SOL |
+| Kaldıraç ana masa, 5–13 Kasım (115 kopya kapanışı) | −4,13 $ |
+| Spot gerçek teklifli gölgeler (14.267) | ortalama −%7,3; ≥3000 $ alımlarda yaklaşık −%1 |
+| Hyperliquid ileri dönük pozisyonlar (12.053; BTC hareketi çıkarılmış, maliyet dahil) | −%0,02 ± 0,05 |
+| Trader puanı < 45 olan spot girişleri (90) | ortalama −%6,3 (bu yüzden eleniyor) |
+
+Çıkarılan dersler:
+
+- Toplu kopyanın ham getirisi sıfır ya da eksi; kazanç ancak seçimden gelebilir ve seçimin kârı henüz kanıtlanmadı.
+- Geriye dönük veri yanıltır: trader'lar izlemeye alınmadan **önceki** pozisyonlarında +%0,34 görünürken, alındıktan
+  **sonraki** pozisyonlarında −%0,02 (hayatta kalma yanlılığı).
+- Hyperliquid dolum arşivinde `#` ile başlayan sözleşmeler 0–1 fiyatlı tahmin piyasalarıdır; analizden çıkarılmazsa sahte
+  +%1–18 "kazanç" üretir.
+
+Bu yüzden v3 yeni bir kâr kuralı eklemedi; sermayeyi korumaya ve kanıt biriktirmeye göre düzenlendi.
 
 ## Kurulum
 
@@ -76,16 +105,19 @@ copy settings.example.json settings.json
 Panel `http://127.0.0.1:8800` adresinde açılır. Masaüstü, Başlat menüsü ve oturum açılışı kısayolları için:
 `.venv\Scripts\python.exe kur.py kisayol`.
 
+`settings.example.json`, canlı sistemin gizli olmayan kural ayarlarını taşır (spot USDC, kanıta bağlı boy açık, iki masa
+200 $ simülasyon kasası). Kullanım ayrıntıları: [KULLANIM.md](KULLANIM.md) · yön bulma: [docs/DEVIR_NOTLARI.md](docs/DEVIR_NOTLARI.md).
+
 ### Anahtarlar (`settings.json` → `anahtar`)
 
-Hepsi isteğe bağlıdır; boş olan özellik kapalı kalır. Ayrıntılı kullanım için [KULLANIM.md](KULLANIM.md).
+Hepsi isteğe bağlıdır; boş olan özellik kapalı kalır.
 
 | Alan | Nereden | Ne için |
 |---|---|---|
 | `fomo_api_key` | [fomoapi.io](https://fomoapi.io) (ücretsiz plan var) | FOMO trader akışı ve liderlik tablosu |
 | `helius_rpc` | [helius.dev](https://helius.dev) (ücretsiz plan var) | Solana zincir izleme ve işlem gönderme |
+| `rpc2_http`, `rpc2_ws`, `rpc2_ek` | İkinci bir RPC sağlayıcı (ücretsiz plan yeter) | Aday cüzdan izleme, kota dolunca yedek |
 | `jupiter_api_key` | [jup.ag](https://jup.ag) | Spot fiyat teklifi ve takas |
-| `pumpportal_api_key` | [pumpportal.fun](https://pumpportal.fun) | pump.fun işlem akışı |
 | `telegram_token`, `telegram_chat_id` | Telegram [@BotFather](https://t.me/BotFather) | Bülten ve komutlar |
 
 `settings.json`, `veri/` ve `*.dat` dosyaları `.gitignore` içindedir. **Asla commit etme.**
@@ -93,27 +125,30 @@ Hepsi isteğe bağlıdır; boş olan özellik kapalı kalır. Ayrıntılı kulla
 ## Klasörler
 
 ```
-etre2/            motor: spot/, kaldirac/, hl/ (Hyperliquid), zincir/ (Solana), lab, kurallar, puan, kadro
-etre2/ajanlar/    ofis ajanları ve konsey
-etre2/gorsel/     izometrik ofis, HD karakterler, Telegram kartları (hepsi kodla çizilir)
-etre2/web/        panel arayüzü (HTML/JS/CSS) ve üretilmiş ofis görselleri
-etre2/telegram/   Telegram botu ve bültenler
+etre2/            motor: spot/, kaldirac/, hl/ (Hyperliquid), zincir/ (Solana), kasa, risk, kurallar, lab, puan, kadro, bekçi
+etre2/gorsel/     Telegram kartı ve bülten görselleri (kodla çizilir)
+etre2/web/        panel arayüzü (HTML/JS/CSS)
+etre2/telegram/   Telegram botu ve metinler
 tests/            testler (tests/hepsi.py hepsini çalıştırır)
-araclar/          analiz ve ileri test betikleri; araclar/yamalar/ = geliştirme sırasında kullanılmış tek seferlik yamalar
+araclar/          kontrol, ölçüm ve bakım araçları; araclar/arsiv/ = kapanmış testler, yamalar, eski ofis ve panel
 arsiv/            önceki sürümler: 0-fomo-bot → 1-fomokiller → 2-etre-v1 (bkz. arsiv/README.md)
-docs/             tanıtım sayfası, görseller, geliştirme günlüğü
+docs/             geliştirme günlüğü, devir notları, görseller
 ```
+
+Sık kullanılan araçlar: `araclar/kontrol_islem.py` (iki masanın özeti), `araclar/kontrol_risk.py` (kanıt kapısı),
+`araclar/olcum_gec_akis.py` (giriş gecikmesi ve puana göre sonuç), `araclar/sifirla_v3.py` (sim kasayı arşivleyerek sıfırlar).
 
 ## Tarihçe
 
-Bot dört kuşakta, sıfırdan büyüdü. Her kuşak bir öncekinin hatalarından doğdu; hepsi [`arsiv/`](arsiv/README.md) içinde duruyor.
+Her kuşak bir öncekinin hatalarından doğdu; eski sürümler [`arsiv/`](arsiv/README.md) içinde duruyor.
 
 | Kuşak | Ne | Ders |
 |---|---|---|
 | **0 · fomo-bot** | Tek pencereli kâğıt-kopya simülatörü | "Kopyalasaydım ne olurdu?" sorusunu ölçmeyi öğrendik |
 | **1 · FomoKiller** | Gerçek cüzdan, kadro, lab, Telegram | Gecikme ve kayma, sim kârını gerçekte eritiyor |
 | **2 · Etre v1** | Ayrı süreç olarak piksel ofis ve ajanlar | Ofis ve motor aynı tasarımda olmalı |
-| **3 · ETRE v2** | Sıfırdan yeniden yazım: spot + kaldıraç, tek motor | Kanıt kapısı: önce ileri test, sonra gerçek para |
+| **3 · ETRE v2** | Sıfırdan yeniden yazım: spot + kaldıraç, tek motor, izometrik ofis | Kanıt kapısı: önce ölç, sonra gerçek para |
+| **4 · ETRE v3** | Ofissiz sade panel, USDC kasa, kanıta bağlı boy | Kâr kanıtı yokken yapılacak en iyi şey küçük kalmak ve ölçmek |
 
 Günlük gelişim notları: [docs/GELISIM_GUNLUGU.md](docs/GELISIM_GUNLUGU.md).
 
@@ -135,13 +170,17 @@ aynı lisansla açman gerekir.
 
 ## English
 
-**ETRE v2 · Trading Office** is an open-source copy-trading bot that runs inside an isometric pixel-art office.
-It follows on-chain traders and copies them with small sizes: Solana meme tokens (spot, via Jupiter) and
-Hyperliquid perps (leverage). Every decision is measured. Rules are shadow-tested in a lab, and a change is adopted only
-after a pre-registered forward test.
+**ETRE** is an open-source copy-trading bot. It follows on-chain traders and copies them with small sizes: Solana meme
+tokens (spot, via Jupiter, USDC treasury) and Hyperliquid perps (leverage). Every decision is measured, and every signal
+is also shadow-tested on paper.
 
-- **Not financial advice.** Simulation mode is the default. No rule has been proven profitable yet; the screenshots show
-  real, unedited simulation results, and both sides are currently negative.
+- **Not financial advice.** Simulation mode is the default. **No copy rule has been proven profitable so far**: mass
+  copying measured at zero or negative (12,053 forward Hyperliquid positions: −0.02% ± 0.05 after costs and BTC
+  adjustment; 14,267 real-quote spot shadows: −7.3% on average). Screenshots show real, unedited simulation results.
+- **What changed in v3 (14 Nov 2026):** spot treasury moved from SOL to USDC (the treasury was +9.5% in SOL but −16% in
+  dollars while SOL fell from $104 to $80); evidence-gated position sizing (half size until the desk's own closed trades
+  show an edge); per-position close lock on the leverage desk; the pixel office was removed in favour of a plain
+  balance-sheet panel. The real-money USDC execution path is written and unit-tested but has never run on-chain.
 - **Windows only** for now: wallet keys are encrypted with Windows DPAPI. Porting is welcome.
 - **Setup:** see the commands in [Kurulum](#kurulum). Copy `settings.example.json` to `settings.json`; all API keys are optional.
 - **Code language:** identifiers, comments and the UI are in Turkish. Issues and PRs in English are welcome.

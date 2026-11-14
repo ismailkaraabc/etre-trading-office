@@ -1,4 +1,4 @@
-"""Kasa: iki taraf (spot SOL, kaldıraç USD/USDC) için nakit, açık değer, toplam, işlem tutarı eğrisi, para çekme.
+"""Kasa: iki taraf (spot SOL ya da USDC — spot.birim; kaldıraç USD/USDC) için nakit, açık değer, toplam, işlem tutarı eğrisi, para çekme.
 
 Muhasebe (her taraf, her mod ayrı: sim | gercek):
   spot   (SOL): nakit = hareketler + Σ(gelen − maliyet − ücret) − açık pozisyonların kilitli kirası
@@ -21,6 +21,15 @@ log = logging.getLogger("kasa")
 TARAFLAR = ("spot", "kaldirac")
 
 
+KAL_CEKIM_YOL = ("Hyperliquid çekimi elle yapılır: app.hyperliquid.xyz › Withdraw › Arbitrum USDC (ücret 1 $, ~5 dk). "
+                 "Çekilebilir tutar hesaptaki serbest USDC'dir; açık pozisyonların teminatı çekilemez. Bot çekimi kendisi görür ve "
+                 "kasaya çekim olarak yazar (zarar sayılmaz).")
+
+SPOT_USDC_CEKIM_YOL = ("Spot kasası USDC: çekim elle yapılır (spot cüzdanını Phantom / Solflare'e ekleyip USDC'yi ana cüzdana "
+                       "gönderin). Bot çekimi kendisi görür ve kasaya çekim olarak yazar (zarar sayılmaz). Cüzdanda gaz için "
+                       "bir miktar SOL bırakın.")
+
+
 class Kasa:
     def __init__(self, ayar, db, fiyat):
         self.ayar, self.db, self.fiyat = ayar, db, fiyat
@@ -30,7 +39,21 @@ class Kasa:
         return self.ayar.get(f"genel.mod_{taraf}", "sim")
 
     def birim(self, taraf: str) -> str:
-        return "SOL" if taraf == "spot" else "USD"
+        """Hesap birimi. 14 Kas (v3): spot kasası spot.birim ile SOL ya da USDC tutar (canlıda USDC: 19 Eki–13 Kas arasında
+        spot kasa SOL cinsinden +%9,5 iken SOL 104 -> 80 $ düştüğü için dolar cinsinden −%16 oldu)."""
+        if taraf != "spot":
+            return "USD"
+        return "USDC" if str(self.ayar.get("spot.birim") or "SOL").upper() == "USDC" else "SOL"
+
+    def bu(self, taraf: str = "spot") -> float:
+        """Hesap biriminin $ fiyatı: USDC / USD 1,0; SOL ise SOL fiyatı. Spot defterindeki bütün tutarlar (maliyet, gelen,
+        ücret, kira, kasa_hareket.sol) hesap birimindedir; $ karşılığı = tutar × bu."""
+        return self.fiyat.sol_usd_hizli() if self.birim(taraf) == "SOL" else 1.0
+
+    def solden(self, sol: float, taraf: str = "spot") -> float:
+        """SOL cinsinden bir tutarın (ağ ücreti, kira, tampon) hesap birimindeki karşılığı."""
+        b = self.bu(taraf)
+        return sol * self.fiyat.sol_usd_hizli() / b if b else sol
 
     # ------------------------------------------------------------------ başlangıç
     def baslat(self, taraf: str, mod: str | None = None):
@@ -40,8 +63,16 @@ class Kasa:
             return
         if mod != "sim":
             return
-        sol = float(self.ayar.get("genel.baslangic_sol", 2.0))
         su = self.fiyat.sol_usd_hizli()
+        bas_usd = float(self.ayar.get("genel.baslangic_usd") or 0)
+        if bas_usd > 0:
+            # v3: başlangıç $ olarak verilir; 'sol' sütunu hesap birimi tutarıdır (USDC'de $ ile aynı)
+            b = self.bu(taraf) if taraf == "spot" else su
+            self.db.ekle("kasa_hareket", dict(ts=time.time(), taraf=taraf, tur="yatirma", sol=bas_usd / b if b else 0.0,
+                                              usd=bas_usd, mod=mod, notlar=f"başlangıç {bas_usd:g} $ ({self.birim(taraf)})"))
+            log.info("%s kasası başlatıldı: %s $ (%s)", taraf, bas_usd, mod)
+            return
+        sol = float(self.ayar.get("genel.baslangic_sol", 2.0))
         self.db.ekle("kasa_hareket", dict(ts=time.time(), taraf=taraf, tur="yatirma", sol=sol, usd=sol * su, mod=mod,
                                           notlar=f"başlangıç {sol:g} SOL (SOL {su:.2f}$)"))
         log.info("%s kasası başlatıldı: %s SOL (%s)", taraf, sol, mod)
@@ -50,7 +81,9 @@ class Kasa:
     def ozet(self, taraf: str, mod: str | None = None) -> dict:
         mod = mod or self.mod(taraf)
         gercek = 1 if mod == "gercek" else 0
-        su = self.fiyat.sol_usd_hizli()
+        sol_fiyat = self.fiyat.sol_usd_hizli()
+        su = self.bu(taraf) if taraf == "spot" else sol_fiyat     # spot: hesap biriminin $ fiyatı (USDC'de 1,0)
+        usdc = taraf == "spot" and self.birim("spot") == "USDC"
         har = self.db.one("SELECT COALESCE(SUM(sol),0) s, COALESCE(SUM(usd),0) u FROM kasa_hareket WHERE taraf=? AND mod=?",
                           (taraf, mod)) or {"s": 0, "u": 0}
         yatirilan = self.db.one("SELECT COALESCE(SUM(sol),0) s, COALESCE(SUM(usd),0) u FROM kasa_hareket"
@@ -70,7 +103,8 @@ class Kasa:
                 nakit = self.zincir_bakiye["spot"]
             toplam = nakit + acik_deger + kilit_kira
             toplam_usd = toplam * su
-            serbest = nakit - float(self.ayar.get("boyut.rezerv_sol"))
+            # USDC kasada ağ ücreti / kira ayrı SOL gaz bakiyesinden ödenir: nakitten SOL rezervi ayrılmaz
+            serbest = nakit - (0.0 if usdc else float(self.ayar.get("boyut.rezerv_sol")))
             yat, cek = yatirilan["s"], cekilen["s"]
         else:
             # kaldıraç: maliyet = teminat, gelen = kapanan kısımdan geri dönen teminat + gerçekleşen kâr
@@ -79,6 +113,12 @@ class Kasa:
             acik_akis = sum((p["gelen"] or 0) - (p["maliyet"] or 0) * (1 - _kalan_oran(p)) - (p["ucret"] or 0)
                             - (p["funding"] or 0) for p in acik)
             toplam_usd = har["u"] + (kap["net"] or 0) + acik_akis + acik_pnl
+            defter_usd = toplam_usd
+            # 10 Kas: gerçek modda doğruluk kaynağı Hyperliquid hesap değeridir (spotta zincir bakiyesi gibi). Önceden gerçek
+            # kasa "geçişteki değer + defter K/Z" idi: fonlama bizim tahminimiz, yatırma/çekme kayıtsız -> işlem tutarı gerçek
+            # hesaptan sürüklenirdi. Fark hesap_mutabakat'ta uyarılır.
+            if gercek and self.zincir_bakiye.get("kaldirac") is not None:
+                toplam_usd = float(self.zincir_bakiye["kaldirac"])
             toplam = toplam_usd / su if su else 0
             nakit = toplam_usd - teminat - acik_pnl
             acik_deger = teminat + acik_pnl
@@ -89,12 +129,14 @@ class Kasa:
         fazla_usd = max(0.0, toplam_usd - tavan)
         net_yat = (yat - cek)
         kz = (toplam if taraf == "spot" else toplam_usd) - net_yat
-        return {"taraf": taraf, "mod": mod, "birim": self.birim(taraf), "sol_usd": su,
+        return {"taraf": taraf, "mod": mod, "birim": self.birim(taraf), "sol_usd": su, "sol_fiyat": sol_fiyat,
                 "toplam": toplam, "toplam_usd": toplam_usd, "nakit": nakit, "acik_deger": acik_deger,
                 "kilit_kira": kilit_kira, "serbest": serbest, "acik_n": len(acik), "kapali_n": kap["n"] or 0,
                 "yatirilan": yat, "cekilen": cek, "kar_zarar": kz,
                 "kar_zarar_pct": kz / net_yat if net_yat > 0 else 0.0, "fazla_usd": fazla_usd,
-                "islem_usd": self.islem_usd(toplam_usd)}
+                "islem_usd": self.islem_usd(toplam_usd),
+                # kaldıraç: defterden hesaplanan kasa (gerçek modda hesap değeriyle karşılaştırmak için)
+                "defter_usd": defter_usd if taraf != "spot" else None}
 
     def islem_usd(self, kasa_usd: float) -> float:
         b = self.ayar["boyut"]
@@ -102,12 +144,17 @@ class Kasa:
         return float(b["ref_islem_usd"]) * (e / float(b["ref_kasa_usd"])) ** float(b["us"])
 
     def tutar(self, taraf: str, carpan: float = 1.0, deneme: bool = False,
-              trader_id: int | None = None, bekleyen: dict | None = None) -> tuple[float, str | None]:
+              trader_id: int | None = None, bekleyen: dict | None = None,
+              oran: float | None = None, marj_tavani: bool = True, lik_usd: float = 0.0,
+              lev: float | None = None) -> tuple[float, str | None]:
         """Yeni işlem tutarı (spot: SOL, kaldıraç: teminat USD) ve engel nedeni (None = uygun).
         deneme=True: deneme koltuğu işlemleri toplamı kasanın boyut.deneme_maks_oran katını geçemez.
         bekleyen (yalnız spot): masanın henüz pozisyona dönüşmemiş ayrılmış tutarları {"top", "deneme", "trader"};
         24 Eki: aynı anda gelen farklı token sinyalleri ve uçuştaki/belirsiz gerçek alımlar nakit ve tavanları
-        birlikte aşabiliyordu (ayrılan tutar hiç sayılmıyordu)."""
+        birlikte aşabiliyordu (ayrılan tutar hiç sayılmıyordu).
+        oran (2 Kas, spot.kasa_pct): tutar = kasa (en çok boyut.tavan_kasa_usd) × oran; çarpan ve kasa üssü kullanılmaz.
+        11 Kas (büyük kasa): spot tutarı en çok spot.maks_islem_usd ve token likiditesinin (lik_usd) spot.maks_lik_pct'i.
+        10.000 $ kasada %8 = 800 $ -> 30k$ havuzun ~%2,7'si; giriş ve çıkış fiyatı kendi işlemimizle bozulurdu."""
         o = self.ozet(taraf)
         gm = 1 if o["mod"] == "gercek" else 0
         bk = bekleyen or {}
@@ -124,14 +171,25 @@ class Kasa:
               or 0) + bk.get("trader", 0.0) if trader_id is not None else 0.0
         t_tavan = kasa_top * float(self.ayar.get("boyut.trader_maks_oran") or 1)
         su = o["sol_usd"] or 1
-        usd = self.islem_usd(o["toplam_usd"]) * carpan
         b = self.ayar["boyut"]
+        if oran is not None:
+            usd = min(o["toplam_usd"], float(b["tavan_kasa_usd"])) * oran
+        else:
+            usd = self.islem_usd(o["toplam_usd"]) * carpan
         # sonucu belirsiz / uçuştaki gerçek işlemler (zincir/borsa harcamayı göstermiş olabilir: ihtiyatlı) + masa ayrımları
         askida = (self.db.val("SELECT COALESCE(SUM(maliyet),0) FROM pozisyon WHERE taraf=? AND defter='ana'"
                               " AND durum IN ('aciliyor','belirsiz') AND gercek=?", (taraf, gm), 0) or 0) + bk.get("top", 0.0)
         if taraf == "spot":
-            s = max(float(b["min_sol"]), usd / su)
-            gerek = s + 0.0025
+            mx = float(self.ayar.get("spot.maks_islem_usd") or 0)
+            if mx > 0:
+                usd = min(usd, mx)
+            lp = float(self.ayar.get("spot.maks_lik_pct") or 0)
+            if lp > 0 and lik_usd > 0:
+                usd = min(usd, lik_usd * lp / 100)
+            s = max(self.solden(float(b["min_sol"])), usd / su)
+            # 12 Kas: gerçek alım (yurutucu.alim) bal − sol − 0,004 ≥ rezerv ister; boyutlama 0,0025 ile geçirip alımda
+            # 'yetersiz bakiye' iptali oluyordu. 12 Kas akşam: sim de aynı tampon (sim/gerçek ayrımı kaldırıldı).
+            gerek = s + self.solden(0.004)
             if o["serbest"] - askida < gerek:
                 return s, "nakit_yok"
             acik_maliyet = o["acik_deger"] + askida
@@ -142,13 +200,15 @@ class Kasa:
             if trader_id is not None and tm + s > t_tavan:
                 return s, "trader_tavani"
             return s, None
-        marj = max(usd, float(self.ayar.get("kaldirac.min_notional_usd")) / max(1.0, float(self.ayar.get("kaldirac.maks_kaldirac"))))
+        # 12 Kas akşam: en küçük emir tabanı işlemin GERÇEK kaldıracıyla (lev) hesaplanır; önceden maks_kaldirac ile bölünüp
+        # masa sonradan teminatı büyütüyordu (küçük kasada tavanlar olduğundan az ölçülüyordu)
+        marj = max(usd, float(self.ayar.get("kaldirac.min_notional_usd")) / max(1.0, float(lev or self.ayar.get("kaldirac.maks_kaldirac"))))
         if o["serbest"] - askida < marj:
             return marj, "nakit_yok"
         if o["acik_deger"] + askida + marj > o["toplam_usd"] * float(b["maks_acik_oran"]):
             return marj, "maruziyet"
         mo = float(self.ayar.get("kaldirac.maks_marj_oran") or 0)     # 27 Eki: kaldıraç toplam teminat tavanı (0 = kapalı)
-        if mo > 0 and self.kal_marj(gm) + askida + marj > o["toplam_usd"] * mo:
+        if marj_tavani and mo > 0 and self.kal_marj(gm) + askida + marj > o["toplam_usd"] * mo:   # 2 Kas: uzlaşı muaf
             return marj, "marj_tavani"
         if dm + marj > tavan:
             return marj, "deneme_tavani"
@@ -187,6 +247,13 @@ class Kasa:
     # ------------------------------------------------------------------ para çekme
     def cekim_iste(self, taraf: str, sol: float | None, hedef: str, hepsi_fazla: bool = False) -> int:
         o = self.ozet(taraf)
+        if taraf == "kaldirac" and o["mod"] == "gercek":
+            # 11 Kas: Hyperliquid çekimi bot tarafından yapılmaz (talep sonsuza dek bekliyordu; hedef de Solana adresiydi).
+            # Elle yapılan çekimi kal_yatirma_tara görür ve 'cekim' hareketi olarak yazar (zarar sayılmaz).
+            raise ValueError(KAL_CEKIM_YOL)
+        if taraf == "spot" and o["mod"] == "gercek" and self.birim("spot") == "USDC":
+            # v3: USDC çekimini bot yapmaz (SPL aktarımı yazılmadı). Elle çekimi yatirma_tara görür, 'cekim' olarak yazar.
+            raise ValueError(SPOT_USDC_CEKIM_YOL)
         if hepsi_fazla:
             sol = o["fazla_usd"] / (o["sol_usd"] or 1)
         if not sol or sol <= 0:
@@ -194,12 +261,30 @@ class Kasa:
         return self.db.ekle("cekim", dict(ts=time.time(), taraf=taraf, istenen_sol=float(sol), hedef=hedef,
                                           mod=self.mod(taraf), notlar="fazla para" if hepsi_fazla else None))
 
+    def fazla_sol(self, taraf: str = "spot") -> float:
+        """O anki fazla para (SOL). 11 Kas: 'fazla para' talebi her parçada yeniden hesaplanır (talep anında
+        sabitlenen tutar kasa tavanın altına inse de çekilmeye devam ediyordu)."""
+        o = self.ozet(taraf)
+        return o["fazla_usd"] / (o["sol_usd"] or 1)
+
+    def spot_islem_sol(self) -> float:
+        """Şu anki kasayla bir standart spot işlemin tutarı (SOL; spot.kasa_pct, yoksa boyut eğrisi; tavanlar dahil)."""
+        o = self.ozet("spot")
+        su = o["sol_usd"] or 1
+        pct = float(self.ayar.get("spot.kasa_pct") or 0)
+        usd = min(o["toplam_usd"], float(self.ayar.get("boyut.tavan_kasa_usd"))) * pct / 100 if pct > 0 \
+            else self.islem_usd(o["toplam_usd"])
+        mx = float(self.ayar.get("spot.maks_islem_usd") or 0)
+        if mx > 0:
+            usd = min(usd, mx)
+        return max(self.solden(float(self.ayar.get("boyut.min_sol"))), usd / su)
+
     def bekleyen_cekimler(self) -> list[dict]:
         return self.db.q("SELECT * FROM cekim WHERE durum IN ('bekliyor','kismi') ORDER BY ts")
 
     def cekim_kaydet(self, c: dict, gonderilen_sol: float, imza: str | None = None):
         """Gönderilen kısmı hareket olarak yazar; tamamlandıysa kapatır."""
-        su = self.fiyat.sol_usd_hizli()
+        su = self.bu(c["taraf"]) if c["taraf"] == "spot" else self.fiyat.sol_usd_hizli()
         self.db.ekle("kasa_hareket", dict(ts=time.time(), taraf=c["taraf"], tur="cekim", sol=-gonderilen_sol,
                                           usd=-gonderilen_sol * su, mod=c["mod"], notlar=f"ana cüzdana #{c['id']}",
                                           imza=imza))

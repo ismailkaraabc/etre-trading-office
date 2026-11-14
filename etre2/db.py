@@ -8,6 +8,8 @@ Kurallar (v1 dersleri):
 from __future__ import annotations
 
 import json
+import logging
+import re
 import sqlite3
 import threading
 import time
@@ -17,8 +19,12 @@ from typing import Any, Iterable
 
 from . import VERI
 
+log = logging.getLogger("db")
+
 ANA = VERI / "etre2.db"
 ARSIV = VERI / "arsiv.db"
+YAVAS_SN = 0.5          # 3 Kas: ana iş parçacığında bundan uzun süren DB çağrısı günlüğe yazılır (olay döngüsü kilidi teşhisi)
+WAL_UYARI_MB = 256      # 3 Kas: WAL dosyası bu boyu aşarsa (uzun okuyucu checkpoint'i engelliyor) uyarı
 
 SEMA = """
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
@@ -42,6 +48,9 @@ CREATE TABLE IF NOT EXISTS sinyal (
   karar TEXT, karar_neden TEXT);
 CREATE INDEX IF NOT EXISTS ix_sinyal_tv ON sinyal(trader_id, varlik, ts);
 CREATE INDEX IF NOT EXISTS ix_sinyal_ts ON sinyal(ts);
+CREATE INDEX IF NOT EXISTS ix_sinyal_varlik ON sinyal(varlik, ts);   -- 3 Kas: kalabalık sorgusu ix_sinyal_tv üstünden atlamalı tarama yapıyordu (1,5 sn, günde 36 kilit)
+CREATE INDEX IF NOT EXISTS ix_sinyal_havuz_taze ON sinyal(taraf, yon, varlik, ts, usd);
+CREATE INDEX IF NOT EXISTS ix_sinyal_trader_varlik ON sinyal(trader_id, varlik, yon, ts);
 
 CREATE TABLE IF NOT EXISTS pozisyon (
   id INTEGER PRIMARY KEY AUTOINCREMENT, taraf TEXT, defter TEXT, trader_id INTEGER, varlik TEXT, sembol TEXT,
@@ -55,11 +64,21 @@ CREATE TABLE IF NOT EXISTS pozisyon (
 CREATE INDEX IF NOT EXISTS ix_poz_durum ON pozisyon(taraf, defter, durum);
 CREATE INDEX IF NOT EXISTS ix_poz_trader ON pozisyon(trader_id, acilis_ts);
 CREATE INDEX IF NOT EXISTS ix_poz_varlik ON pozisyon(varlik, durum);
+CREATE INDEX IF NOT EXISTS ix_poz_varlik_acik ON pozisyon(taraf, defter, durum, varlik, gercek);
+CREATE INDEX IF NOT EXISTS ix_poz_sinyal ON pozisyon(sinyal_id);   -- 9 Kas: bekci.sinyal_arsivle "bağlı pozisyon var mı"
+CREATE INDEX IF NOT EXISTS ix_poz_acilis ON pozisyon(taraf, defter, acilis_ts);   -- 2 Kas: kalite/lab_giris 9,7 sn tam tarama yapıyordu
+CREATE INDEX IF NOT EXISTS ix_poz_acik_trader ON pozisyon(taraf, durum, trader_id);   -- 3 Kas: izleme_esitle DISTINCT 0,3 sn
+-- 3 Kas: bakiye/kaldıraç mutabakatı "taraf, defter, durum='acik', acilis_ts<?" planlayıcıda ix_poz_acilis'e düşüyordu ->
+-- 155 bin satırın hepsi okunup durum süzülüyordu (soğuk 2,4–11,9 sn, olay döngüsü kilidi). Dört sütunlu indeks doğrudan açıkları verir.
+CREATE INDEX IF NOT EXISTS ix_poz_acik_acilis ON pozisyon(taraf, defter, durum, acilis_ts);
 
 CREATE TABLE IF NOT EXISTS lab_sonuc (pozisyon_id INTEGER, taraf TEXT, trader_id INTEGER, kol TEXT, sonuc REAL,
   acilis_ts REAL, cikis_ts REAL, neden TEXT, bant INTEGER, bosluk INTEGER DEFAULT 0, kaynak TEXT DEFAULT 'v2',
   PRIMARY KEY (pozisyon_id, kol));
 CREATE INDEX IF NOT EXISTS ix_lsonuc ON lab_sonuc(taraf, trader_id, kol, cikis_ts);
+-- 29 Eki: tarih aralığı sorguları (kol özeti, son gölgeler, ileri test; 1,1 M satır) tüm spot satırlarını tarıyordu
+CREATE INDEX IF NOT EXISTS ix_lsonuc_cikis ON lab_sonuc(taraf, cikis_ts);
+CREATE INDEX IF NOT EXISTS ix_lsonuc_acilis ON lab_sonuc(taraf, acilis_ts);
 
 CREATE TABLE IF NOT EXISTS islem (
   id INTEGER PRIMARY KEY AUTOINCREMENT, pozisyon_id INTEGER, ts REAL, tur TEXT, miktar REAL, fiyat REAL,
@@ -120,15 +139,26 @@ CREATE TABLE IF NOT EXISTS raf (gun TEXT, tablo TEXT, dosya TEXT, satir INTEGER,
 """
 
 
-def _baglan(yol: Path, ro: bool = False) -> sqlite3.Connection:
+ANA_BEKLE_MS = 10000      # 10 Kas: olay döngüsündeki bağlantı yazma kilidini en çok bu kadar bekler (önceden 30 sn: 9 Kas 20:13'te
+#                           tek INSERT 32,7 sn döngüyü dondurdu, sonra 40 sinyal "database is locked" ile kayboldu). Sinyal yazımı
+#                           kilitliyse motor yeniden dener (motor._sinyal_yaz_bekle); iş parçacıkları 30 sn beklemeye devam eder.
+
+
+def _baglan(yol: Path, ro: bool = False, ana: bool = False) -> sqlite3.Connection:
     if ro:
         c = sqlite3.connect(f"file:{yol}?mode=ro", uri=True, timeout=30, check_same_thread=False)
     else:
         c = sqlite3.connect(yol, timeout=30, check_same_thread=False)
         c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA synchronous=NORMAL")
+        # 3 Kas: 1,85 GB dosyada varsayılan 2 MB sayfa önbelleği indeks sayfalarını her yazımda diskten okutuyordu
+        # (olay döngüsü günde 400+ kez ~1,2 sn kilitli). Ana bağlantı 128 MB, geçici tablolar bellekte.
+        # 10 Kas: 128 MB yalnız ANA bağlantıya; iş parçacığı bağlantıları (havuz iş parçacığı × 2 veritabanı, hiç kapanmaz)
+        # 16 MB — motor 3,4 saatte 1,6 GB özel belleğe çıkıyordu (46 iş parçacığı).
+        c.execute(f"PRAGMA cache_size=-{131072 if ana else 16384}")
+        c.execute("PRAGMA temp_store=MEMORY")
     c.row_factory = sqlite3.Row
-    c.execute("PRAGMA busy_timeout=30000")
+    c.execute(f"PRAGMA busy_timeout={ANA_BEKLE_MS if ana else 30000}")
     return c
 
 
@@ -136,9 +166,20 @@ class DB:
     def __init__(self, yol: Path = ANA, sema: str = SEMA):
         self.yol = yol
         self._ana_tid = threading.get_ident()
-        self._ana = _baglan(yol)
+        self._ana = _baglan(yol, ana=True)
         self._ana.executescript(sema)
+        # 3 Kas: WAL checkpoint'i (WAL -> ana dosya kopyası + fsync) varsayılan olarak 1000 sayfada bir, o anda commit
+        # eden bağlantıda çalışır; ana bağlantı olay döngüsünde olduğu için her checkpoint döngüyü kilitliyordu
+        # (yedek gibi uzun okuyucu WAL'ı büyüttüğünde saniyeler). Ana bağlantıda kapalı; `checkpoint()` iş parçacığında
+        # periyodik çalışır (motor 'wal' döngüsü). İş parçacığı bağlantıları varsayılanla kalır (zaten döngü dışı).
+        self._ana.execute("PRAGMA wal_autocheckpoint=0")
         self._yerel = threading.local()
+        # 12 Kas: ana bağlantının yazma sağlığı (motor bekçisi okur). son_yazma_ok = son başarılı ana-bağlantı yazımı,
+        # yazma_hata = o andan beri art arda başarısız yazım sayısı, sizinti = geri alınan sızmış işlem sayısı.
+        self.son_yazma_ok = time.time()
+        self.yazma_hata = 0
+        self.sizinti = 0
+        self._sizinti_log = 0.0
         self._kolonlar_guncelle()
 
     # --- bağlantı seçimi: ana iş parçacığı ana bağlantıyı, diğerleri kendi bağlantısını kullanır
@@ -161,44 +202,176 @@ class DB:
             if have and kolon not in have:
                 self._ana.execute(f"ALTER TABLE {tablo} ADD COLUMN {kolon} {tip}")
         self._ana.commit()
+        # 29 Eki: veritabanında eski istatistik (sqlite_stat1) var; yeni indekslerin istatistiği yoksa planlayıcı onları
+        # seçmeyebilir. 3 Kas: lab_sonuc'a özel kontrol genelleştirildi — istatistiği olmayan indeksi bulunan her tablo
+        # bir kez ANALYZE edilir (ix_poz_acik_trader, ix_sinyal_varlik; sinyal 1,2 M satırda birkaç saniye, açılışta).
+        try:
+            if self._ana.execute("SELECT 1 FROM sqlite_master WHERE name='sqlite_stat1'").fetchone():
+                eksik = {r[0] for r in self._ana.execute(
+                    "SELECT m.tbl_name FROM sqlite_master m WHERE m.type='index' AND m.sql IS NOT NULL"
+                    " AND NOT EXISTS (SELECT 1 FROM sqlite_stat1 s WHERE s.idx=m.name)")}
+                for tablo in sorted(eksik):
+                    self._ana.execute(f"ANALYZE {tablo}")
+                if eksik:
+                    self._ana.commit()
+        except sqlite3.Error:
+            pass
+
+    @contextmanager
+    def _sure(self, sql: str):
+        """3 Kas: ana iş parçacığında (olay döngüsü) YAVAS_SN'den uzun süren çağrı günlüğe: hangi SQL, kaç sn.
+        Kilit dökümü yalnız 'db.execute'ta' diyordu; okuma mı, yazma kilidi beklemesi mi, checkpoint mi ayrılamıyordu."""
+        if threading.get_ident() != self._ana_tid:
+            yield
+            return
+        t0 = time.monotonic()
+        try:
+            yield
+        finally:
+            gec = time.monotonic() - t0
+            if gec > YAVAS_SN:
+                log.warning("yavaş DB çağrısı (olay döngüsü) %.2f sn: %s", gec, " ".join(sql.split())[:110])
+
+    # --- 12 Kas: SIZMIŞ İŞLEM KORUMASI
+    # Python sqlite3 (eski işlem kipi) INSERT/UPDATE/DELETE öncesi örtük BEGIN atar. Yazma kilidi alınamazsa ("database is
+    # locked") işlem AÇIK KALIR; ardından gelen ilk SELECT o anın anlık görüntüsünü sabitler. Başka bağlantı yazdıkça bu
+    # bağlantının her yazımı anında SQLITE_BUSY_SNAPSHOT ("database is locked", meşgul beklemesi işe yaramaz) alır ve
+    # okumaları eski veriyi görür. 12 Kas 00:26–08:15: ana bağlantı böyle takıldı -> 8 saat sinyal yazılamadı, işlem
+    # açılıp kapanmadı, haberci (Telegram) her turda çöktü, WAL 724 MB'ta kaldı; motor "canlı" göründüğü için kimse fark etmedi.
+    def _tx_icinde(self) -> bool:
+        return bool(getattr(self._yerel, "tx", 0)) if threading.get_ident() != self._ana_tid else bool(getattr(self, "_ana_tx", 0))
+
+    def _sizinti_temizle(self, c: sqlite3.Connection):
+        """tx() dışında açık işlem = sızıntı (otomatik kipte SELECT işlem açmaz): geri al, kayda geç."""
+        if c.in_transaction and not self._tx_icinde():
+            try:
+                c.rollback()
+            except sqlite3.Error:
+                pass
+            self.sizinti += 1
+            if time.time() - self._sizinti_log > 60:
+                self._sizinti_log = time.time()
+                log.warning("sızmış veritabanı işlemi geri alındı (%s, toplam %d): eski anlık görüntü temizlendi",
+                            self.yol.name, self.sizinti)
+
+    def _yaz(self, c: sqlite3.Connection, fn):
+        """Yazım + commit; hata olursa işlem geri alınır (açık kalıp bağlantıyı kilitlemesin)."""
+        ana = threading.get_ident() == self._ana_tid
+        self._sizinti_temizle(c)
+        try:
+            r = fn()
+            if not self._tx_icinde():
+                c.commit()
+        except BaseException:
+            if c.in_transaction and not self._tx_icinde():
+                try:
+                    c.rollback()
+                except sqlite3.Error:
+                    pass
+            if ana:
+                self.yazma_hata += 1
+            raise
+        if ana:
+            self.son_yazma_ok = time.time()
+            self.yazma_hata = 0
+        return r
+
+    def kurtar(self):
+        """Bekçi için: ana bağlantıdaki açık işlemi zorla geri al (tx() içinde değilken)."""
+        c = self._ana
+        if c.in_transaction and not getattr(self, "_ana_tx", 0):
+            try:
+                c.rollback()
+                log.warning("bekçi: ana bağlantıdaki açık işlem zorla geri alındı")
+            except sqlite3.Error:
+                log.exception("bekçi: geri alma başarısız")
 
     def q(self, sql: str, args: Iterable = ()) -> list[dict]:
-        return [dict(r) for r in self.c.execute(sql, tuple(args)).fetchall()]
+        with self._sure(sql):
+            c = self.c
+            self._sizinti_temizle(c)
+            return [dict(r) for r in c.execute(sql, tuple(args)).fetchall()]
 
     def one(self, sql: str, args: Iterable = ()) -> dict | None:
-        r = self.c.execute(sql, tuple(args)).fetchone()
+        with self._sure(sql):
+            c = self.c
+            self._sizinti_temizle(c)
+            r = c.execute(sql, tuple(args)).fetchone()
         return dict(r) if r else None
 
     def val(self, sql: str, args: Iterable = (), vars=None):
-        r = self.c.execute(sql, tuple(args)).fetchone()
+        with self._sure(sql):
+            c = self.c
+            self._sizinti_temizle(c)
+            r = c.execute(sql, tuple(args)).fetchone()
         return r[0] if r and r[0] is not None else vars
 
     def sil(self, sql: str, args: Iterable = ()) -> int:
         """Değiştirilen/silinen satır sayısı (x() son eklenen rowid döndürür; DELETE için yanıltıcı)."""
-        cur = self.c.execute(sql, tuple(args))
-        self.c.commit()
+        with self._sure(sql):
+            c = self.c
+            cur = self._yaz(c, lambda: c.execute(sql, tuple(args)))
         return max(0, cur.rowcount)
 
     def x(self, sql: str, args: Iterable = ()) -> int:
-        cur = self.c.execute(sql, tuple(args))
-        self.c.commit()
+        with self._sure(sql):
+            c = self.c
+            cur = self._yaz(c, lambda: c.execute(sql, tuple(args)))
         return cur.lastrowid
 
     def xmany(self, sql: str, rows: list):
         if rows:
-            self.c.executemany(sql, rows)
-            self.c.commit()
+            with self._sure(f"[{len(rows)} satır] {sql}"):
+                c = self.c
+                self._yaz(c, lambda: c.executemany(sql, rows))
+
+    def checkpoint(self) -> tuple | None:
+        """3 Kas: WAL checkpoint, ana döngü dışında (iş parçacığı, kendi bağlantısı). PASSIVE: okuyucuları/yazıcıyı
+        beklemez, kopyalayabildiği kadar kopyalar. WAL çok büyüdüyse uyarı (uzun okuyucu: yedek, büyük sorgu)."""
+        c = _baglan(self.yol)
+        wal = self.yol.parent / (self.yol.name + "-wal")
+        try:
+            r = c.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
+            # 9 Kas: PASSIVE dosyayı küçültmez; büyük toplu yazımdan sonra her şey kopyalandığı halde WAL 383 MB kalıyor ve
+            # 30 sn'de bir uyarı veriyordu. Tamamı kopyalandıysa kısa bekleme ile TRUNCATE (meşgulse sonraki tura kalır).
+            if r and r[0] == 0 and r[1] == r[2] and wal.exists() and wal.stat().st_size / 1e6 > WAL_UYARI_MB:
+                c.execute("PRAGMA busy_timeout=1000")
+                r = c.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone() or r
+        finally:
+            c.close()
+        try:
+            mb = wal.stat().st_size / 1e6
+            if mb > WAL_UYARI_MB:
+                log.warning("WAL %.0f MB (checkpoint tamamlanamıyor: meşgul=%s, günlük=%s, kopyalanan=%s)", mb, *r)
+        except OSError:
+            pass
+        return tuple(r) if r else None
 
     @contextmanager
     def tx(self):
         c = self.c
+        ana = threading.get_ident() == self._ana_tid
+        self._sizinti_temizle(c)
+        c.execute("BEGIN IMMEDIATE")
+        if ana:
+            self._ana_tx = getattr(self, "_ana_tx", 0) + 1
+        else:
+            self._yerel.tx = getattr(self._yerel, "tx", 0) + 1
         try:
-            c.execute("BEGIN IMMEDIATE")
             yield c
             c.execute("COMMIT")
-        except Exception:
-            c.execute("ROLLBACK")
+        except BaseException:
+            if c.in_transaction:            # 12 Kas: ROLLBACK hatası asıl hatayı örtmesin
+                try:
+                    c.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
             raise
+        finally:
+            if ana:
+                self._ana_tx -= 1
+            else:
+                self._yerel.tx -= 1
 
     def ekle(self, tablo: str, veri: dict) -> int:
         k = list(veri)
@@ -234,19 +407,29 @@ class DB:
         hedef = klasor / f"{self.yol.stem}_{time.strftime('%Y%m%d')}.db"
         if hedef.exists():
             return hedef, "zaten var"
+        # 5 Kas: yarım kalan önceki denemeler (motor yedek sürerken yeniden başlarsa .tmp ve WAL'i kalıyordu, 7,9 GB birikti)
+        for eski in klasor.glob(f"{self.yol.stem}_*.db.tmp*"):
+            try:
+                eski.unlink()
+            except OSError:
+                pass
         tmp = hedef.with_suffix(".db.tmp")
         kaynak = _baglan(self.yol, ro=True)
         try:
             dst = sqlite3.connect(tmp)
             try:
-                kaynak.backup(dst, pages=4096, sleep=0.01)
+                # 5 Kas: parça parça kopya kaynak başka bağlantıdan her yazıldığında baştan başlıyordu (2 Kas 8149 sn, 4–5 Kas hiç
+                # bitmedi). Tek adımda tutarlı anlık görüntü; WAL'da yazımı durdurmaz.
+                kaynak.backup(dst)
                 kontrol = dst.execute("PRAGMA quick_check").fetchone()[0]
             finally:
                 dst.close()
         finally:
             kaynak.close()
         tmp.replace(hedef)
-        for eski in sorted(klasor.glob(f"{self.yol.stem}_*.db"))[:-tut]:
+        # 5 Kas: budama yalnız günlük yedekler (etre2_YYYYMMDD.db); kasa sıfırlama öncesi yedekleri elle silinir
+        gunluk = [p for p in klasor.glob(f"{self.yol.stem}_*.db") if re.fullmatch(r".*_\d{8}\.db", p.name)]
+        for eski in sorted(gunluk)[:-tut]:
             try:
                 eski.unlink()
             except OSError:
@@ -266,6 +449,7 @@ def _js(v):
 
 EK_KOLONLAR: list[tuple[str, str, str]] = [
     # ("pozisyon", "yeni_kolon", "REAL"),
+    ("token", "risk", "TEXT"),        # 2 Kas: güvenlik bayrakları (fiyat.guvenlik; '' = temiz, NULL = bakılmadı)
 ]
 
 

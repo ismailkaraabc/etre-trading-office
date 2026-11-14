@@ -21,6 +21,52 @@ DEXS = "https://api.dexscreener.com/tokens/v1/solana/"
 GT = "https://api.geckoterminal.com/api/v2/networks/solana"
 
 
+# 2 Kas: tokenı elimizden alabilen / satışı kilitleyebilen bayraklar -> giriş engellenir (spot.guvenlik). Diğerleri
+# (mint_yetkisi, transfer_kancasi) yalnız etiket: havuz döneminde mint yetkili 2 işlem de kârlıydı, ölçülerek karar verilir.
+ENGEL_BAYRAK = {"kalici_temsilci", "devredilemez", "durdurulabilir", "varsayilan_donuk"}
+
+
+def risk_bayraklari(info: dict) -> list[str]:
+    """jsonParsed mint bilgisinden güvenlik bayrakları (dondurma yetkisi ayrı: token.dondurulabilir)."""
+    risk = []
+    if info.get("mintAuthority"):
+        risk.append("mint_yetkisi")
+    for e in info.get("extensions") or []:
+        if not isinstance(e, dict):
+            continue
+        ad, st = e.get("extension"), e.get("state") or {}
+        if ad == "permanentDelegate" and st.get("delegate"):
+            risk.append("kalici_temsilci")
+        elif ad == "transferHook" and st.get("programId"):
+            risk.append("transfer_kancasi")
+        elif ad == "nonTransferable":
+            risk.append("devredilemez")
+        elif ad in ("pausableConfig", "pausable"):
+            risk.append("durdurulabilir")
+        elif ad == "defaultAccountState" and str(st.get("accountState", "")).lower() == "frozen":
+            risk.append("varsayilan_donuk")
+    return risk
+
+
+def _degisim(p: dict) -> dict:
+    """DexScreener çiftinden fiyat değişimi (d5/d1/d6/d24, oran: 0.05 = +%5) ve hacim (v1/v24, $). Eksik alan yazılmaz."""
+    out = {}
+    pc, vol = p.get("priceChange") or {}, p.get("volume") or {}
+    for k, a in (("m5", "d5"), ("h1", "d1"), ("h6", "d6"), ("h24", "d24")):
+        try:
+            if pc.get(k) is not None:
+                out[a] = float(pc[k]) / 100
+        except (TypeError, ValueError):
+            pass
+    for k, a in (("h1", "v1"), ("h24", "v24")):
+        try:
+            if vol.get(k) is not None:
+                out[a] = float(vol[k])
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
 class Fiyat:
     # Sıçrama koruması: son kabul edilen fiyata göre SICRAMA_KAT katından büyük değişim tek okumayla kabul edilmez,
     # bekletilir; en az DOGRULA_MIN_SN sonra gelen bir okuma (bekleyenin 2 katı içinde) doğrularsa kabul edilir.
@@ -28,9 +74,12 @@ class Fiyat:
     SICRAMA_KAT = 20.0
     SICRAMA_PENCERE_SN = 600.0
     DOGRULA_MIN_SN = 3.0
+    DOGRULA_AYNI_SN = 90.0          # 10 Kas: aynı kaynak kendi sıçramasını ancak bu kadar sonra doğrulayabilir
+    KOTE = {WSOL, "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"}   # SOL, USDC, USDT
 
     def __init__(self, db, jup, rpc, hl_mid=None):
         self.db, self.jup, self.rpc, self.hl_mid = db, jup, rpc, hl_mid
+        self._risk_ts: dict[str, float] = {}      # 2 Kas: bayraklı güvenlik sonucunun okunma zamanı (guvenlik)
         self.c = httpx.AsyncClient(timeout=15, headers={"accept": "application/json"})
         self.son: dict[str, tuple[float, float]] = {}      # mint -> (ts, usd)
         self.bilgi: dict[str, dict] = {}                     # mint -> dexscreener özet
@@ -43,22 +92,34 @@ class Fiyat:
         self._ref: dict[str, tuple[float, float]] = {}       # mint -> (ts, son kabul edilen fiyat)
         self._supheli: dict[str, tuple[float, float]] = {}   # mint -> (ts, bekleyen sıçrama fiyatı)
 
-    def _makul(self, mint: str, p: float, now: float) -> bool:
-        """Fiyat kabul edilebilir mi? Kabul edilirse referans güncellenir."""
+    def _makul(self, mint: str, p: float, now: float, kaynak: str = "?") -> bool:
+        """Fiyat kabul edilebilir mi? Kabul edilirse referans güncellenir.
+        10 Kas: sıçramayı AYNI kaynağın 3 sn sonraki ikinci okuması doğruluyordu — DexScreener yanlış çifti iki kez üst üste
+        verince (ZEC 1212 $ -> 5,77 M$, 9 Kas 01:32) lab bütün kolları 12x'ten sattı (+4515x, kırpılınca +%300 "kazanç").
+        Artık doğrulama BAŞKA kaynaktan gelmeli ya da aynı kaynak en az DOGRULA_AYNI_SN sonra hâlâ aynı fiyatı vermeli."""
         ref = self._ref.get(mint)
         if ref and now - ref[0] < self.SICRAMA_PENCERE_SN and ref[1] > 0:
             oran = p / ref[1]
             if not (1 / self.SICRAMA_KAT <= oran <= self.SICRAMA_KAT):
                 bek = self._supheli.get(mint)
                 if bek and now - bek[0] < self.SICRAMA_PENCERE_SN and 0.5 <= p / bek[1] <= 2.0:
-                    if now - bek[0] < self.DOGRULA_MIN_SN:
-                        return False                     # aynı (önbellekli) yanıt doğrulama sayılmaz
+                    ayni = len(bek) < 3 or bek[2] == kaynak
+                    if ayni and now - bek[0] < self.DOGRULA_AYNI_SN:
+                        return False                     # aynı kaynağın yakın tekrarı doğrulama sayılmaz; başka kaynak hemen doğrular
                     self.say["sicrama_dogru"] += 1
-                    log.info("fiyat sıçraması doğrulandı %s: %.6g -> %.6g", mint[:8], ref[1], p)
+                    log.info("fiyat sıçraması doğrulandı %s: %.6g -> %.6g (%s)", mint[:8], ref[1], p, kaynak)
                 else:
-                    self._supheli[mint] = (now, p)
+                    self._supheli[mint] = (now, p, kaynak)
                     self.say["sicrama"] += 1
-                    log.warning("şüpheli fiyat sıçraması bekletildi %s: %.6g -> %.6g (x%.1f)", mint[:8], ref[1], p, oran)
+                    # 11 Kas: iki kaynak sürekli farklı fiyat verince (98sMhvDw: 72 / 357 bin) aynı uyarı günde yüzlerce kez yazılıyordu
+                    uy = getattr(self, "_uyari_ts", None)
+                    if uy is None:
+                        uy = self._uyari_ts = {}
+                    if now - uy.get(mint, 0.0) >= 600:
+                        uy[mint] = now
+                        if len(uy) > 2000:
+                            uy.clear()
+                        log.warning("şüpheli fiyat sıçraması bekletildi %s: %.6g -> %.6g (x%.1f)", mint[:8], ref[1], p, oran)
                     return False
         self._supheli.pop(mint, None)
         self._ref[mint] = (now, p)
@@ -109,31 +170,63 @@ class Fiyat:
                 if r.status_code != 200:
                     self.say["dex_hata"] += 1
                     continue
-                for p in r.json() or []:
+                ciftler = self._cift_sec(r.json() or [], parca)
+                for p in ciftler:
                     m = ((p.get("baseToken") or {}).get("address"))
-                    if m not in parca:
-                        continue
                     liq = float(((p.get("liquidity") or {}).get("usd")) or 0)
                     if m in out and out[m]["likidite"] >= liq:
                         continue
-                    try:
-                        px = float(p.get("priceUsd") or 0)
-                    except (TypeError, ValueError):
-                        px = 0.0
-                    if px <= 0:
-                        continue
+                    px = float(p.get("priceUsd") or 0)
                     tx5 = (p.get("txns") or {}).get("m5") or {}
                     out[m] = {"fiyat": px, "likidite": liq, "mcap": float(p.get("marketCap") or p.get("fdv") or 0),
                               "havuz": p.get("pairAddress"), "dex": p.get("dexId"),
                               "olusma": (p.get("pairCreatedAt") or 0) / 1000, "sembol": (p.get("baseToken") or {}).get("symbol"),
-                              "al5": int(tx5.get("buys") or 0), "sat5": int(tx5.get("sells") or 0)}
+                              "al5": int(tx5.get("buys") or 0), "sat5": int(tx5.get("sells") or 0),
+                              # 10 Kas: sinyal anı özellikleri (fiyat değişimi %, hacim $) — süzgeç + ölçüm (ozellik)
+                              **_degisim(p)}
             except (httpx.HTTPError, ValueError):
                 self.say["dex_hata"] += 1
         now = time.time()
-        out = {m: b for m, b in out.items() if self._makul(m, b["fiyat"], now)}
+        out = {m: b for m, b in out.items() if self._makul(m, b["fiyat"], now, "dex")}
         for m, b in out.items():
             self.bilgi[m] = {**b, "ts": now}
             self._isle(m, now, b["fiyat"])
+        return out
+
+    def _cift_sec(self, ciftler: list, parca: list[str]) -> list[dict]:
+        """10 Kas: DexScreener çiftlerinden güvenilir olanlar. Önceden yalnız 'bildirilen likiditesi en yüksek' çift seçiliyordu;
+        egzotik bir çift (başka tokenla eşleşmiş, yanlış fiyatlı) seçilince fiyat 4000 kat sıçrayabiliyordu.
+        (1) karşı tarafı SOL/USDC/USDT olan çiftler tercih edilir (hiç yoksa hepsi kalır), (2) fiyatı tokenın çiftlerinin
+        likidite ağırlıklı medyanından 3 kattan fazla sapan çift atılır."""
+        grup: dict[str, list] = {}
+        for p in ciftler:
+            if not isinstance(p, dict):
+                continue
+            m = (p.get("baseToken") or {}).get("address")
+            if m not in parca:
+                continue
+            try:
+                px = float(p.get("priceUsd") or 0)
+            except (TypeError, ValueError):
+                px = 0.0
+            if px > 0:
+                grup.setdefault(m, []).append((px, float(((p.get("liquidity") or {}).get("usd")) or 0), p))
+        out = []
+        for m, L in grup.items():
+            kote = [x for x in L if (x[2].get("quoteToken") or {}).get("address") in self.KOTE]
+            L = kote or L
+            if len(L) > 2:
+                sirali = sorted(L, key=lambda x: x[0])
+                top = sum(x[1] for x in sirali) or 0.0
+                med, kum = sirali[len(sirali) // 2][0], 0.0
+                if top > 0:
+                    for x in sirali:
+                        kum += x[1]
+                        if kum >= top / 2:
+                            med = x[0]
+                            break
+                L = [x for x in L if med / 3 <= x[0] <= med * 3] or L
+            out += [x[2] for x in L]
         return out
 
     async def fiyatlar(self, mintler: list[str], oncelik: str = "lab") -> dict[str, float]:
@@ -159,7 +252,21 @@ class Fiyat:
                 except Exception:  # noqa: BLE001
                     out = {}
         now = time.time()
-        out = {m: p for m, p in out.items() if m not in dexten and p and p > 0 and self._makul(m, p, now)}
+        ham, out, supheli = out, {}, []
+        for m, p in ham.items():
+            if m in dexten or not p or p <= 0:
+                continue
+            if self._makul(m, p, now, "jup"):
+                out[m] = p
+            elif oncelik == "ana":
+                supheli.append(m)
+        if supheli:
+            # 10 Kas: ana defterde bekletilen sıçrama hemen diğer kaynağa sorulur (gerçek rug/pump 90 sn beklemesin: DexScreener
+            # aynı fiyatı veriyorsa dex() içindeki _makul doğrular; vermiyorsa Jupiter okuması bozuktu, eski fiyat sürer)
+            try:
+                dexten.update({m: b["fiyat"] for m, b in (await self.dex(supheli)).items()})
+            except Exception:  # noqa: BLE001
+                pass
         for m, p in out.items():
             self._isle(m, now, p)
         out.update(dexten)
@@ -207,6 +314,56 @@ class Fiyat:
     def mumlar(self, mint: str, bas: float, son: float | None = None) -> list[dict]:
         return self.db.q("SELECT ts,o,h,l,c FROM mum WHERE varlik=? AND ts>=? AND ts<=? ORDER BY ts",
                          (mint, int(bas // 60 * 60), int(son or time.time())))
+
+    def trend(self, mint: str, saat: float = 12.0, simdi: float | None = None) -> float | None:
+        """10 Kas: tokenın son `saat` saatteki fiyat değişimi (oran) KENDİ mumlarımızdan; ölçülemiyorsa None.
+        Şimdiki fiyat = sinyalden ÖNCEKİ son tam dakikanın kapanışı (trader'ın kendi alımının etkisi karışmasın; son 5 dk
+        içinde mum yoksa en son okunan fiyat), eski fiyat = `saat` saat önceki ilk mum (pencerenin %20'si kadar tolerans).
+        Geriye dönük ölçüm (29 Eki–9 Kas, ≥3000$/lik≥30k ilk alımlar): 12 sa değişimi eksi olanlar gerçek teklif kolunda
+        −%2,0 (n52), lab −%4,0 (n72); komşu 1000–3000$ kümesinde aynı yön (−%3,9 vs +%0,5). Kanıt zayıf: ileri testte."""
+        now = simdi or time.time()
+        hedef = now - saat * 3600
+        eski = self.db.one("SELECT c FROM mum WHERE varlik=? AND ts>=? AND ts<=? ORDER BY ts LIMIT 1",
+                           (mint, int(hedef - 60), int(hedef + max(180.0, saat * 3600 * 0.2))))
+        if not eski or not eski["c"]:
+            return None
+        yeni = self.db.one("SELECT c FROM mum WHERE varlik=? AND ts>=? AND ts<? ORDER BY ts DESC LIMIT 1",
+                           (mint, int(now - 360), int(now // 60 * 60)))
+        p = float(yeni["c"]) if yeni and yeni["c"] else None
+        if not p:
+            s = self.son.get(mint)
+            p = s[1] if s and now - s[0] < 120 else None
+        if not p:
+            b = self.bilgi.get(mint)
+            p = b.get("fiyat") if b and now - (b.get("ts") or 0) < 120 else None
+        return (p / float(eski["c"]) - 1) if p else None
+
+    def ozellik(self, mint: str, saat: float = 12.0, simdi: float | None = None) -> dict:
+        """10 Kas: sinyal anı özellikleri (gelecek bilgisi içermez) — giriş süzgeci ve lab ölçümü aynı sözlüğü kullanır.
+        m = kendi mumlarımızdan `saat` saatlik değişim; d5/d1/d6/d24 = DexScreener fiyat değişimi; v1/v24 = hacim $;
+        al5/sat5 = son 5 dk işlem sayısı; lik/mcap; yas = havuz yaşı (saat). Bilinmeyen alan yer almaz."""
+        now = simdi or time.time()
+        out: dict = {}
+        try:
+            m = self.trend(mint, saat, now)
+        except Exception:  # noqa: BLE001
+            m = None
+        if m is not None:
+            out["m"] = round(m, 4)
+        b = self.bilgi.get(mint) or {}
+        if b and now - (b.get("ts") or 0) <= 120:
+            for k in ("d5", "d1", "d6", "d24"):
+                if b.get(k) is not None:
+                    out[k] = round(float(b[k]), 4)
+            for k in ("v1", "v24", "mcap"):
+                if b.get(k):
+                    out[k] = round(float(b[k]))
+            for k in ("al5", "sat5"):
+                if b.get(k) is not None:
+                    out[k] = int(b[k])
+            if b.get("olusma"):
+                out["yas"] = round((now - float(b["olusma"])) / 3600, 1)
+        return out
 
     async def gt_doldur(self, mint: str, havuz: str | None, bas: float, son: float) -> int:
         """GeckoTerminal 1 dk mumlarıyla boşluk doldurma (ücretsiz ~30 istek/dk; 2,5 sn aralık)."""
@@ -287,15 +444,34 @@ class Fiyat:
                     vergi = int(((e.get("state") or {}).get("newerTransferFee") or {}).get("transferFeeBasisPoints") or 0)
                 except (TypeError, ValueError):
                     vergi = 0
-        self.db.x("INSERT INTO token(mint, ondalik, program, dondurulabilir, vergi_bps, ts) VALUES (?,?,?,?,?,?)"
+        risk = ",".join(risk_bayraklari(info))
+        self._risk_ts[mint] = time.time()
+        self.db.x("INSERT INTO token(mint, ondalik, program, dondurulabilir, vergi_bps, risk, ts) VALUES (?,?,?,?,?,?,?)"
                   " ON CONFLICT(mint) DO UPDATE SET ondalik=excluded.ondalik, program=excluded.program,"
-                  " dondurulabilir=excluded.dondurulabilir, vergi_bps=excluded.vergi_bps",
-                  (mint, d, prog, donduran, vergi, time.time()))
+                  " dondurulabilir=excluded.dondurulabilir, vergi_bps=excluded.vergi_bps, risk=excluded.risk",
+                  (mint, d, prog, donduran, vergi, risk, time.time()))
         self._ondalik[mint] = (d, prog)
         return d, prog
 
     def token(self, mint: str) -> dict:
         return self.db.one("SELECT * FROM token WHERE mint=?", (mint,)) or {}
+
+    async def guvenlik(self, mint: str) -> list[str]:
+        """2 Kas: rug koruması — mint hesabındaki yetki ve Token-2022 uzantı bayrakları (bkz. risk_bayraklari).
+        Temiz sonuç kalıcıdır (bırakılan yetki geri gelmez); bayraklı sonuç 20 dk sonra yeniden okunur (mint yetkisi
+        çoğu zaman çıkıştan dakikalar sonra bırakılır). ondalik() zincirden okurken bayrakları da yazar (tek çağrı)."""
+        r = self.db.one("SELECT risk FROM token WHERE mint=?", (mint,))
+        if r and r["risk"] is not None and (r["risk"] == "" or time.time() - self._risk_ts.get(mint, 0) < 1200):
+            return [x for x in r["risk"].split(",") if x]
+        acc = await self.rpc.call("getAccountInfo", [mint, {"encoding": "jsonParsed", "commitment": "confirmed"}])
+        info = ((((acc or {}).get("value") or {}).get("data") or {}).get("parsed") or {}).get("info") or {}
+        if info.get("decimals") is None:
+            raise ValueError(f"mint okunamadı: {mint[:8]}")
+        risk = risk_bayraklari(info)
+        self._risk_ts[mint] = time.time()
+        self.db.x("INSERT INTO token(mint, risk, ts) VALUES (?,?,?) ON CONFLICT(mint) DO UPDATE SET risk=excluded.risk",
+                  (mint, ",".join(risk), time.time()))
+        return risk
 
     def bilgi_kaydet(self, mint: str):
         b = self.bilgi.get(mint)
@@ -309,6 +485,23 @@ class Fiyat:
 
     def durum(self) -> dict:
         return {**self.say, "izlenen": len(self.son), "sol_usd": round(self._sol[1], 2)}
+
+    async def en_buyuk_arz(self, mint: str) -> float | None:
+        """Tokenın en büyük tekil hesap payı % (getTokenLargestAccounts / getTokenSupply). 9 Kas: payda önceden ilk 20 hesabın
+        toplamıydı (payı şişiriyordu); artık toplam arz. Not: en büyük hesap çoğu zaman havuz / bağlanma eğrisi kasasıdır."""
+        try:
+            r = await self.rpc.call("getTokenLargestAccounts", [mint, {"commitment": "confirmed"}])
+            accounts = (r or {}).get("value") or []
+            if not accounts:
+                return None
+            arz = await self.rpc.call("getTokenSupply", [mint, {"commitment": "confirmed"}])
+            total = float(((arz or {}).get("value") or {}).get("uiAmount") or 0)
+            if total <= 0:
+                return None
+            top_amount = float(accounts[0].get("uiAmount") or 0)
+            return (top_amount / total) * 100.0
+        except Exception:
+            return None
 
     async def kapat(self):
         await self.c.aclose()

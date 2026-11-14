@@ -1,9 +1,8 @@
 """HABERCİ — Telegram yöneticisi (tüm mesajlar sessiz).
 
-  * Olaylar: açılış/kapanış/kısmi (teknik ayrıntılı metin), ana oda giriş/çıkış (nedenli), para çekme, uyarı, konsey.
-  * Her 5 dk durum görseli (spot + kaldıraç alt alta: kasa, ölçüler, açık işlemler tablosu + toplam, son 6 kapanan); boşta (açık yok, yeni kapanış yok) saatte bir.
+  * Olaylar: açılış / kapanış / kısmi satış, para çekme, uyarı, karar, fren — 45 sn'de bir bültende (tek görsel + kısa özet).
+  * Her 5 dk durum görseli (spot + kaldıraç alt alta: kasa, bilanço, açık işlemler + toplam, son 3 kapanan); boşta (açık yok, yeni kapanış yok) saatte bir.
   * 23:55 gün sonu görseli (aynı tasarım, günün özeti).
-  * Karakter sözleri: günde ~35, rastgele saatlerde, gece az; bazen o odanın piksel görseliyle.
   * Komutlar yalnız tanımlı sohbetten kabul edilir.
 """
 from __future__ import annotations
@@ -11,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import random
 import time
 from datetime import datetime
 
@@ -26,33 +24,22 @@ from .api import TgApi
 log = logging.getLogger("haberci")
 
 
-def izo_ask_saat():
-    from ..gorsel.izo import ASK_SAAT
-    return ASK_SAAT
 BULTEN_SN = 45          # ilk olaydan sonra bu kadar bekle, arada gelenleri aynı bültene topla
-TURLER = ("acilis", "kapanis", "kismi", "kadro", "cekim", "uyari", "karar", "ara", "sistem")
+TURLER = ("acilis", "kapanis", "kismi", "cekim", "uyari", "karar", "ara", "sistem")   # 2 Kas: kadro (oda) çıktı
 
 # Tek kaynak: Telegram menüsü (setMyCommands), /yardim metni ve cevap() hep bu listeden. Listede olmayan komut yoktur.
 KOMUTLAR = [
-    ("durum", "Canlı durum görseli: spot + kaldıraç, açık işlemler tablosu, son kapananlar"),
-    ("ofis", "Ofisin canlı izometrik görüntüsü · /ofis spot_oda gibi tek oda da olur"),
-    ("patron", "Patron şu an ne yapıyor? Anlık sahne (para sayma, puro, sekreter)"),
-    ("flort", "Patron şu an kime iltifat ediyor? Anlık görsel"),
-    ("gay", "Mete & Cüneyt kafe köşesinde ne konuşuyor? Her seferinde yeni sahne"),
-    ("uzun", "Uzun dönem keşif: tutarlı trader kohortu lab'da nasıl gidiyor (önceden sabit ölçüt)"),
+    ("durum", "Canlı durum görseli: kasa, açık işlemler (yatırılan / geri alınan / içeride / K/Z), son kapananlar"),
     ("gunluk", "Bugünün özeti görseli"),
-    ("spot", "Spot: açık işlemler, bugün, son kapananlar"),
-    ("kaldirac", "Kaldıraç: açık işlemler, bugün, son kapananlar"),
-    ("kasa", "İki kasa: nakit, açık işlem, kâr/zarar, işlem tutarı"),
-    ("oda", "Ana oda kadrosu ve puanlar · /oda spot · /oda kaldirac"),
-    ("aday", "Aday kadro · /aday spot · /aday kaldirac"),
+    ("spot", "Spot: her açık işlemin yatırılan, geri alınan, içeride kalan ve toplam kârı"),
+    ("kaldirac", "Kaldıraç (USDC): açık işlemler ve son kapananlar"),
+    ("kasa", "Kasalar: toplam, nakit, açık işlem sayısı, başlangıçtan değişim; kanıt / risk özeti"),
     ("trader", "Bir trader'ın karnesi · /trader ad"),
     ("cuzdan", "Cüzdan adresleri ve spot bakiye"),
     ("cek", "Ana cüzdana çekim · /cek spot 0,5 · /cek spot fazla"),
-    ("kurallar", "İşlem kuralları (Sekreter defteri)"),
-    ("ajanlar", "Ajanlar ve son notları"),
-    ("konsey", "Konseyin son kararları"),
-    ("ayar", "Ayar değiştir (konsey görüşüyle) · /ayar yol değer"),
+    ("kurallar", "İşlem kuralları"),
+    ("bekci", "Bekçi karnesi: aktif kural hâlâ kârlı mı, giriş kaybı, kaldıraç piyasadan arındırılmış sonuç"),
+    ("ayar", "Ayar değiştir · /ayar yol değer"),
     ("dur", "Yeni girişleri durdur · /dur · /dur spot · /dur kaldirac"),
     ("devam", "Yeni girişleri aç · /devam · /devam spot"),
     ("yardim", "Komut listesi"),
@@ -60,14 +47,13 @@ KOMUTLAR = [
 YETKILI = {"ayar", "cek", "devam"}       # /dur herkese açık (koruyucu)
 KULLANIM = {"trader": "/trader ad  (örnek: /trader fauni)", "ayar": "/ayar yol değer  (örnek: /ayar spot.stop_pct 0,3)",
             "cek": "/cek spot 0,5  ya da  /cek spot fazla"}
-ODA_KISA = {"spot": "spot_oda", "kaldirac": "kaldirac_oda", "lab": "lab_spot", "masa": "spot_masa"}
-YARDIM = "<b>ETRE v2 · komutlar</b>\n" + "\n".join(f"/{k} — {MT.E(a)}" for k, a in KOMUTLAR)
+YARDIM = "<b>etre · komutlar</b>\n" + "\n".join(f"/{k} — {MT.E(a)}" for k, a in KOMUTLAR)
 
 
-DUYURU = """<b>ETRE v2 · Trading Office devrede</b>
-Yeni ofis açıldı: spot (Solana meme token) ve kaldıraç (Hyperliquid) eşit ağırlıkta, ikisi de 2 SOL ile simülasyonda başladı.
-v1'in bütün verisi arşivde; trader havuzu, gölge sonuçlar ve kalibrasyon v1'den devralındı.
-Her 5 dakikada durum görseli, 23:55'te gün sonu özeti, her işlemde teknik ayrıntı, ana oda giriş/çıkışları nedenleriyle.
+# {baslangic}: kasaların başlangıcı (ayardan; sabit sayı yazılmaz) — Haberci.duyuru_metni doldurur
+DUYURU = """<b>etre devrede</b>
+Spot (Solana token, büyük alım kopyası) ve kaldıraç (Hyperliquid, seçimli kopya) ayrı kasalarla çalışır{baslangic}.
+Her 5 dakikada durum görseli, 23:55'te gün sonu özeti, her işlemde teknik ayrıntılı bülten.
 Komutlar için /yardim. Bütün mesajlar sessiz."""
 
 
@@ -75,10 +61,10 @@ class Haberci:
     def __init__(self, m):
         self.m = m
         self.api = TgApi(m.ayar)
+        self._gorevler: set = set()
         self.son_durum = float(m.db.meta("tg_son_durum", 0) or 0)
         self.son_kapanis_id = int(m.db.meta("tg_son_kapanis", 0) or 0)
         self.son_gunsonu = m.db.meta("tg_gunsonu", "")
-        self.soz_saat: dict[str, float] = {}
         self.ofset = int(m.db.meta("tg_ofset", 0) or 0)
 
     @property
@@ -103,8 +89,27 @@ class Haberci:
         else:
             log.warning("Telegram komut menüsü güncellenemedi: %s", r)
 
+    def _gorev(self, coro) -> asyncio.Task:
+        """Arka plan görevi: referansı kümede tutulur (olay döngüsü yalnız zayıf referans tutar; referanssız görev çöp
+        toplayıcıya gidip sessizce durabilir), bitince kümeden düşer."""
+        g = asyncio.create_task(coro)
+        kume = self.__dict__.setdefault("_gorevler", set())
+        kume.add(g)
+        g.add_done_callback(kume.discard)
+        return g
+
+    def duyuru_metni(self) -> str:
+        """İlk açılış duyurusu; başlangıç tutarı ve spot hesap birimi canlı ayardan."""
+        try:
+            bas = float(self.m.ayar.get("genel.baslangic_usd") or 0)
+            sb = "USDC" if str(self.m.ayar.get("spot.birim") or "SOL").upper() == "USDC" else "SOL"
+        except Exception:  # noqa: BLE001
+            bas, sb = 0.0, ""
+        ek = f"; simülasyonda her masa {usd(bas, ondalik=0)} ile başlar (spot {sb}, kaldıraç USDC)" if bas > 0 and sb else ""
+        return DUYURU.format(baslangic=ek)
+
     async def calis(self):
-        asyncio.create_task(self._komut_dongu())
+        self._gorev(self._komut_dongu())
         try:
             if self.api.token:
                 await self.komut_menusu()
@@ -120,18 +125,13 @@ class Haberci:
                     self.m.db.meta_yaz("tg_taban", int(self.m.db.val("SELECT COALESCE(MAX(id),0) FROM olay", (), 0)))
                 if self.aktif and not self.m.db.meta("tg_duyuru_v2"):
                     self.m.db.meta_yaz("tg_duyuru_v2", time.time())
-                    await self.api.mesaj(DUYURU)
+                    await self.api.mesaj(self.duyuru_metni())
                     await self.durum_gonder()
                 onceki = self.aktif
                 if self.aktif:
                     await self._olaylar()
                     await self._durum_zamani()
                     await self._gunsonu_zamani()
-                    await self._soz_zamani()
-                    await self._sahne_zamani()
-                    await self._flort_zamani()
-                    await self._cift_zamani()
-                    await self._ask_zamani()
             except Exception:  # noqa: BLE001
                 log.exception("haberci döngüsü")
             await asyncio.sleep(3)
@@ -150,16 +150,27 @@ class Haberci:
         if time.time() - rows[0]["ts"] < BULTEN_SN and len(rows) < 10:
             return
         idler = [o["id"] for o in rows]
-        from ..gorsel.bulten import _satirlar, ciz_bulten
+        from ..gorsel.bulten import _satirlar, ciz_bulten, kural_seviye
+        # 11 Kas: bülten panel işlem ayrıntısı kadar açık olsun -> pozisyon satırı (giriş fiyatı, zirve, kademe…) ve canlı kurallar
+        try:
+            kural = kural_seviye(self.m)
+        except Exception:  # noqa: BLE001
+            kural = {}
+        rows = [dict(o) for o in rows]
+        for o in rows:
+            o["_kural"] = kural
+            try:
+                pid = json.loads(o.get("veri") or "{}").get("pozisyon")
+                if pid:
+                    o["_poz"] = self.m.db.one("SELECT giris_fiyat, zirve, dip, son_x, merdiven, ana_para, likidasyon, kaldirac,"
+                                              " notional FROM pozisyon WHERE id=?", (pid,)) or {}
+            except Exception:  # noqa: BLE001
+                pass
         gecerli = [o for o in rows if _satirlar(o, self.m.kayit)]
         if gecerli:
             say = {}
             for o in gecerli:
-                v = json.loads(o.get("veri") or "{}")
-                k = {"acilis": "açılış", "kapanis": "kapanış", "kismi": "kâr/kısmi satış"}.get(o["tur"])
-                if o["tur"] == "kadro":
-                    k = "oda girişi" if v.get("yeni") in ("oda", "deneme") else "oda çıkışı"
-                k = k or "bildirim"
+                k = {"acilis": "alım", "kapanis": "kapanış", "kismi": "kâr/kısmi satış"}.get(o["tur"]) or "bildirim"
                 say[k] = say.get(k, 0) + 1
             ozet = " · ".join(f"{n} {k}" for k, n in say.items())
             kap = [json.loads(o.get("veri") or "{}") for o in gecerli if o["tur"] == "kapanis"]
@@ -214,16 +225,9 @@ class Haberci:
 
     def _kart(self, gun: bool = False) -> bytes:
         veri = DR.tum(self.m)
-        bant = None
-        try:                                              # üstte canlı ofis şeridi: spot odası · masalar · kaldıraç odası sırayla
-            from ..gorsel.izo import bant as ofis_bandi
-            merkez = [(6, 20), (27, 18), (48, 20)][int(time.time() // 300) % 3]
-            bant = ofis_bandi(self.m, merkez=merkez)
-        except Exception:  # noqa: BLE001
-            log.debug("ofis bandı üretilemedi", exc_info=True)
         if gun:
-            return ciz_kart(veri, "gün sonu özeti", {t: DR.gun_ozeti(self.m, t) for t in ("spot", "kaldirac")}, bant=bant)
-        return ciz_kart(veri, bant=bant)
+            return ciz_kart(veri, "gün sonu özeti", {t: DR.gun_ozeti(self.m, t) for t in ("spot", "kaldirac")})
+        return ciz_kart(veri)
 
     async def _gunsonu_zamani(self):
         saat = self.m.ayar.get("telegram.gun_sonu") or "23:55"
@@ -241,194 +245,48 @@ class Haberci:
         kal = self.m.kalite.gun_ozeti() if getattr(self.m, "kalite", None) else ""   # 25 Eki: lab kalitesi satırı
         if kal:
             alt += "\n" + kal
+        try:                                                                          # 1 Kas: eşik takibi satırı
+            from .. import esik_takip as ET
+            from ..odalar import esik_ozet
+            es = ET.tg_satir(esik_ozet(self.m))
+        except Exception as e:  # noqa: BLE001
+            log.debug("eşik satırı: %s", e)
+            es = ""
+        if es:
+            alt += "\n" + es
+        try:                                                                          # 2 Kas: kaldıraç ölçümü satırı
+            from .. import kal_olcum as KO
+            from ..odalar import kal_olcum_ozet
+            ks = KO.tg_satir(kal_olcum_ozet(self.m))
+        except Exception as e:  # noqa: BLE001
+            log.debug("kaldıraç ölçüm satırı: %s", e)
+            ks = ""
+        if ks:
+            alt += "\n" + ks
         return await self.api.foto(png, alt, sohbet=sohbet)
-
-    # ------------------------------------------------------------------ patron sahneleri ve /ofis lafları
-    def _bakis(self) -> str:
-        """/ofis'e bakınca o an ofiste olan biri laf atar (100 replik)."""
-        from ..sozler import KARAKTER
-        from ..sozler.sahne import BAKIS
-        kod = random.choice([k for k in KARAKTER if k != "patron"] + ["patron"])
-        k = KARAKTER[kod]
-        return f"<i>{MT.E(k['ad'])} ({MT.E(k['unvan'])}):</i> “{MT.E(random.choice(BAKIS))}”"
-
-    async def sahne_hazirla(self, an: str | None = None):
-        from ..gorsel.izo import an_resmi
-        from ..sozler.sahne import PARA, PURO, SEKRETER
-        an = an or random.choices(["para_say", "puro", "sekreter"], weights=[0.45, 0.3, 0.25])[0]
-        png = await asyncio.to_thread(an_resmi, self.m, an)
-        if not png:
-            return None
-        if an == "sekreter":
-            p_, s_ = random.choice(SEKRETER)
-            alt = f"<b>Etre</b> · Patron: “{MT.E(p_)}”\n<b>Selin</b> · Sekreter: “{MT.E(s_)}”"
-        else:
-            alt = f"<b>Etre</b> · Patron: “{MT.E(random.choice(PARA if an == 'para_say' else PURO))}”"
-        return (alt, png)
-
-    async def flort_hazirla(self):
-        """Sıradaki flört repliği (100'lük karışık sıra, tekrarsız; bitince yeni karışık sıra) + o an ofisteki bir kadın."""
-        from ..gorsel import izo
-        from ..sozler.flort import FLORT
-        sira = self.m.db.meta("flort_sira") or []
-        i = int(self.m.db.meta("flort_i", 0) or 0)
-        if not sira or i >= len(sira) or len(sira) != len(FLORT):
-            sira, i = random.sample(range(len(FLORT)), len(FLORT)), 0
-            self.m.db.meta_yaz("flort_sira", sira)
-        p_, k_ = FLORT[sira[i]]
-        self.m.db.meta_yaz("flort_i", i + 1)
-        sa = datetime.now().hour
-        v = "gunduz" if 8 <= sa < 18 else ("aksam" if sa >= 18 or sa < 2 else "gece")
-        kadinlar = [x for x in izo._personel() if x["gorunum"].get("kadin") and x["vardiya"] == v
-                    and x["kod"] not in izo.AYAKTA]
-        if not kadinlar:
-            return None
-        hedef = random.choice(kadinlar)
-        png = await asyncio.to_thread(izo.flort_resmi, self.m, hedef["kod"], p_, k_)
-        if not png:
-            return None
-        alt = (f"<b>Etre</b> → <b>{MT.E(hedef['ad'])}</b> ({MT.E(hedef['unvan'])}): “{MT.E(p_)}”\n"
-               f"<b>{MT.E(hedef['ad'])}</b>: “{MT.E(k_)}”")
-        return (alt, png)
-
-    async def _flort_zamani(self):
-        """Patron ofisteyken (09–18) günde ~telegram.flort_gunluk flört anı; iki an arası en az 20 dk."""
-        dk = int(time.time() // 60)
-        if getattr(self, "_son_flort_dk", 0) == dk:
-            return
-        self._son_flort_dk = dk
-        sa = datetime.now().hour
-        if not (9 <= sa < 18) or time.time() - float(self.m.db.meta("tg_son_flort", 0) or 0) < 20 * 60:
-            return
-        hedef = float(self.m.ayar.get("telegram.flort_gunluk") or 0)
-        if hedef <= 0 or random.random() > hedef / (9 * 60):
-            return
-        r = await self.flort_hazirla()
-        if r:
-            self.m.db.meta_yaz("tg_son_flort", time.time())     # 24 Eki: kalıcı (yeniden başlatma aralığı sıfırlamasın)
-            await self.api.foto(r[1], r[0])
-
-    async def ask_hazirla(self):
-        """Sıradaki Mete & Cüneyt (ve Cem) senaryosu: 300'lük karışık sıra, tekrarsız; bitince yeni karışık sıra."""
-        from ..gorsel import izo
-        from ..sozler.ask import ADLAR, ASK
-        sira = self.m.db.meta("ask_sira") or []
-        i = int(self.m.db.meta("ask_i", 0) or 0)
-        if not sira or i >= len(sira) or len(sira) != len(ASK):
-            sira, i = random.sample(range(len(ASK)), len(ASK)), 0
-            self.m.db.meta_yaz("ask_sira", sira)
-        sen = ASK[sira[i]]
-        self.m.db.meta_yaz("ask_i", i + 1)
-        png = await asyncio.to_thread(izo.ask_resmi, self.m, sen)
-        if not png:
-            return None
-        return (chr(10).join(f"<b>{ADLAR[k]}</b>: “{MT.E(t)}”" for k, t in sen), png)
-
-    async def _ask_zamani(self):
-        """10:00–16:00 arası her saat, o saate özgü rastgele bir dakikada bir kafe anı (dakika tarih+saatten
-        tohumlanır: yeniden başlatma onu değiştirmez; gönderilen saat meta'da; kaçan saat sonradan telafi edilmez)."""
-        simdi = datetime.now()
-        if self.m.ayar.get("telegram.ask_saatlik") is False or not (izo_ask_saat()[0] <= simdi.hour < izo_ask_saat()[1]):
-            return
-        anahtar = simdi.strftime("%Y-%m-%d %H")
-        if simdi.minute < random.Random(anahtar).randint(2, 57) or self.m.db.meta("tg_ask") == anahtar:
-            return
-        self.m.db.meta_yaz("tg_ask", anahtar)
-        r = await self.ask_hazirla()
-        if r:
-            await self.api.foto(r[1], r[0])
-
-    async def _cift_zamani(self):
-        """Akşam 18:30 patron günün çiftiyle çıkar; sabah 08:50 dünün çiftiyle gelir (her biri günde bir kez)."""
-        from ..gorsel import izo
-        from ..sozler.flort import CIKIS, GIRIS
-        simdi = datetime.now()
-        bugun, hm = simdi.strftime("%Y-%m-%d"), simdi.strftime("%H:%M")
-        for anahtar, saat, giris in (("tg_cift_giris", "08:50", True), ("tg_cift_cikis", "18:30", False)):
-            if hm < saat or hm >= ("10:00" if giris else "20:00") or self.m.db.meta(anahtar) == bugun:
-                continue
-            self.m.db.meta_yaz(anahtar, bugun)
-            gun = izo.gun_no()
-            kod = izo.cift(gun - 1 if giris else gun)
-            if not kod:
-                continue
-            kim = next((x for x in izo._personel() if x["kod"] == kod), {"ad": kod})
-            p_, k_ = random.choice(GIRIS if giris else CIKIS)
-            png = await asyncio.to_thread(izo.kapi_resmi, self.m, kod, p_, k_, giris)
-            bas = "Patron ve " + kim["ad"] + (" ofise birlikte geldi" if giris else " birlikte çıktı")
-            alt = f"<b>{MT.E(bas)}</b>\n<b>Etre</b>: “{MT.E(p_)}”\n<b>{MT.E(kim['ad'])}</b>: “{MT.E(k_)}”"
-            if png:
-                await self.api.foto(png, alt)
-
-    async def _sahne_zamani(self):
-        """Gündüz (09–20) günde ~telegram.sahne_gunluk kez patron anı görseli."""
-        dk = int(time.time() // 60)
-        if getattr(self, "_son_sahne_dk", 0) == dk:
-            return
-        self._son_sahne_dk = dk
-        sa = datetime.now().hour
-        if not (9 <= sa < 20) or time.time() - float(self.m.db.meta("tg_son_sahne", 0) or 0) < 45 * 60:
-            return
-        hedef = float(self.m.ayar.get("telegram.sahne_gunluk") or 0)
-        if hedef <= 0 or random.random() > hedef / (11 * 60):
-            return
-        r = await self.sahne_hazirla()
-        if r:
-            self.m.db.meta_yaz("tg_son_sahne", time.time())
-            await self.api.foto(r[1], r[0])
-
-    # ------------------------------------------------------------------ karakter sözleri
-    async def _soz_zamani(self):
-        if not hasattr(self, "_son_soz_dk"):
-            self._son_soz_dk = 0
-        dk = int(time.time() // 60)
-        if dk == self._son_soz_dk:
-            return
-        self._son_soz_dk = dk
-        hedef = float(self.m.ayar.get("telegram.soz_gunluk"))
-        gece = self.m.ayar.get("telegram.gece_az") or [1, 8]
-        sa = datetime.now().hour
-        w = 0.3 if gece[0] <= sa < gece[1] else 1.0
-        if random.random() > hedef / (1440 * 0.8) * w:
-            return
-        await self.soz_gonder()
-
-    async def soz_gonder(self, kod: str | None = None, sohbet: str | None = None) -> bool:
-        try:
-            from ..sozler import KARAKTER, soz
-        except Exception:  # noqa: BLE001
-            return False
-        now = time.time()
-        adaylar = [k for k in KARAKTER if now - self.soz_saat.get(k, 0) > 3600] if not kod else [kod]
-        if not adaylar:
-            return False
-        kod = kod or random.choices(adaylar, weights=[KARAKTER[k].get("agirlik", 1.0) for k in adaylar])[0]
-        metin = soz(kod, self.m)
-        if not metin:
-            return False
-        self.soz_saat[kod] = now
-        k = KARAKTER[kod]
-        basl = f"<b>{k['ad']}</b> · {k['unvan']}"
-        if random.random() < 0.3:
-            try:
-                from ..gorsel.ofis import oda_resmi
-                png = await asyncio.to_thread(oda_resmi, self.m, k["oda"], kod)
-                if png:
-                    return await self.api.foto(png, f"{basl}\n{MT.E(metin)}", sohbet=sohbet)
-            except Exception:  # noqa: BLE001
-                log.debug("oda resmi üretilemedi", exc_info=True)
-        return await self.api.mesaj(f"{basl}\n{MT.E(metin)}", sohbet=sohbet)
 
     # ------------------------------------------------------------------ komutlar
     async def _komut_dongu(self):
+        """10 Kas: döngü çıplak create_task ile başlıyor ve içindeki tek korumasız satır (ofset yazımı; veritabanı kilitliyse
+        hata verir) görevi sessizce öldürebiliyordu: Telegram komutları yeniden başlatmaya dek çalışmazdı."""
         while True:
+            try:
+                await self._komut_tur()
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("Telegram komut döngüsü hata verdi, 5 sn sonra sürecek")
+                await asyncio.sleep(5)
+
+    async def _komut_tur(self):
+        if True:
             if not self.aktif:
                 await asyncio.sleep(10)
-                continue
+                return
             for u in await self.api.guncellemeler(self.ofset):
                 self.ofset = max(self.ofset, int(u.get("update_id", 0)) + 1)
                 self.m.db.meta_yaz("tg_ofset", self.ofset)
-                msg = u.get("message") or u.get("channel_post") or u.get("edited_message") or {}
+                msg = u.get("message") or u.get("channel_post") or {}      # 12 Kas: düzenlenen eski komut yeniden çalışmaz
                 sohbet = str((msg.get("chat") or {}).get("id") or "")
                 kimden = str((msg.get("from") or {}).get("id") or "")
                 t = (msg.get("text") or "").strip()
@@ -487,33 +345,8 @@ class Haberci:
             return ("", await asyncio.to_thread(self._kart))
         if k == "gunluk":
             return ("<b>Bugünün özeti</b>", await asyncio.to_thread(self._kart, True))
-        if k == "ofis":
-            from ..gorsel.ofis import oda_resmi
-            oda = ODA_KISA.get(arg[0].lower(), arg[0].lower()) if arg else None
-            png = await asyncio.to_thread(oda_resmi, m, oda, None, 2, 0 if oda else 3)
-            if png is None:
-                return "Böyle bir oda yok. Odalar: " + ", ".join(o for o in ("makam", "sekreterlik", "finans", "denetim",
-                    "haberlesme", "arsiv", "koridor", "spot_oda", "spot_masa", "lab_spot", "lab_kaldirac",
-                    "kaldirac_masa", "kaldirac_oda"))
-            return ((("<b>Ofis</b> · canlı görüntü" if not oda else f"<b>Ofis</b> · {MT.E(oda)}") + chr(10) + self._bakis()), png)
-        if k == "uzun":
-            from ..uzun import rapor_metni
-            return "<pre>" + MT.E(await asyncio.to_thread(rapor_metni, m.db)) + "</pre>"
-        if k in ("gay", "ask"):
-            r = await self.ask_hazirla()
-            return r or "Mete ile Cüneyt'in görseli şu an çizilemedi."
-        if k == "flort":
-            r = await self.flort_hazirla()
-            return r or "Patron şu an ofiste değil."
-        if k == "patron":
-            an = {"para": "para_say", "puro": "puro", "sekreter": "sekreter"}.get((arg[0].lower() if arg else ""))
-            r = await self.sahne_hazirla(an)
-            return r or "Patron şu an ofiste değil."
         if k in ("spot", "kaldirac"):
             return self._taraf_metni(k)
-        if k in ("oda", "aday"):
-            taraf = "kaldirac" if arg and arg[0].startswith("k") else "spot"
-            return self._kadro_metni(taraf, ("oda", "deneme") if k == "oda" else ("aday",))
         if k == "trader" and arg:
             return self._trader_metni(" ".join(arg))
         if k == "kasa":
@@ -522,66 +355,59 @@ class Haberci:
             return await self._cuzdan_metni()
         if k == "cek":
             return self._cek(arg)
+        if k == "bekci" and getattr(m, "bekci", None):
+            return await m.bekci.karne()
         if k == "kurallar":
-            return "<b>Kurallar</b> (Sekreter defteri, canlı ayarlardan)\n" + "\n".join(
+            return "<b>Kurallar</b> (canlı ayarlardan)\n" + "\n".join(
                 f"• {MT.E(r['metin'])}" for r in m.ayar.kurallar())[:3900]
-        if k == "ajanlar" and not m.ajanlar:
-            return "Ajanlar henüz hazır değil (motor yeni açıldı), biraz sonra tekrar deneyin."
-        if k == "ajanlar" and m.ajanlar:
-            out = ["<b>Ajanlar</b>"]
-            for a in m.ajanlar.ajanlar:
-                son = m.db.one("SELECT metin FROM ajan_not WHERE ajan=? ORDER BY id DESC LIMIT 1", (a.kod,))
-                out.append(f"<b>{a.ad}</b> · {a.unvan}" + (f"\n  {MT.E(son['metin'][:160])}" if son else ""))
-            return "\n".join(out)
-        if k == "konsey":
-            rows = m.db.q("SELECT id, baslik, durum, karar_notu, kaynak FROM oneri ORDER BY id DESC LIMIT 8")
-            return "<b>Konsey · son kararlar</b>\n" + "\n".join(
-                f"#{r['id']} {MT.E(r['baslik'])} — {r['durum']} ({MT.E(r['karar_notu'] or '')})" for r in rows) if rows else "Kayıt yok"
-        if k == "ayar" and len(arg) >= 2 and m.ajanlar:
+        if k == "ayar" and len(arg) >= 2:
             yol, deger = arg[0], " ".join(arg[1:])
-            if yol.startswith(("anahtar.", "genel.mod_")):
+            # 12 Kas güvenlik: yönetici listesi (telegram.*) ve nabız adresi de Telegram'dan değişmez — liste boşken
+            # gruptaki biri kendini yönetici yapıp gerçek modda da yetkili kalabiliyordu
+            if yol.startswith(("anahtar.", "genel.mod_", "telegram.", "genel.nabiz_url")):
                 return f"<b>{MT.E(yol)}</b> Telegram'dan değiştirilemez (çekim adresi / gerçek para modu yalnız panelden)." 
             try:
                 deger_j = json.loads(deger.replace(",", ".")) if deger[:1] in "[{0123456789-" or deger in ("true", "false") else deger
             except ValueError:
                 deger_j = deger
-            o = m.ajanlar.konsey.kullanici_komutu({yol: deger_j}, f"Telegram: {yol}")
-            oylar = json.loads(o.get("oylar") or "{}")
-            itiraz = [f"{v['ad']}: {v['gerekce']}" for v in oylar.values() if v["oy"] < 0]
+            o = m.ayar_komutu({yol: deger_j}, f"Telegram: {yol}")
+            uyari = (o or {}).get("karar_notu") or ""
             return f"<b>Ayar uygulandı</b> · {MT.E(yol)} = {MT.E(str(deger_j))}" + (
-                "\nİtirazlar: " + MT.E("; ".join(itiraz)) if itiraz else "\nAjanların itirazı yok")
+                "\nUyarı: " + MT.E(uyari) if "uyarı" in uyari else "")
         if k in ("dur", "devam"):
             taraflar = ["spot", "kaldirac"] if not arg or arg[0] == "hepsi" else ["kaldirac" if arg[0].startswith("k") else "spot"]
             deg = {f"genel.durdur_{t}": k == "dur" for t in taraflar}
-            if m.ajanlar:
-                m.ajanlar.konsey.kullanici_komutu(deg, f"Telegram /{k}")
-            else:
-                m.ayar.ayarla(deg, "telegram")
+            m.ayar_komutu(deg, f"Telegram /{k}")
             return f"Yeni girişler {'durduruldu' if k == 'dur' else 'açıldı'}: {', '.join(taraflar)} (açık işlemler kurallarla sürer)"
         return None
 
     def _taraf_metni(self, taraf: str) -> str:
+        """2 Kas: her işlem yatırılan → geri alınan · içeride (K/Z'si) · toplam K/Z; $ önce."""
         d = DR.taraf_durum(self.m, taraf, 5)
-        k = d["kasa"]
-        out = [f"<b>{'SPOT' if taraf == 'spot' else 'KALDIRAÇ'}</b> · kasa {usd(k['toplam_usd'])} "
-               f"({yuzde(k['kar_zarar_pct'], 2)}) · {'GERÇEK' if d['mod'] == 'gercek' else 'SİM'}",
-               f"Bugün {d['bugun'].get('acilan', 0)} açıldı, {d['bugun'].get('n', 0) or 0} kapandı · oda {d['oda']['n']}"
-               f"+{d['oda']['deneme']} · aday {d['oda']['aday']}", "", "<b>Açık</b>"]
+        k, ay = d["kasa"], d.get("ayrim") or {}
+        sol_kasa = taraf == "spot" and (k.get("birim") or "SOL") == "SOL"
+        out = [f"<b>{'Spot' if sol_kasa else 'Spot · USDC' if taraf == 'spot' else 'Kaldıraç · USDC'}</b> · kasa {usd(k['toplam_usd'])}"
+               + (f" ({sayi(k['toplam'], 3)} SOL)" if sol_kasa else "")
+               + f" · başlangıçtan {usd(ay.get('degisim_usd'), True)} · {'GERÇEK' if d['mod'] == 'gercek' else 'SİM'}",
+               f"Bugün {d['bugun'].get('acilan', 0)} açıldı, {d['bugun'].get('n', 0) or 0} kapandı", "", f"<b>Açık ({len(d['acik'])})</b>"]
         for a in d["acik"][:20]:
-            out.append(f"{MT.E(a['sembol'] or '?')} {('LONG ' if a.get('yon') == 'long' else 'SHORT ') if taraf != 'spot' else ''}"
-                       f"{yuzde(a['sonuc'], 1)} · {MT.E(a['trader'])} · {sure(a['yas'])}")
+            h = a.get("h") or {}
+            yon = (("LONG " if a.get("yon") == "long" else "SHORT ") if taraf != "spot" else "")
+            if taraf == "spot":
+                ic_kz = (h.get("ic_kz_sol") or 0) * (d.get("sol_usd") or 0)
+                out.append(f"<b>{MT.E(a['sembol'] or '?')}</b> · yatırılan {usd(h.get('yatirilan_usd'))} · geri alınan "
+                           f"{usd(h.get('geri_usd'))} · içeride {usd(h.get('ic_usd'))} ({usd(ic_kz, True)}) · toplam "
+                           f"<b>{usd(a['pnl_usd'], True)} ({yuzde(a['sonuc'], 1)})</b> · {sure(a['yas'])}")
+            else:
+                out.append(f"<b>{MT.E(a['sembol'] or '?')}</b> {yon}· teminat {usd(h.get('yatirilan_usd'))} · geri alınan "
+                           f"{usd(h.get('geri_usd'))} · içeride {usd(h.get('ic_usd'))} · toplam "
+                           f"<b>{usd(a['pnl_usd'], True)} ({yuzde(a['sonuc'], 1)})</b> · {sure(a['yas'])}")
         out += ["", "<b>Son kapananlar</b>"]
         for c in d["kapali"]:
-            out.append(f"{MT.E(c['sembol'] or '?')} {yuzde(c['sonuc'], 1)} ({usd(c['pnl_usd'], True)}) · {c['neden']}")
-        return "\n".join(out)
-
-    def _kadro_metni(self, taraf: str, durumlar) -> str:
-        lst = sorted(self.m.kayit.liste(taraf, durumlar), key=lambda t: -(t.get("puan") or 0))[:20]
-        out = [f"<b>{'Ana oda' if 'oda' in durumlar else 'Aday kadro'} · {taraf}</b> ({len(lst)})"]
-        for t in lst:
-            prm = json.loads(t.get("param") or "{}")
-            out.append(f"{MT.E(ad(t))} · puan {sayi(t.get('puan') or 0, 0)} · gölge n{prm.get('_n', 0)} "
-                       f"ort {yuzde(prm.get('_ort'), 1)}" + (" · deneme" if t["durum"] == "deneme" else ""))
+            h = c.get("h") or {}
+            geri = h.get("geri_usd") if taraf == "spot" else (c.get("maliyet_usd") or 0) + (c.get("pnl_usd") or 0)
+            out.append(f"{MT.E(c['sembol'] or '?')} · {usd(c.get('maliyet_usd'))} → {usd(geri)} · "
+                       f"{usd(c['pnl_usd'], True)} ({yuzde(c['sonuc'], 1)}) · {c['neden']}")
         return "\n".join(out)
 
     def _trader_metni(self, isim: str) -> str:
@@ -612,15 +438,42 @@ class Haberci:
         return "\n".join(out)
 
     def _kasa_metni(self) -> str:
+        """2 Kas: $ önce; SOL kasalı spot'ta başlangıçtan değişim = işlem kârı + SOL fiyat etkisi. 14 Kas (v3): spot kasası
+        USDC ise SOL etkisi yoktur, tek satır; sonda kanıt / risk özeti (m.risk varsa)."""
+        from .. import muhasebe as MH
         out = ["<b>Kasa</b>"]
+        sol_kasa = True
         for t in ("spot", "kaldirac"):
-            o = self.m.kasa.ozet(t)
-            out.append(f"<b>{'spot' if t == 'spot' else 'kaldıraç'}</b> ({'gerçek' if o['mod'] == 'gercek' else 'sim'}): {usd(o['toplam_usd'])} ≈ {sayi(o['toplam'], 4)} SOL · nakit "
-                       f"{sayi(o['nakit'], 4) if t == 'spot' else usd(o['nakit'])} · açık {o['acik_n']} · kâr/zarar "
-                       f"{yuzde(o['kar_zarar_pct'], 2)} · işlem tutarı {usd(o['islem_usd'])}"
-                       + (f" · fazla {usd(o['fazla_usd'])}" if o["fazla_usd"] > 0 else ""))
-        out.append(f"Kira iadesi (spot, toplam): {sayi(self.m.kasa.kira_geliri('spot'), 5)} SOL")
+            o, ay = self.m.kasa.ozet(t), MH.kasa_ayrimi(self.m, t)
+            if t == "spot":
+                sol_kasa = (o.get("birim") or "SOL") == "SOL"
+            if t == "spot" and not sol_kasa:
+                out.append(f"<b>Spot</b> ({'gerçek' if o['mod'] == 'gercek' else 'sim'}, USDC): {usd(o['toplam_usd'])}"
+                           f" · nakit {usd(o['nakit'])} · açık {o['acik_n']} · başlangıçtan {usd(ay['degisim_usd'], True)}")
+            elif t == "spot":
+                out.append(f"<b>Spot</b> ({'gerçek' if o['mod'] == 'gercek' else 'sim'}): {usd(o['toplam_usd'])} ({sayi(o['toplam'], 4)} SOL)"
+                           f" · nakit {usd(o['nakit'] * o['sol_usd'])} · açık {o['acik_n']}")
+                out.append(f"  başlangıçtan {usd(ay['degisim_usd'], True)} = işlem kârı {usd(ay['islem_kari_usd'], True)}"
+                           f" ({sayi(ay['islem_kari_sol'], 4, True)} SOL) + SOL fiyatı {usd(ay['sol_etkisi_usd'], True)}"
+                           + (f" (SOL {usd(ay['sol_usd_bas'], ondalik=0)} → {usd(ay['sol_usd'], ondalik=0)})" if ay.get("sol_usd_bas") else ""))
+            else:
+                out.append(f"<b>Kaldıraç</b> ({'gerçek' if o['mod'] == 'gercek' else 'sim'}, USDC): {usd(o['toplam_usd'])}"
+                           f" · serbest {usd(o['nakit'])} · açık {o['acik_n']} · başlangıçtan {usd(ay['degisim_usd'], True)}")
+        kira = self.m.kasa.kira_geliri("spot")
+        out.append(f"Kira iadesi (spot, toplam): {sayi(kira, 5)} SOL" if sol_kasa else f"Kira iadesi (spot, toplam): {usd(kira)}")
+        out += self._risk_satirlari()
         return "\n".join(out)
+
+    def _risk_satirlari(self) -> list[str]:
+        """Kanıt / risk özeti: m.risk.ozet_satirlari() -> list[str] (Telegram HTML'i; nesne yoksa ya da hata verirse satır yok)."""
+        risk = getattr(self.m, "risk", None)
+        if risk is None:
+            return []
+        try:
+            return [str(s) for s in (risk.ozet_satirlari() or []) if s]
+        except Exception:  # noqa: BLE001
+            log.exception("risk özeti satırları")
+            return []
 
     async def _cuzdan_metni(self) -> str:
         m = self.m
@@ -638,14 +491,17 @@ class Haberci:
         m = self.m
         hedef = m.ayar.get("anahtar.ana_cuzdan")
         if not hedef:
-            return "Ana cüzdan adresi tanımlı değil (Finans odasından girilir)."
+            return "Ana cüzdan adresi tanımlı değil (panelde Finans sayfasından girilir)."
         if len(arg) < 2:
             return "Kullanım: /cek spot 0,5  ya da  /cek spot fazla"
         taraf = "kaldirac" if arg[0].startswith("k") else "spot"
-        if arg[1] == "fazla":
-            cid = m.kasa.cekim_iste(taraf, None, hedef, hepsi_fazla=True)
-        else:
-            cid = m.kasa.cekim_iste(taraf, float(arg[1].replace(",", ".")), hedef)
+        try:
+            if arg[1] == "fazla":
+                cid = m.kasa.cekim_iste(taraf, None, hedef, hepsi_fazla=True)
+            else:
+                cid = m.kasa.cekim_iste(taraf, float(arg[1].replace(",", ".")), hedef)
+        except (ValueError, TypeError) as e:
+            return str(e)
         return f"Çekim talebi #{cid} alındı: en yakın güvenli anda gönderilecek (açık işlemler etkilenmez)."
 
     async def kapat(self):

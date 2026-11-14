@@ -1,0 +1,29 @@
+{
+  "ad": "birlesik_v1",
+  "kayit": "2026-10-29 ~17:20 TSİ, pencere başlamadan önce yazıldı. Bu dosya pencere bitene dek DEĞİŞMEZ; değişirse v2 + yeni pencere.",
+  "kullanici_karari": "29 Eki: 'Evet, yaz' — oda (bizim sistem) + işlem puanı birleşimi için 10-31 sonrası donmuş ileri test. Canlı kurallara dokunulmaz; yalnız lab gölgelerinden ölçülür, geçse bile otomatik canlıya alınmaz.",
+  "pencere": {"bas": "2026-10-31T12:00:00", "bit": "2026-11-07T12:00:00", "saat_dilimi": "TSİ (yerel)", "aciklama": "bu aralıkta AÇILAN ve kapanmış gölgeler"},
+  "onceki_kanit": "araclar/meta_etiket_v2_onkayit.json + meta_etiket_birlesik.py (10-23..10-29, taze veri): oda −%2,8 (n636), oda ∩ model −%0,1 (n274), fark +2,6 puan, trader kümeli GA [−1,9, +7,3] — geriye dönükte kanıt yetersizdi.",
+  "model_dondurma": {
+    "egitim": "meta_etiket_test.py modeli birebir (13 özellik, beşte bir dilim + ridge alfa 50, hedef zirve30 sonucu [-1,1] kırpık). Eğitim kümesi: spot lab, kol='zirve30', kaynak v2/NULL, açılış >= 2026-10-23 19:00, fiyatsız açılmamış (fk 'yok' değil; eski gölgede lik NULL değil), cikis_ts < pencere başı.",
+    "esik": "eğitim tahminlerinin %80'lik dilimi",
+    "dosya": "veri/ileri_birlesik_v1_model.json — pencere başladıktan sonraki İLK değerlendirmede yazılır, sonra yalnız okunur (yeniden eğitim yok)."
+  },
+  "evren": "spot lab gölgeleri, açılış pencere içinde, kapanmış, kaynak v2/NULL, fiyatsız açılmamış, ':gec' kolları hariç (otomatik), 'ana' kolunda sonucu olan.",
+  "sonuc_olcusu": "lab_sonuc kol='ana' (pencere anındaki canlı kural), [-1, +1] kırpık. Bilgi: zirve30 ve 'kopya' kolu (Jupiter teklifiyle giriş).",
+  "oda_uyeligi": "trader_log'dan gölgenin açılış anındaki durum; ODA = 'oda' ya da 'deneme'.",
+  "gruplar": {
+    "A_oda": "ODA trader'larının gölgeleri (bizim sistem)",
+    "C_birlesik": "A içinde model puanı donmuş eşiği geçenler",
+    "bilgi": "havuz, model (tüm havuz eşiği geçen), A içinde eşiği geçmeyenler"
+  },
+  "basari_olcutleri_hepsi": [
+    "K1: n(C) >= 150",
+    "K2: ort(C) − ort(A) trader kümeli bootstrap %95 GA alt sınırı > 0 (2000, tohum 31)",
+    "K3: ort(C) > 0 (mutlak kâr, lab maliyetleri dahil)",
+    "K4: A ve C'de >= 10 gölge olan günlerin >= %60'ında ort(C) > ort(A)",
+    "K5: C'de toplam katkısı en büyük 3 trader A ve C'den çıkarılınca ort(C) − ort(A) > 0"
+  ],
+  "karar": "Hepsi geçerse: kullanıcıya küçük boyutla canlı öneri (oda alımlarına model süzgeci); otomatik uygulanmaz. K2+K4 geçer K3 kalırsa: süzgeç odayı iyileştiriyor ama kâr yok -> canlıya alınmaz. K2 kalırsa: birleşim reddedildi.",
+  "degerlendirici": ".venv/Scripts/python.exe -X utf8 araclar/ileri_test_birlesik.py"
+}

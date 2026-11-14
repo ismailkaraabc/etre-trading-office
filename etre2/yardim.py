@@ -99,6 +99,7 @@ class Gorevler:
 
     def __init__(self):
         self.set: set[asyncio.Task] = set()
+        self.coken: dict[str, float] = {}      # 10 Kas: çöken görev adı -> zaman (kalite bekçisi uyarır; önceden yalnız günlükte)
 
     def baslat(self, coro, ad: str = "görev") -> asyncio.Task:
         t = asyncio.create_task(coro, name=ad)
@@ -107,6 +108,7 @@ class Gorevler:
         def bitti(tt: asyncio.Task):
             self.set.discard(tt)
             if not tt.cancelled() and tt.exception():
+                self.coken[ad] = time.time()
                 log.error("görev çöktü: %s", ad, exc_info=tt.exception())
         t.add_done_callback(bitti)
         return t
@@ -134,5 +136,8 @@ async def dongu(ad: str, fn, aralik: float, ilk: float = 0.0):
             hata_say += 1
             if hata_say <= 3 or hata_say % 20 == 0:
                 lg.exception("%s döngüsü hata verdi (%d)", ad, hata_say)
-        a = aralik() if callable(aralik) else aralik
+        try:                                            # 10 Kas: aralık işlevi hata verirse döngü ölmesin
+            a = float(aralik() if callable(aralik) else aralik)
+        except Exception:  # noqa: BLE001
+            a = 60.0
         await asyncio.sleep(max(0.05, a - (time.monotonic() - t0)))

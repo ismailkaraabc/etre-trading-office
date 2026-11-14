@@ -1,0 +1,28 @@
+{
+ "ad": "spot_suzgec_v1",
+ "yazildi": "2026-11-10 01:25 (pencere açılmadan önce; DONMUŞ — değiştirilmez)",
+ "soru": "Spot havuz kuralı (≥3000$ alım, likidite ≥30k$, trader'ın 24 sa içindeki ilk alımı) iki sinyal anı süzgeciyle (trader puanı ≥45, tokenın 12 sa değişimi > 0) gerçek teklif kolunda kârlı mı ve süzgeç elediklerinden iyi mi?",
+ "gerekce": "29 Eki–9 Kas geriye dönük (bu değerlendiricinin ölçüsüyle, --hepsi; bozuk fiyat okumalı 4 gölge işaretlendikten sonra): süzgeçten geçen gerçek teklif kolu +%1,9 (n103), elenen −%3,6 (n86), fark +5,5 puan token kümeli GA90 [+0,5, +10,2]; geçenlerde en iyi 3 işlem hariç −%0,3; süzgeçsiz kural −%0,6 (n195). Süzgeçler ~17 özellik tarandıktan SONRA seçildi (çoklu test) ve kâr birkaç işlemde: bu bir aday, kanıt değil; ileriye dönük doğrulama şart. İlk taslakta gerekçedeki sayılar bozuk fiyatlı ZEC gölgesini (+%300 sayılan) içeriyordu; pencere açılmadan düzeltildi (ölçütler değişmedi). Analiz özeti DURUM.md 10 Kas.",
+ "pencere": {"bas": "2026-11-10 03:00", "son": "2026-11-24 03:00", "bas_ts": 1794268800, "son_ts": 1795478400},
+ "kume": "spot lab gölgeleri: alım ≥3000$, açılış anı likiditesi (durum_json.lik) ≥30000$, trader+token için 24 sa içinde ilk gölge, kayma_pct ≤ 0,03 ya da boş, sinyal anı özellik kaydı var (durum_json.oz, geri doldurma 'gd' HARİÇ), kol adı soneksiz (':gec' hariç)",
+ "suzgec": {"min_puan": 45.0, "trend_saat": 12.0, "trend_min_pct": 0.0, "bilinmeyen": "geçer"},
+ "olcu": "lab_sonuc.sonuc, [-1, +3] kırpık; birincil kol 'kopya' (kendi tutarımızla Jupiter teklifiyle giriş), ikincil 'ana'. Not: 10 Kas'tan itibaren 'kopya' kolundan tek yön likidite maliyeti düşülüyor (önceden giriş maliyeti iki kez sayılıyordu); pencere içi veriler yeni ölçüyle, geriye dönük sayılar eski (0,5–0,75 puan daha kötümser) ölçüyle.",
+ "olcutler": {
+  "K1": "kopya kolunda süzgeçten geçen gölge sayısı ≥ 80",
+  "K2": "kopya geçen ortalaması > 0",
+  "K3": "kopya geçen − kopya elenen farkı > 0 ve token kümeli bootstrap (2000 tekrar) %90 güven aralığının alt ucu > 0",
+  "K4": "kopya geçen, en iyi 3 işlem çıkarılınca ortalama > 0 (kâr birkaç büyük kazanana bağlı olmasın)",
+  "K5": "ana masa (spot, defter ana, pencerede açılıp kapanan) gerçekleşen toplam K/Z > 0 SOL"
+ },
+ "karar": {
+  "hepsi_gecerse": "Kural + süzgeç kalır; gerçek paraya küçük boyla (kasa %4/işlem, 200$) geçiş kullanıcıya önerilir.",
+  "K2_K4_K5_gecer_K3_kalir": "Kural kalır, süzgeçler kaldırılır (kopya_min_puan 0, trend_suzgec false): süzgeç değer katmıyor.",
+  "K2_ya_da_K5_kalirsa": "Spot büyük alım kopyası gerçek paraya ALINMAZ; sim masada tutar yarıya iner (kasa_pct 4) ve kural yeniden araştırılır.",
+  "K1_kalirsa": "Pencere 7 gün uzatılır (bir kez); yine yetmezse sonuç 'yetersiz veri' yazılır."
+ },
+ "kurallar": [
+  "Pencere içinde spot giriş kuralı, süzgeç, çıkış kuralları ve işlem tutarı DEĞİŞTİRİLMEZ; değişirse test geçersiz sayılır ve DURUM.md'ye yazılır.",
+  "Ara bakış serbest (11-17), ama ara bakışa göre kural değiştirilmez.",
+  "Değerlendirici: araclar/ileri_test_spot_suzgec.py (salt okunur)."
+ ]
+}

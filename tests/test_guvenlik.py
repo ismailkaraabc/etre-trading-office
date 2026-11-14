@@ -57,7 +57,7 @@ class Hl:
     def __init__(self, szi):
         self.szi = szi
 
-    async def durum(self, adres):
+    async def durum(self, adres, ek=0):
         return {"assetPositions": [{"position": {"coin": "BTC", "szi": str(self.szi), "entryPx": "1", "leverage": {"value": 3}}}]}
 
 
@@ -80,7 +80,7 @@ async def main():
         A = Ayar(Path(td) / "s.json")
         db = DB(Path(td) / "t.db", SEMA)
         h = Haberci.__new__(Haberci)
-        h.m = type("M", (), {"ayar": A, "ajanlar": object(), "db": db})()
+        h.m = type("M", (), {"ayar": A, "db": db})()
         ok(h.yetki("ayar", "111") is None, "sim modda yönetici yokken /ayar serbest")
         ok(h.yetki("dur", "") is None, "/dur herkese açık")
         cev = await h.cevap("ayar", ["anahtar.ana_cuzdan", "SALDIRGAN"])

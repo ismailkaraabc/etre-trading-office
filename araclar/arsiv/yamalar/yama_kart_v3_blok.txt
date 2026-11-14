@@ -1,0 +1,138 @@
+def _blok(t: Tuval, x: int, y: int, d: dict, baslik: str, alt_baslik: str, renk, gun: dict | None) -> int:
+    k, spot, su = d["kasa"], d["taraf"] == "spot", d.get("sol_usd") or 0
+    ay = d.get("ayrim") or {}
+    y0 = y
+    icer = t.baslik_bandi(x, y, BW, baslik, renk, sag="GERÇEK" if d["mod"] == "gercek" else "SİM",
+                          sag_renk=C["sari"] if d["mod"] == "gercek" else C["beyaz"])
+    bg = Tuval(10, 10).piksel(0, 0, baslik)
+    t.yazi(x + 9 + bg + 10, y + 4, alt_baslik + (" · YENİ GİRİŞ DURDURULDU" if d.get("durdur") else ""), 10.5,
+           C["eksi"] if d.get("durdur") else C["soluk"])
+    x0, y = x + 8, icer + 2
+    # ---- kasa: $ önce, SOL yanında; başlangıçtan değişim = işlem kârı + SOL fiyat etkisi (2 Kas)
+    t.yazi(x0, y, "KASA", 10.5, C["soluk"])
+    gx = t.sayi(x0, y + 13, usd(k["toplam_usd"]), 25, C["metin"])
+    if spot:
+        t.yazi(x0 + gx + 6, y + 22, f"{sayi(k['toplam'], 3)} SOL", 11, C["soluk"])
+    deg = ay.get("degisim_usd", 0.0)
+    gx = t.yazi(x0, y + 44, usd(deg, True), 12, renk_isaret(deg), kalin=True)
+    t.yazi(x0 + gx + 6, y + 45, f"başlangıçtan ({usd(ay.get('net_yatirilan_usd'))} yatırıldı)", 10, C["soluk"])
+    if spot:
+        ik, se = ay.get("islem_kari_usd", 0.0), ay.get("sol_etkisi_usd", 0.0)
+        gx = t.yazi(x0, y + 59, "işlem kârı ", 10, C["soluk"])
+        gx += t.yazi(x0 + gx, y + 58, f"{usd(ik, True)} ({sayi(ay.get('islem_kari_sol') or 0, 3, True)} SOL)", 10.5,
+                     renk_isaret(ik), kalin=True)
+        gx += t.yazi(x0 + gx, y + 59, "  ·  SOL fiyatı ", 10, C["soluk"])
+        gx += t.yazi(x0 + gx, y + 58, usd(se, True), 10.5, renk_isaret(se), kalin=True)
+        sb = ay.get("sol_usd_bas")
+        if sb:
+            t.yazi(x0 + gx + 4, y + 59, f"({usd(sb, ondalik=0)} → {usd(su, ondalik=0)})", 10, C["soluk"])
+    seri = d.get("seri_tum") or d.get("seri") or []
+    taban = (k.get("yatirilan") or 0) - (k.get("cekilen") or 0)
+    gw = 220
+    t.grafik(x0 + IC - gw, y, gw, 54, seri, renk, d.get("seri_birim", "USD"), taban=taban if taban > 0 else None)
+    y += 76
+    # ---- 4 ölçü
+    ao, b, s24 = d.get("acik_ozet") or {}, d.get("bugun") or {}, d.get("son24") or {}
+    bugun_usd = (b.get("pnl") or 0) * (su if spot else 1)
+    kp = d.get("kopya") or {}
+    hucre = [
+        ("Nakit", usd((k.get("nakit") or 0) * (su if spot else 1)), f"{sayi(k.get('nakit') or 0, 3)} SOL" if spot else "USDC", None),
+        ("İçeride", usd(ao.get("deger_usd") or 0) if spot else usd(ao.get("ana_usd") or 0),
+         f"{ao.get('n', len(d['acik']))} açık işlem", None),
+        ("Bugün", usd(bugun_usd, True), f"{b.get('acilan', 0)} açıldı · {b.get('n', 0) or 0} kapandı", renk_isaret(bugun_usd)),
+        ("Kural", f"≥{usd(kp.get('min_usd'), ondalik=0)} alım" if spot else "trader kopyası",
+         f"lik ≥{sayi((kp.get('min_lik') or 0) / 1000, 0)}k · işlem %{sayi(kp.get('kasa_pct') or 0, 0)} · tavan %{sayi(kp.get('tavan_pct') or 0, 0)}"
+         if spot else f"son 24 sa {s24.get('n', 0)} kapanış", None),
+    ]
+    hw, hh = IC // 4, 36
+    t.d.rectangle([x0, y, x0 + IC - 1, y + hh - 1], fill=C["yuzey2"], outline=C["ince"], width=1)
+    for i, (et, deger, alt, rk) in enumerate(hucre):
+        cx = x0 + i * hw
+        if i:
+            t.d.rectangle([cx, y + 2, cx, y + hh - 2], fill=C["kesik"])
+        t.yazi(cx + 5, y + 3, et, 9.5, C["soluk"], sigdir=hw - 8)
+        t.yazi(cx + 5, y + 13, deger, 12.5, rk or C["metin"], kalin=True, sigdir=hw - 8)
+        t.yazi(cx + 5, y + 26, alt, 9, C["soluk"], sigdir=hw - 8)
+    y += hh + 8
+    if gun is not None:
+        return _gun_sonu(t, x0, y, gun, renk) + 8 - y0
+    # ---- açık işlemler: yatırılan · geri alınan · içeride · içerideki K/Z · toplam K/Z · %
+    y = _tablo_bas(t, x0, y, f"AÇIK  {len(d['acik'])}", SUT_ACIK,
+                   ("yatırılan", "geri alınan", "içeride", "içerideki", "toplam K/Z", "%"), renk)
+    top = {"y": 0.0, "g": 0.0, "i": 0.0, "ik": 0.0, "kz": 0.0}
+    for i, a in enumerate(d["acik"]):
+        h = a.get("h") or {}
+        if spot:
+            vals = (h.get("yatirilan_usd"), h.get("geri_usd"), h.get("ic_usd"), (h.get("ic_kz_sol") or 0) * su, a.get("pnl_usd"))
+        else:
+            vals = (a.get("teminat"), a.get("geri_usd") or 0, (a.get("teminat") or 0) + (a.get("upnl") or 0), a.get("upnl"),
+                    a.get("pnl_usd"))
+        for kk, v in zip(("y", "g", "i", "ik", "kz"), vals):
+            top[kk] += v or 0
+        if i >= ACIK_MAKS:
+            continue
+        if i:
+            _ayrac(t, x0, y, IC)
+        yy = y + 3
+        gx = t.yazi(x0, yy, a["sembol"] or "?", 12, C["metin"], kalin=True, sigdir=SUT_ACIK[0] - 70)
+        if not spot:
+            gx += 5 + t.rozet(x0 + gx + 5, yy, _yon(a), C["spot_a"] if a.get("yon") == "long" else (255, 217, 211))
+        alt = (f"{sure(a['yas'])} · fiyat {yuzde(a.get('fiyat_deg'), 0)}"
+               + (" · ana para alındı" if a.get("ana_para") else "")) if spot else \
+              (f"{sure(a['yas'])}" + (f" · likidasyona %{a['liq_uzak'] * 100:.0f}" if a.get("liq_uzak") is not None else ""))
+        t.yazi(x0, yy + 15, alt, 9.5, C["soluk"], sigdir=SUT_ACIK[1] - 60)
+        for sx, deger, rk in ((SUT_ACIK[0], usd(vals[0]), C["metin"]),
+                              (SUT_ACIK[1], usd(vals[1]) if (vals[1] or 0) > 0.005 else "—", C["metin"]),
+                              (SUT_ACIK[2], usd(vals[2]), C["metin"]),
+                              (SUT_ACIK[3], usd(vals[3], True), renk_isaret(vals[3])),
+                              (SUT_ACIK[4], usd(vals[4], True), renk_isaret(vals[4])),
+                              (SUT_ACIK[5], yuzde(a["sonuc"], 0), renk_isaret(a["sonuc"]))):
+            t.yazi(x0 + sx, yy + 2, deger, 11, rk, kalin=sx in (SUT_ACIK[4], SUT_ACIK[5]), sag=True)
+        ikp = h.get("ic_kz_pct") if spot else None
+        if ikp is not None:
+            t.yazi(x0 + SUT_ACIK[3], yy + 16, yuzde(ikp, 0), 9, renk_isaret(ikp), sag=True)
+        y += 30
+    if len(d["acik"]) > ACIK_MAKS:
+        t.yazi(x0, y + 2, f"+ {len(d['acik']) - ACIK_MAKS} işlem daha (toplama dahil)", 10, C["soluk"])
+        y += 15
+    if d["acik"]:
+        _ayrac(t, x0, y, IC, kalin=True)
+        yy = y + 5
+        t.piksel(x0, yy + 2, "TOPLAM", C["metin"])
+        oran = top["kz"] / top["y"] if top["y"] else 0
+        for sx, deger, rk in ((SUT_ACIK[0], usd(top["y"]), C["metin"]), (SUT_ACIK[1], usd(top["g"]), C["metin"]),
+                              (SUT_ACIK[2], usd(top["i"]), C["metin"]),
+                              (SUT_ACIK[3], usd(top["ik"], True), renk_isaret(top["ik"])),
+                              (SUT_ACIK[4], usd(top["kz"], True), renk_isaret(top["kz"])),
+                              (SUT_ACIK[5], yuzde(oran, 0), renk_isaret(oran))):
+            t.yazi(x0 + sx, yy, deger, 11, rk, kalin=True, sag=True)
+        y += 22
+    else:
+        t.yazi(x0, y + 3, "Açık işlem yok — kurala uyan büyük alım bekleniyor." if spot else "Açık işlem yok.", 10.5, C["soluk"])
+        y += 20
+    # ---- son kapananlar: yatırılan · geri alınan · K/Z · %
+    y += 6
+    y = _tablo_bas(t, x0, y, "SON KAPANAN", SUT_KAPALI, ("yatırılan", "geri alınan", "K/Z", "%"), renk)
+    for i, c in enumerate(d["kapali"][:KAPALI_MAKS]):
+        if i:
+            _ayrac(t, x0, y, IC)
+        yy = y + 3
+        h = c.get("h") or {}
+        gx = t.yazi(x0, yy, c["sembol"] or "?", 11.5, C["metin"], kalin=True, sigdir=130)
+        if not spot and c.get("yon"):
+            gx += 5 + t.rozet(x0 + gx + 5, yy, _yon(c), C["spot_a"] if c.get("yon") == "long" else (255, 217, 211))
+        t.yazi(x0 + max(gx + 8, 120), yy + 1, f"{c['neden']} · {sure(c['sure'])}", 9.5, C["soluk"],
+               sigdir=SUT_KAPALI[0] - 64 - max(gx + 8, 120))
+        geri = h.get("geri_usd") if spot else (c.get("maliyet_usd") or 0) + (c.get("pnl_usd") or 0)
+        for sx, deger, rk in ((SUT_KAPALI[0], usd(c.get("maliyet_usd")), C["metin"]),
+                              (SUT_KAPALI[1], usd(geri), C["metin"]),
+                              (SUT_KAPALI[2], usd(c["pnl_usd"], True), renk_isaret(c["pnl_usd"])),
+                              (SUT_KAPALI[3], yuzde(c["sonuc"], 1), renk_isaret(c["sonuc"]))):
+            t.yazi(x0 + sx, yy, deger, 11, rk, kalin=sx >= SUT_KAPALI[2], sag=True)
+        y += 19
+    if not d["kapali"]:
+        t.yazi(x0, y + 3, "Henüz kapanan işlem yok.", 10.5, C["soluk"])
+        y += 20
+    return y + 8 - y0
+
+

@@ -1,0 +1,38 @@
+{
+  "ad": "uzlasi_v1",
+  "kayit_zamani": "2026-10-30 ~21:30 (TSİ) — pencere başlamadan ve lab kolu canlı veri üretmeden önce yazıldı; sonradan DEĞİŞTİRİLMEZ",
+  "kullanici_karari": "30 Eki: 'Yes, build lab arm' — kaldıraçta bireysel kopya yerine toplu pozisyonlanma (uzlaşı) sinyali lab'da ölçülsün.",
+  "hipotez": "Hyperliquid'de izlenen trader'lardan son 6 saatte en az 6 farklısı aynı coinde aynı yönde pozisyon AÇTIĞINDA (open/flip) o yönde girip 12 saat tutmak, ücret ve funding düşüldükten sonra artı getirir. Kaynak: 30 Eki geriye dönük (scratchpad uzlasi_bt.py, HL 15 dk mum, 10,8 gün): N>=6/W6/H12 keşif +%0,97 n33, doğrulama +%1,07 n45; long +%1,09 n37, short +%0,97 n41; 26 coin; medyan +%0,47. ~15 kombinasyon (N × H) denendi -> ileri test şart.",
+  "pencere": {
+    "baslangic_ts": 1793394000,
+    "bitis_ts": 1793998800,
+    "aciklama": "2026-10-31 00:00 – 2026-11-07 00:00 (TSİ); bu aralıkta AÇILAN uzlaşı pozisyonları. Öncesi ısınma, karara girmez."
+  },
+  "tanim": {
+    "olay": "motor._kal_olay: izlenen (IZLENIR) kaldıraç trader'ının eylem 'open' ya da 'flip' olayı, yön = olaydaki yeni yön",
+    "tetik": "aynı (coin, yön) için son 6 saatteki farklı trader sayısı >= N; aynı varyant + coin için son tetikten 24 saat geçmemişse girilmez (yön fark etmez)",
+    "giris": "tetik anındaki HL orta fiyatı, kaldıraçsız",
+    "cikis": "sabit süre: 4 / 12 / 24 saat sonra o anki HL orta fiyatı",
+    "sonuc": "yönlü fiyat getirisi − 0,0011 (2× taker 0,045% + makas) − birikmiş funding (saatlik gerçek oran, long öder)",
+    "kayit": "lab_sonuc taraf='kaldirac_uzlasi', trader_id=0, kol='<varyant>_h<saat>' (n4/n6/n8 × h4/h12/h24); pozisyon defter='uzlasi'"
+  },
+  "birincil": "n6_h12",
+  "basari_olcutleri_hepsi_saglanmali": [
+    "n(n6_h12) >= 30 kapanmış pozisyon",
+    "ortalama(n6_h12) > +0,003 (ücret + funding düşülmüş, kaldıraçsız)",
+    "coin kümeli bootstrap (2000 yeniden örnekleme, tohum 24) ortalamanın %90 güven aralığı alt sınırı > 0",
+    "en az 3 pozisyonu olan günlerde ortalaması artı gün oranı >= %57"
+  ],
+  "ikincil_bilgi_karara_girmez": ["n6_h4", "n6_h24", "n4_h12", "n8_h12"],
+  "karar": {
+    "gecti": "Kaldıraç ana masasında bireysel kopya yerine uzlaşı modu önerilir (önce sim, küçük kaldıraç, stop ayrıca tartışılır); uygulama ayrıca kullanıcı onayıyla.",
+    "gecmedi": "Hipotez reddedilir; geriye dönük sonuç şans kabul edilir.",
+    "yetersiz_veri": "n < 30 ise karar verilmez; pencere bir kez 7 gün uzatılabilir."
+  },
+  "kurallar": [
+    "Ara bakış serbest ama erken karar YOK (pencere bitince ve n6_h12 pozisyonları kapanınca: bitiş + 12 saat).",
+    "Tanım, eşikler ve ölçütler test süresince değiştirilmez; değişirse uzlasi_v2 yeni pencereyle başlar.",
+    "Kaldıraç ana masası ve trader lab'ı bu test için değiştirilmez."
+  ],
+  "degerlendirici": "araclar/ileri_test_uzlasi.py"
+}

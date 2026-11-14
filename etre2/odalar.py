@@ -1,8 +1,10 @@
-"""Oda sayfaları: ofiste bir odaya tıklanınca sol ekranda açılan sayfanın verisi (her oda kendi bilgisini gösterir)."""
+"""Panel sayfalarının verisi (/api/oda/<kod>): Lab, Trader, Finans, Kurallar, Sistem, Arşiv, Telegram, Keşif, masalar.
+10 Kas: ofis kaldırıldı; makam ve koridor sayfaları ile not listeleri çıktı (sayfa kodları eski adlarıyla kalır)."""
 from __future__ import annotations
 
 import json
 import statistics as st
+import threading
 import time
 from collections import Counter
 
@@ -13,12 +15,150 @@ from .trader import DURUM_TR, ad
 from .yardim import gun_basi
 
 
-def _notlar(m, *ajanlar, n=12):
-    q = ",".join("?" * len(ajanlar))
-    return m.db.q(f"SELECT ts, ajan, tur, metin FROM ajan_not WHERE ajan IN ({q}) ORDER BY id DESC LIMIT ?", [*ajanlar, n])
+# 10 Kas: Arşiv sayfası her istekte her tabloda COUNT(*) yapıyordu: satır kimliksiz (WITHOUT ROWID) mum 11,9 M satır 48 sn,
+# hl_dolum 3,4 M 12 sn -> sayfa 60–70 sn (panel zaman aşımı 20 sn). Artık satır kimlikli tablolar max(rowid) (anlık, arşiv
+# yalnız eklenir) ile, satır kimliksizler arka planda en çok 6 saatte bir sayılıp önbellekten gösterilir.
+_ARSIV_SAYIM: dict[str, tuple[int, float]] = {}
+_ARSIV_KILIT = threading.Lock()
+ARSIV_SAYIM_SN = 6 * 3600
 
 
-_ILERI: tuple | None = None                            # ileri test özeti önbelleği (60 sn)
+def _arsiv_say_arkada(m, tablolar: list[str]):
+    if not tablolar or not _ARSIV_KILIT.acquire(blocking=False):
+        return
+
+    def hesapla():
+        try:
+            c = m.arsiv.thread(ro=True)
+            try:
+                for t in tablolar:
+                    _ARSIV_SAYIM[t] = (int(c.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]), time.time())
+            finally:
+                c.close()
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            _ARSIV_KILIT.release()
+    threading.Thread(target=hesapla, daemon=True, name="arsiv_sayim").start()
+
+
+def arsiv_tablolari(m) -> list[dict]:
+    out, eski = [], []
+    for r in m.arsiv.q("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"):
+        ad_ = r["name"]
+        try:
+            out.append({"ad": ad_, "satir": m.arsiv.val(f'SELECT MAX(rowid) FROM "{ad_}"', (), 0) or 0, "yaklasik": True})
+        except Exception:  # noqa: BLE001  # satır kimliksiz tablo
+            n, ts = _ARSIV_SAYIM.get(ad_, (None, 0.0))
+            if time.time() - ts > ARSIV_SAYIM_SN:
+                eski.append(ad_)
+            out.append({"ad": ad_, "satir": n, "yaklasik": False, "sayim_ts": ts or None})
+    _arsiv_say_arkada(m, eski)
+    return out
+
+
+_ILERI: tuple | None = None                            # ileri test özeti önbelleği (5 dk)
+_ILERI_KILIT = threading.Lock()
+
+
+def _ileri_ozet(m) -> dict:
+    """29 Eki: ileri test (89 bin gölge + bootstrap, ~5 sn) istek yolunda hesaplanıyordu; Lab odası 20 sn'de zaman aşımına
+    düşüyordu. Artık arka planda tek iş parçacığıyla yenilenir, sayfa elindeki son sonucu hemen gösterir."""
+    global _ILERI
+
+    def hesapla():
+        global _ILERI
+        try:
+            from . import ileri_test as IT
+            c = m.db.thread(ro=True)
+            try:
+                r = IT.degerlendir(c)
+            finally:
+                c.close()
+            r["olcutler"] = [[a, bool(b)] for a, b in r.get("olcutler") or []]
+            _ILERI = (time.time(), r)
+        except Exception as e:  # noqa: BLE001
+            _ILERI = (time.time(), {"hata": str(e)[:120]})
+        finally:
+            _ILERI_KILIT.release()
+
+    if (not _ILERI or time.time() - _ILERI[0] > 300) and _ILERI_KILIT.acquire(blocking=False):
+        threading.Thread(target=hesapla, name="ileri_test", daemon=True).start()
+    return _ILERI[1] if _ILERI else {"hata": "hesaplanıyor (birkaç saniye)"}
+
+
+_ESIK: tuple | None = None                             # eşik takibi önbelleği (10 dk)
+_ESIK_KILIT = threading.Lock()
+
+
+def esik_ozet(m) -> dict:
+    """1 Kas: spot alım eşiği takibi (etre2/esik_takip.py) — ileri test gibi arka planda, istek yolunu bekletmez.
+    Ön kayıt etiketi 'KÂRLI ADAY'a geçen hücre bir kez olay (sistem, önem 2 -> Telegram bülteni) yazar."""
+    global _ESIK
+
+    def hesapla():
+        global _ESIK
+        try:
+            from . import esik_takip as ET
+            c = m.db.thread(ro=True)
+            try:
+                r = ET.ikisi(c)
+            finally:
+                c.close()
+            _ESIK = (time.time(), r)
+            aday = sorted(f"{h['ad']} / likidite {h['lik']}" for h in r["pencere"]["hucreler"]
+                          if h["etiket"] == "KÂRLI ADAY")
+            eski = m.db.meta("esik_aday") or []
+            yeni = [a for a in aday if a not in eski]
+            if yeni:
+                m.db.olay("sistem", "Eşik takibi: " + ", ".join(yeni) + " bandı ön kayıt ölçütlerini geçti (KÂRLI ADAY)."
+                          " Canlı eşik değişmedi; karar senin.", taraf="spot", onem=2)
+            if aday != eski:
+                m.db.meta_yaz("esik_aday", aday)
+        except Exception as e:  # noqa: BLE001
+            _ESIK = (time.time(), {"hata": str(e)[:120]})
+        finally:
+            _ESIK_KILIT.release()
+
+    if (not _ESIK or time.time() - _ESIK[0] > 600) and _ESIK_KILIT.acquire(blocking=False):
+        threading.Thread(target=hesapla, name="esik_takip", daemon=True).start()
+    return _ESIK[1] if _ESIK else {"hata": "hesaplanıyor (birkaç saniye)"}
+
+
+_KOLC: tuple | None = None                             # kaldıraç ölçümü önbelleği (10 dk)
+_KOLC_KILIT = threading.Lock()
+
+
+def kal_olcum_ozet(m) -> dict:
+    """2 Kas: kaldıraç işlem ölçümü (inanç × büyüklük, etre2/kal_olcum.py) + uzlaşı (lab n6_h12 ve ana masa) — arka planda."""
+    global _KOLC
+
+    def hesapla():
+        global _KOLC
+        try:
+            from . import kal_olcum as KO
+            c = m.db.thread(ro=True)
+            try:
+                r = KO.ikisi(c)
+                u = c.execute("SELECT COUNT(*), AVG(sonuc), SUM(sonuc>0) FROM lab_sonuc WHERE taraf='kaldirac_uzlasi'"
+                              " AND kol='n6_h12' AND sonuc IS NOT NULL").fetchone()
+                a = c.execute("SELECT COUNT(*), SUM(pnl), AVG(sonuc_pct) FROM pozisyon WHERE taraf='kaldirac' AND defter='ana'"
+                              " AND trader_id=0 AND durum='kapali'").fetchone()
+                ac = c.execute("SELECT COUNT(*) FROM pozisyon WHERE taraf='kaldirac' AND defter='ana' AND trader_id=0"
+                               " AND durum='acik'").fetchone()
+            finally:
+                c.close()
+            r["uzlasi"] = {"lab_n": u[0] or 0, "lab_ort": u[1], "lab_w": u[2] or 0,
+                           "ana_n": a[0] or 0, "ana_pnl": a[1] or 0.0, "ana_ort": a[2], "ana_acik": ac[0] or 0}
+            _KOLC = (time.time(), r)
+        except Exception as e:  # noqa: BLE001
+            _KOLC = (time.time(), {"hata": str(e)[:120]})
+        finally:
+            _KOLC_KILIT.release()
+
+    if (not _KOLC or time.time() - _KOLC[0] > 600) and _KOLC_KILIT.acquire(blocking=False):
+        threading.Thread(target=hesapla, name="kal_olcum", daemon=True).start()
+    return _KOLC[1] if _KOLC else {"hata": "hesaplanıyor (birkaç saniye)"}
 
 
 def _lider_takip(m) -> dict:
@@ -86,14 +226,6 @@ def oda_verisi(m, kod: str, q: dict) -> dict:
         v = kesif_verisi(m)
         v["lider_takip"] = _lider_takip(m)
         return v
-    if kod == "makam":
-        return {"spot": m.kasa.ozet("spot"), "kaldirac": m.kasa.ozet("kaldirac"),
-                "bugun": {t: m.kasa.bugun(t) for t in ("spot", "kaldirac")},
-                "kadro": {t: m.kadro[t].son_ozet for t in ("spot", "kaldirac")},
-                "konsey": m.db.q("SELECT id, ts, ajan, baslik, durum, karar_notu, kaynak FROM oneri ORDER BY id DESC LIMIT 8"),
-                "cekim": m.kasa.bekleyen_cekimler(), "notlar": _notlar(m, "patron", "finans", "risk", n=8),
-                "mod": {t: m.ayar.get(f"genel.mod_{t}") for t in ("spot", "kaldirac")},
-                "durdur": {t: m.ayar.get(f"genel.durdur_{t}") for t in ("spot", "kaldirac")}}
     if kod == "sekreterlik":
         kurallar = m.ayar.kurallar()
         gruplar = {}
@@ -103,7 +235,7 @@ def oda_verisi(m, kod: str, q: dict) -> dict:
         for r in rows:
             r["oylar"] = json.loads(r["oylar"] or "{}")
             r["degisiklik"] = json.loads(r["degisiklik"] or "{}")
-        return {"kurallar": gruplar, "konsey": rows, "notlar": _notlar(m, "sekreter")}
+        return {"kurallar": gruplar, "konsey": rows}
     if kod == "finans":
         ornek = [(k, m.kasa.islem_usd(k)) for k in (200, 500, 1000, 2000, 5000, 10000, 20000)]
         return {"spot": m.kasa.ozet("spot"), "kaldirac": m.kasa.ozet("kaldirac"),
@@ -111,7 +243,7 @@ def oda_verisi(m, kod: str, q: dict) -> dict:
                 "egri": ornek, "kira": m.kasa.kira_geliri("spot"),
                 "cekimler": m.db.q("SELECT * FROM cekim ORDER BY id DESC LIMIT 20"),
                 "hareket": m.db.q("SELECT * FROM kasa_hareket ORDER BY id DESC LIMIT 30"),
-                "ana_cuzdan": m.ayar.get("anahtar.ana_cuzdan"), "notlar": _notlar(m, "finans", "risk")}
+                "ana_cuzdan": m.ayar.get("anahtar.ana_cuzdan")}
     if kod == "denetim":
         satirlar = []
         try:
@@ -123,25 +255,18 @@ def oda_verisi(m, kod: str, q: dict) -> dict:
                         satirlar.append(s[:260])
         except OSError:
             pass
-        d = m.ajanlar.kod["denetci"].saglik() if m.ajanlar else {}
-        return {"saglik": d, "izleyici": [m.izleyici_oda.durum(), m.izleyici_aday.durum(), m.pump_akis.durum()], "hl": m.kal_izle.durum_ozet(),
-                "fomo": m.fomo.durum(), "kayit": satirlar[-40:], "notlar": _notlar(m, "denetci")}
+        d = m.saglik()
+        return {"saglik": d, "rpc3": bool(m.ayar.get("anahtar.rpc3_http")), "izleyici": [m.izleyici_oda.durum(), m.izleyici_aday.durum(), m.pump_akis.durum()], "hl": m.kal_izle.durum_ozet(),
+                "fomo": m.fomo.durum(), "kayit": satirlar[-40:]}
     if kod == "haberlesme":
         gonderilen = m.db.q("SELECT ts, tur, taraf, metin FROM olay WHERE tg=1 ORDER BY id DESC LIMIT 30")
         return {"aktif": bool(m.ayar.get("telegram.aktif")), "token": bool(m.ayar.get("anahtar.telegram_token")),
                 "saatlik": m.haberci.api.saatlik() if m.haberci else 0, "son": gonderilen,
-                "son_durum": m.db.meta("tg_son_durum", 0), "ayar": m.ayar["telegram"], "notlar": _notlar(m, "haberci")}
+                "son_durum": m.db.meta("tg_son_durum", 0), "ayar": m.ayar["telegram"]}
     if kod == "arsiv":
-        tablolar = []
-        for r in m.arsiv.q("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"):
-            try:
-                n = m.arsiv.val(f'SELECT COUNT(*) FROM "{r["name"]}"', (), 0)
-            except Exception:  # noqa: BLE001
-                n = None
-            tablolar.append({"ad": r["name"], "satir": n})
-        return {"tablolar": tablolar, "gunluk": m.arsiv.q("SELECT gun, tur FROM gunluk ORDER BY gun DESC LIMIT 30"),
+        return {"tablolar": arsiv_tablolari(m), "gunluk": m.arsiv.q("SELECT gun, tur FROM gunluk ORDER BY gun DESC LIMIT 30"),
                 "raf": m.arsiv.q("SELECT * FROM raf ORDER BY gun DESC LIMIT 40"),
-                "gecis": m.db.meta("gecis"), "notlar": _notlar(m, "arsivci")}
+                "gecis": m.db.meta("gecis")}
     if kod in ("spot_oda", "kaldirac_oda"):
         taraf = "spot" if kod == "spot_oda" else "kaldirac"
         uye = _kadro_listesi(m, taraf, ("oda", "deneme"), 20)
@@ -174,14 +299,15 @@ def oda_verisi(m, kod: str, q: dict) -> dict:
         gec = [r["gecikme_sn"] for r in acilan if r["gecikme_sn"] is not None]
         kay = [r["kayma_pct"] for r in acilan if r["kayma_pct"] is not None]
         km = m.db.one("SELECT metrik FROM model WHERE ajan=? AND ad='kollar'", (f"{taraf}_masa",))
+        # 10 Kas: '+s.taraf' taraf indeksini devre dışı bırakır -> en yeni satırdan geriye yürüyüp 40'ta durur (5–24 sn -> 0,01 sn)
         return {"durum": d, "kararlar": _kararlar(m, taraf),
                 "bant": {"ust": m.ayar.get(f"{taraf}.bant_ust_pct"), "alt": m.ayar.get(f"{taraf}.bant_alt_pct")},
                 "son": m.db.q("SELECT s.alinan_ts, s.sembol, s.varlik, s.usd, s.karar, s.karar_neden, t.ad FROM sinyal s"
-                              " LEFT JOIN trader t ON t.id=s.trader_id WHERE s.taraf=? AND s.karar IS NOT NULL AND"
+                              " LEFT JOIN trader t ON t.id=s.trader_id WHERE +s.taraf=? AND s.karar IS NOT NULL AND"
                               " s.karar<>'v1' ORDER BY s.id DESC LIMIT 40", (taraf,)),
                 "yurutme": {"n": len(acilan), "gecikme_med": st.median(gec) if gec else None,
                             "kayma_med": st.median(kay) if kay else None},
-                "kollar": json.loads((km or {}).get("metrik") or "{}"), "notlar": _notlar(m, f"{taraf}_masa")}
+                "kollar": json.loads((km or {}).get("metrik") or "{}")}
     if kod in ("lab_spot", "lab_kaldirac"):
         taraf = "spot" if kod == "lab_spot" else "kaldirac"
         say = Counter(t["durum"] for t in m.kayit.liste(taraf))
@@ -193,27 +319,15 @@ def oda_verisi(m, kod: str, q: dict) -> dict:
         gun = m.db.one("SELECT COUNT(*) n, AVG(MAX(-1.0, MIN(3.0, sonuc))) ort FROM lab_sonuc WHERE taraf=? AND kol='ana' AND cikis_ts>=?"
                        " AND kaynak<>'gecmis'", (taraf, time.time() - 86400))      # canlı gölge (geçmiş doldurma hariç)
         kol = m.spot_lab.kol_ozet() if taraf == "spot" else {}
-        ileri = None
-        if taraf == "spot":
-            global _ILERI
-            if not _ILERI or time.time() - _ILERI[0] > 60:
-                try:
-                    from . import ileri_test as IT
-                    r = IT.degerlendir(m.db)
-                    r["olcutler"] = [[a, bool(b)] for a, b in r.get("olcutler") or []]
-                    _ILERI = (time.time(), r)
-                except Exception as e:  # noqa: BLE001
-                    _ILERI = (time.time(), {"hata": str(e)[:120]})
-            ileri = _ILERI[1]
+        ileri = _ileri_ozet(m) if taraf == "spot" else None
+        esik = esik_ozet(m) if taraf == "spot" else None
+        kolc = kal_olcum_ozet(m) if taraf == "kaldirac" else None
         return {"taraf": taraf, "sayim": dict(say), "ust": _kadro_listesi(m, taraf, ("izleniyor", "aday", "oda", "deneme"), 60),
                 "agirlik": m.kadro[taraf].agirlik(), "onsel": PU.ONSEL[taraf],
                 "model": {"metrik": json.loads((mdl or {}).get("metrik") or "{}"), "ts": (mdl or {}).get("ts")},
-                "son": son, "acik_golge": acik, "gun": gun, "esik": m.kadro[taraf].esik, "kollar": kol,
-                "params": PU.SPOT_P if taraf == "spot" else PU.KAL_P, "notlar": _notlar(m, f"lab_{taraf}"), "ileri": ileri}
-    if kod == "koridor":
-        return {"olay": m.db.q("SELECT ts, taraf, metin FROM olay WHERE tur='kadro' AND onem>=3 ORDER BY id DESC LIMIT 40"),
-                "izleyici": [m.izleyici_oda.durum(), m.izleyici_aday.durum(), m.pump_akis.durum()], "fomo": m.fomo.durum(),
-                "notlar": _notlar(m, "gozcu", "cayci")}
+                "son": son, "acik_golge": acik, "gun": gun, "kollar": kol,
+                "params": PU.SPOT_P if taraf == "spot" else PU.KAL_P, "ileri": ileri, "esik": esik,
+                "kal_olcum": kolc}
     raise KeyError(kod)
 
 

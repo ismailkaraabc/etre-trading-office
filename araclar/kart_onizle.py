@@ -1,19 +1,66 @@
-import time, random
-from etre2.gorsel import kart as _K
-ciz_kart = lambda *a, **k: _K.ciz_kart(*a, **k)
-now=time.time(); r=random.Random(3)
-def seri(b): 
-    v=b; out=[]
-    for i in range(300):
-        v*=1+r.gauss(0.0008,0.01); out.append([now-7*86400+i*2016, v])
-    return out
-def kasa(t, u, sol, pc): return {"toplam_usd":u,"toplam":sol,"kar_zarar_pct":pc,"mod":"sim"}
-sp={"taraf":"spot","mod":"sim","kasa":kasa("spot",231.4,2.214,0.106),"sol_usd":104.5,"seri":seri(209),
- "acik":[{"sembol":s,"trader":t,"yas":r.randint(60,30000),"sonuc":r.uniform(-0.3,0.9),"deger_usd":r.uniform(3,15),"ana_para":r.random()<0.3,"deneme":r.random()<0.2} for s,t in [("BONK2","Cented"),("PEPEGPT","fauni"),("WIF420","bystevenr"),("MOODENG","glabuz"),("CHILLGUY","jakeyPRMR")]],
- "kapali":[{"sembol":s,"trader":t,"sonuc":x,"pnl_usd":x*5.4,"neden":n,"sure":r.randint(300,20000)} for s,t,x,n in [("GOAT","fauni",0.62,"ana para alındı"),("ZEREBRO","Cented",-0.37,"stop"),("FARTCOIN","glabuz",0.08,"trader sattı"),("AI16Z","bystevenr",-0.11,"süreli stop"),("POPCAT","jakeyPRMR",1.4,"3x kâr satışı")]],
- "bugun":{"acilan":23,"n":19,"pnl":0.031},"oda":{"n":17,"deneme":0,"aday":32,"max":20},"durdur":False}
-kl={"taraf":"kaldirac","mod":"sim","kasa":kasa("k",214.9,2.056,0.028),"sol_usd":104.5,"seri":seri(209),
- "acik":[{"sembol":c,"yon":y,"kaldirac":l,"trader":t,"yas":r.randint(600,90000),"sonuc":r.uniform(-0.4,0.6),"teminat":5.4,"upnl":r.uniform(-2,3)} for c,y,l,t in [("BTC","long",5,"0x3cc5…8d2"),("ETH","short",3,"Brussa"),("HYPE","long",4,"moisy")]],
- "kapali":[{"sembol":c,"trader":t,"sonuc":x,"pnl_usd":x*5.4,"neden":n,"sure":r.randint(3000,90000),"yon":y} for c,y,t,x,n in [("SOL","long","Brussa",0.33,"trader kapattı"),("BTC","short","0x39a2…da3",-0.21,"süreli stop"),("XRP","long","moisy",0.12,"zirveden düşüş")]],
- "bugun":{"acilan":6,"n":4,"pnl":3.1},"oda":{"n":11,"deneme":2,"aday":44,"max":20},"durdur":False}
-open("veri/onizleme/kart.png","wb").write(ciz_kart({"ts":now,"sol_usd":104.5,"spot":sp,"kaldirac":kl}))
+"""Telegram kartlarını canlı veritabanının KOPYASIYLA çizer (motoru etkilemez). Çıktı veri/onizleme/.
+Kullanım: .venv\\Scripts\\python -X utf8 araclar\\kart_onizle.py"""
+from __future__ import annotations
+
+import shutil
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+
+KOK = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(KOK))
+
+from etre2 import durum as DR  # noqa: E402
+from etre2.ayar import Ayar  # noqa: E402
+from etre2.db import DB, SEMA  # noqa: E402
+from etre2.gorsel.bulten import ciz_bulten  # noqa: E402
+from etre2.gorsel.kart import ciz_kart  # noqa: E402
+from etre2.kasa import Kasa  # noqa: E402
+from etre2.trader import Kayit  # noqa: E402
+
+
+class Fiyat:
+    def __init__(self, db):
+        self.db, self.bilgi = db, {}
+
+    def sol_usd_hizli(self):
+        return float(self.db.meta("son_sol_usd", 0) or 0) or 150.0
+
+    def token(self, mint):
+        return self.db.one("SELECT * FROM token WHERE mint=?", (mint,)) or {}
+
+
+class M:
+    def __init__(self, yol):
+        self.ayar = Ayar(KOK / "settings.json")
+        self.db = DB(yol, SEMA)
+        self.fiyat = Fiyat(self.db)
+        self.kasa = Kasa(self.ayar, self.db, self.fiyat)
+        self.kayit = Kayit(self.db)
+
+
+def main():
+    cik = KOK / "veri" / "onizleme"
+    cik.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
+        kopya = Path(td) / "k.db"
+        kaynak = sqlite3.connect(f"file:{KOK / 'veri' / 'etre2.db'}?mode=ro", uri=True)
+        hedef = sqlite3.connect(kopya)
+        kaynak.backup(hedef)
+        kaynak.close()
+        hedef.close()
+        m = M(kopya)
+        veri = DR.tum(m) if hasattr(m, "x") else {"ts": None, "spot": DR.taraf_durum(m, "spot"),
+                                                 "kaldirac": DR.taraf_durum(m, "kaldirac"), "sol_usd": m.fiyat.sol_usd_hizli()}
+        (cik / "kart.png").write_bytes(ciz_kart(veri))
+        olay = m.db.q("SELECT * FROM olay WHERE tur IN ('acilis','kapanis','kismi') AND taraf='spot' ORDER BY id DESC LIMIT 4")
+        png = ciz_bulten(olay[::-1], m.kayit, "önizleme")
+        if png:
+            (cik / "bulten.png").write_bytes(png)
+        m.db.kapat()
+    print("yazıldı:", cik)
+
+
+if __name__ == "__main__":
+    main()

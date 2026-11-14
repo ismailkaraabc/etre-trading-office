@@ -52,6 +52,9 @@ class SahteFiyat:
     async def ondalik(self, mint):
         return 6, "Tokenkeg"
 
+    async def guvenlik(self, mint):
+        return list(getattr(self, "risk", {}).get(mint, []))
+
     def token(self, mint):
         return {}
 
@@ -92,7 +95,8 @@ class SahteYurutucu:
         return self.db.ekle("islem", dict(pozisyon_id=pid, ts=time.time(), tur=tur, gercek=1, imza=f"imza{pid}{tur}",
                                           durum=durum, ham=ham))
 
-    async def alim(self, mint, sol, pid=None):
+    async def alim(self, mint, sol, pid=None, min_cikis=None):
+        self.min_cikis = min_cikis
         if self.alim_sonuc == "hata":                     # gönderildi, sonra okuma hatası
             self._tx("tx_alim", pid, "gonderiliyor")
             raise RuntimeError("rpc tx okunamadı")
@@ -101,11 +105,14 @@ class SahteYurutucu:
             return {"durum": "tamam", "islem_id": self._tx("tx_alim", pid, "tamam", d), "sonuc": d}
         return {"durum": "belirsiz", "islem_id": self._tx("tx_alim", pid, "belirsiz")}
 
-    async def satim(self, mint, miktar, sol_tahmin, pid=None, kat=1.0):
+    async def satim(self, mint, miktar, sol_tahmin, pid=None, kat=1.0, kayma_bps=None, birim=None):
         self.satis.append(pid)
         if self.satim_sonuc == "iptal":                   # gönderildi, sonra motor yeniden başlatıldı
             self._tx("tx_satim", pid, "gonderiliyor")
             raise asyncio.CancelledError()
+        if self.satim_sonuc == "hata":                    # 11 Kas: gönderildi, sonra sıradan hata (RPC okuma)
+            self._tx("tx_satim", pid, "gonderiliyor")
+            raise RuntimeError("rpc okunamadı")
         if self.satim_sonuc == "tamam":
             d = {"miktar": 1000.0, "sol": 0.05 - 0.0001, "ucret": 0.0001, "kalan": 0.0, "imza": "s"}
             return {"durum": "tamam", "islem_id": self._tx("tx_satim", pid, "tamam", d), "sonuc": d}
@@ -163,9 +170,15 @@ async def main():
         await m.spot_masa._sat(p, 1.0, "fiyat_yok", 0.0, SOL)
         ok(m.db.one("SELECT durum FROM pozisyon WHERE id=?", (p["id"],))["durum"] == "acik", "geçici hata: pozisyon açık kaldı")
         m.jup.hata = TeklifHata("rota yok")
-        await m.spot_masa._sat(p, 1.0, "fiyat_yok", 0.0, SOL)
+        await m.spot_masa._sat(p, 1.0, "stop", 0.001, SOL)          # 10 Kas: fiyat bilinse de teklifsiz "orta fiyattan satış" yok
         q = m.db.one("SELECT * FROM pozisyon WHERE id=?", (p["id"],))
-        ok(q["durum"] == "kapali" and (q["gelen"] or 0) == 0, "rota yok: sıfır gelirle kapandı")
+        dj = json.loads(q["durum_json"] or "{}")
+        ok(q["durum"] == "acik" and dj.get("rota_yok_ts"), "rota yok: hemen sıfırlanmaz, sayaç başlar")
+        dj["rota_yok_ts"] -= 1801
+        m.db.guncelle("pozisyon", q["id"], {"durum_json": dj})
+        await m.spot_masa._sat(q, 1.0, "fiyat_yok", 0.0, SOL)
+        q = m.db.one("SELECT * FROM pozisyon WHERE id=?", (p["id"],))
+        ok(q["durum"] == "kapali" and (q["gelen"] or 0) == 0 and q["cikis_neden"] == "satilamaz", "rota 30 dk yok: sıfır gelirle 'satilamaz' kapandı")
         m.jup.hata = None
 
         # ---------------- 3) gerçek mod: belirsiz satış varken ikinci satış gönderilmez, mutabakatla uygulanır
@@ -190,6 +203,22 @@ async def main():
         ok(pc["durum"] == "kapali" and abs(pc["gelen"] - 0.05) < 1e-9, f"mutabakatla kapandı, brüt gelen ({pc['gelen']})")
         beklenen = 0.05 - pc["maliyet"] - pc["ucret"]
         ok(abs(pc["pnl"] - beklenen) < 1e-9 and abs(pc["ucret"] - 0.0002) < 1e-9, "satış ücreti bir kez sayıldı")
+
+        # ---------------- 3b) 11 Kas: gönderim sonrası sıradan hata -> bekleyen satış izi korunur, sayaç artar, ikinci satış yok
+        m.fiyat.px["H"] = 0.001
+        await m.spot_masa.sinyal(sinyal(m, t, "H", "h1"), t, True)
+        ph = m.db.one("SELECT * FROM pozisyon WHERE varlik='H' AND gercek=1")
+        n0 = len(m.yurutucu.satis)
+        m.yurutucu.satim_sonuc = "hata"
+        await m.spot_masa._sat(ph, 1.0, "stop", 0.0007, SOL)
+        djh = json.loads(m.db.one("SELECT durum_json FROM pozisyon WHERE id=?", (ph["id"],))["durum_json"])
+        ok((djh.get("bekleyen_satis") or {}).get("tx") and djh.get("satis_hata_n") == 1,
+           f"hata sonrası iz korundu ve sayaç 1 ({sorted(djh)})")
+        djh["satis_hata_ts"] = 0                                  # bekleme dolmuş olsun
+        m.db.guncelle("pozisyon", ph["id"], {"durum_json": djh})
+        await m.spot_masa._sat(ph, 1.0, "stop", 0.0007, SOL)
+        ok(len(m.yurutucu.satis) == n0 + 1, "iz varken ikinci satış gönderilmedi")
+        m.yurutucu.satim_sonuc = "belirsiz"
 
         # ---------------- 4) çökme: gönderilmiş ama sonuçlanmamış alım ('aciliyor') kurtarılır; gönderilmemiş iptal
         eski = time.time() - MS.YARIM_SN - 5
@@ -285,6 +314,26 @@ async def main():
         await m.spot_masa.izle()
         q = m.db.one("SELECT durum, cikis_neden FROM pozisyon WHERE id=?", (pt["id"],))
         ok(q["durum"] == "kapali" and q["cikis_neden"] == "stop", "teklif de düşükse stop çalıştı")
+
+        # ---------------- 7d) rug koruması: riskli token ve geri satılamayan token alınmaz (2 Kas)
+        for k in ("R1", "R2", "R3"):
+            m.fiyat.px[k] = 0.001
+        m.fiyat.risk = {"R1": ["kalici_temsilci", "mint_yetkisi"], "R3": ["mint_yetkisi"]}
+        s1 = sinyal(m, t2, "R1", "r1")
+        await m.spot_masa.sinyal(s1, t2, True)
+        ok(m.db.val("SELECT karar_neden FROM sinyal WHERE id=?", (s1["id"],)) == "riskli_token", "kalıcı temsilcili token atlandı")
+        m.jup.satis_px["R2"] = 0.0005                  # geri satış yarı fiyatına: gidiş-dönüş −%50
+        s2 = sinyal(m, t2, "R2", "r2")
+        await m.spot_masa.sinyal(s2, t2, True)
+        ok(m.db.val("SELECT karar_neden FROM sinyal WHERE id=?", (s2["id"],)) == "satilamaz", "geri satılamayan token atlandı")
+        m.jup.satis_px["R3"] = 0.00099                 # normal havuz
+        s3 = sinyal(m, t2, "R3", "r3")
+        await m.spot_masa.sinyal(s3, t2, True)
+        ok(m.db.val("SELECT karar FROM sinyal WHERE id=?", (s3["id"],)) == "acildi", "yalnız mint yetkili (etiket) token açıldı")
+        from etre2.fiyat import risk_bayraklari
+        ok(risk_bayraklari({"mintAuthority": "X", "extensions": [{"extension": "permanentDelegate", "state": {"delegate": "D"}},
+                            {"extension": "transferHook", "state": {"programId": None}}]}) == ["mint_yetkisi", "kalici_temsilci"],
+           "bayrak ayrıştırma (boş kanca bayrak değil)")
 
         # ---------------- 8) yardımcılar
         g, u = MS._gercek_satis({"sol": 0.0499, "ucret": 0.0001})

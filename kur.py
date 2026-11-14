@@ -47,15 +47,16 @@ def kisayol():
 
 def v1_kapat():
     """v1'i durdur: bakım dosyaları -> süreçleri kapat -> kısayolları arşive taşı."""
+    # 12 Kas: v1 klasörleri (fomokiller, EtreV1_Arsiv) silindi; yalnız hâlâ duran v1 klasörüne bakım dosyası yazılır
     arsiv = FOMBOT / "EtreV1_Arsiv" / "kisayollar"
-    arsiv.mkdir(parents=True, exist_ok=True)
-    (FOMBOT / "etre" / "data").mkdir(parents=True, exist_ok=True)
-    (FOMBOT / "etre" / "data" / "motor_durdur.txt").write_text("v2'ye geçildi (19 Ekim 2026)", encoding="utf-8")
-    (FOMBOT / "fomokiller" / "data" / "motor_durdur.txt").write_text("v2'ye geçildi (19 Ekim 2026)", encoding="utf-8")
+    for v1 in ("etre", "fomokiller"):
+        if (FOMBOT / v1 / "data").is_dir():
+            (FOMBOT / v1 / "data" / "motor_durdur.txt").write_text("v2'ye geçildi (19 Ekim 2026)", encoding="utf-8")
     for k in _klasorler().values():
         for lnk in list(k.glob("*.lnk")):
             n = lnk.name.lower()
             if ("etre" in n and "v2" not in n) or "fomokiller" in n:
+                arsiv.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(lnk), str(arsiv / f"{k.name}_{lnk.name}"))
                 print("taşındı:", lnk)
     desen = ["FomBot\\fomokiller\\supervisor.py", "FomBot\\etre\\calistir.py", "FomBot\\etre\\EtreOfis.pyw",

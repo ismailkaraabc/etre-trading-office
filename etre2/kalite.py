@@ -8,6 +8,7 @@ kalite.tekrar_dk içinde yinelenmez) ve /api/saglik 'kalite' altında gösterili
 Gün sonu özetine bir satır 'lab kalitesi' eklenir (gun_ozeti)."""
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import shutil
@@ -20,13 +21,15 @@ from . import KOK
 log = logging.getLogger("kalite")
 
 UZUN = {"helius", "yedek", "disk"}   # kalıcı koşul: günde bir yinelenir
+IZLEYICI_KOPUK_SN = 600.0            # zincir izleyicisi bu kadar kesintisiz kopuksa 'bağlı değil' uyarısı (açılış aboneliği ~3–5 dk)
 ESIK = {   # ayar kalite.* ile değişir
     "yetim_pct": 10.0,        # son 2 sa lab gölgelerinde kayıp (mutabakat) payı
     "yetim_min_n": 30,
     "kayma_pct": 5.0,         # lab giriş kayması medyanı (bizim fiyat / trader fiyatı − 1)
     "gecikme_sn": 20.0,       # pump akışı: tüm bacaklar bunun üstündeyse
     "gecikme_tek_sn": 60.0,   # pump akışı: tek bacak bunun üstündeyse
-    "kopma_saat": 60,         # pump akışı saatlik beklenmedik kopma (bilinçli yenileme hariç, 28 Eki)
+    "kopma_saat": 450,        # pump akışı saatlik beklenmedik kopma. 10 Kas: 60 -> 450 (herkese açık uçta olağan düzey 130–350/sa;
+    #                           eşik her saat Telegram'a uyarı yolluyordu, gerçek sorun ham gecikme / sessizlik eşiklerinden görünür)
     "sessiz_dk": 15,          # FOMO akışı / pump akışı bu kadar süre mesajsız
     "hata_saat": 20,
     "takilma_sn": 5.0,
@@ -47,7 +50,12 @@ def kontrol(d: dict, esik: dict | None = None) -> list[tuple[str, str]]:
     if k is not None and k > E["kayma_pct"]:
         u.append(("kayma", f"lab giriş kayması medyan +%{k:.1f} (eşik %{E['kayma_pct']:.0f}): akış geç ya da fiyat kaynağı bayat"))
     p = d.get("pump") or {}
-    ham = p.get("ham_akis") or {}
+    ham_tum = p.get("ham_akis") or {}
+    # 12 Kas: FOMO aktarıcı bacağı küçük ve hızlı; pump bacaklarının gecikme uyarısını gizlemesin, ayrı denetlenir
+    ham = {a: v for a, v in ham_tum.items() if not a.startswith("fomo")}
+    fomo = {a: v for a, v in ham_tum.items() if a.startswith("fomo")}
+    if fomo and max(fomo.values()) > E["gecikme_sn"]:
+        u.append(("fomo_zincir_gecikme", f"FOMO zincir bacağı geride ({', '.join(f'{a} {v:.0f} sn' for a, v in fomo.items())})"))
     if ham:
         if min(ham.values()) > E["gecikme_sn"]:
             u.append(("pump_gecikme", f"pump akışı tüm bacaklarda geride (ham gecikme {', '.join(f'{a} {v:.0f} sn' for a, v in ham.items())})"))
@@ -80,6 +88,11 @@ def kontrol(d: dict, esik: dict | None = None) -> list[tuple[str, str]]:
         u.append(("disk", f"diskte {d['disk_gb']:.1f} GB kaldı"))
     if d.get("helius_kota"):
         u.append(("helius", "Helius kotası dolu: ana oda izleme ve RPC yedek sağlayıcıda"))
+    # 10 Kas: çöken uzun ömürlü görev (akış, izleyici, Telegram) yalnız günlüğe yazılıyordu; motor "çalışıyor" görünürken sinyal dururdu
+    for ad in d.get("coken") or []:
+        u.append((f"gorev_{ad}", f"'{ad}' görevi çöktü ve çalışmıyor (motor yeniden başlatılmalı)"))
+    if d.get("hl_poll_durdu"):
+        u.append(("hl_poll", "Hyperliquid yoklaması 10 dakikadır ilerlemiyor (kaldıraç sinyali gelmiyor)"))
     return u
 
 
@@ -142,7 +155,15 @@ class Kalite:
                     "dusen": p.get("dusen") or 0, "sessiz_dk": (now - son) / 60 if son else None,
                     "gecikme_medyan": p.get("gecikme_medyan"), "cift": p.get("cift")}
         dene("pump", pump)
-        dene("izleyici", lambda: {"oda": m.izleyici_oda.durum().get("bagli"), "aday": m.izleyici_aday.durum().get("bagli")})
+        # 12 Kas: 'bağlı değil' ancak IZLEYICI_KOPUK_SN'dir kesintisiz kopuksa uyarıdır. Aday izleyici her açılışta ~345 cüzdana
+        # tek tek abone olur (~3–5 dk) ve o sürede bağlı görünmez; her yeniden başlatma yanlış alarm üretiyordu.
+        def izleyici():
+            out = {}
+            for ad, iz in (("oda", m.izleyici_oda), ("aday", m.izleyici_aday)):
+                d_ = iz.durum()
+                out[ad] = bool(d_.get("bagli")) or (d_.get("kopuk_sn") or 0) < IZLEYICI_KOPUK_SN
+            return out
+        dene("izleyici", izleyici)
 
         def fomo():
             f = m.fomo.durum()
@@ -150,7 +171,7 @@ class Kalite:
             return {"bagli": f.get("bagli"), "sessiz_dk": (now - son) / 60 if son else None, "alarm": f.get("alarm")}
         dene("fomo", fomo)
         dene("hl_ws", lambda: m.kal_izle.durum_ozet().get("ws_bagli"))
-        dene("hata_saat", lambda: (m.ajanlar.kod["denetci"].saglik() if m.ajanlar else {}).get("hata_saat"))
+        dene("hata_saat", lambda: m.saglik().get("hata_saat"))
         # 28 Eki: yalnız son 10 dk'nın en uzun takılması (en_uzun motor açılışından beri birikiyordu: aynı eski değer
         # her turda yeniden uyarı olarak gidiyordu)
         dene("takilma_sn", lambda: max([g for ts, g in list((getattr(m, "say_bekci", None) or {}).get("son") or ())
@@ -160,10 +181,19 @@ class Kalite:
         dene("helius_kota", lambda: now - float(db.meta("helius_kota_ts") or 0) < 3600)
         dene("helius_bugun", lambda: db.meta("helius_say:" + time.strftime("%Y-%m-%d")) or {})   # 28 Eki: modül başı çağrı
         dene("ram_bos_mb", _ram_bos_mb)
+        dene("coken", lambda: sorted(getattr(m.gorev, "coken", {}) or {}))
+
+        def hl_poll():
+            say = m.kal_izle.say.get("poll", 0)
+            onceki = getattr(self, "_hl_poll", None)
+            self._hl_poll = (now, say) if not onceki or say != onceki[1] else onceki
+            return bool(m.kal_izle.katman) and now - self._hl_poll[0] > 600
+        dene("hl_poll_durdu", hl_poll)
         return d
 
     async def tur(self):
-        d = self.olc()
+        # 2 Kas: ölçüm ayrı iş parçacığında (DB iş parçacığı başına bağlantı); ana döngüde 10–18 sn sürüp motoru donduruyordu
+        d = await asyncio.to_thread(self.olc)
         uy = kontrol(d, {k: self.ayar(k) for k in ESIK})
         d["uyari"] = [a for a, _ in uy]
         self.durum, self.uyarilar = d, uy

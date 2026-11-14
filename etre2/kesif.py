@@ -241,6 +241,11 @@ class Kesif:
                 log.info("FOMO geçmiş %s: %s", t["ad"], str(e)[:80])
                 if "404" in str(e):
                     K.param_guncelle(t["id"], {"fg_ts": now})
+                if any(k in str(e) for k in ("502", "503", "504")):
+                    # 4 Kas: FOMO /users geçmişi 3 Kas 16:00'dan beri 503; tur 20 isteği 3,5 sn arayla boşa deniyordu
+                    # (günde 563 hata, 71 tur × ~96 sn). Servis yoksa tur biter, 20 dk sonra yeniden denenir.
+                    log.info("FOMO geçmiş: servis yanıt vermiyor (%s), tur bitirildi", str(e)[:40])
+                    break
                 continue
             oz = fomo_gecmis_ozet((j or {}).get("trades") or [])
             K.param_guncelle(t["id"], {**oz, "fg_ts": now})     # 24 Eki: yalnız fg_* alanları (puan/param ezilmez)
@@ -270,7 +275,11 @@ class Kesif:
             else:
                 self.m.kayit.param_guncelle(t["id"], {"cuzdan_yok": time.time()})
 
-    def _cuzdan_bagla(self, t: dict, w: str):
+    def _cuzdan_bagla(self, t: dict, w: str, kanit: bool = False):
+        # 6 Kas: yanlış diye çözülmüş cüzdan FOMO profilinden 6 saatte bir geri geliyordu (CT003 3 kez); yalnız imza kanıtı geri bağlar
+        prm = json.loads(t.get("param") or "{}") if t.get("param") else {}
+        if not kanit and any(g.get("cuzdan") == w for g in prm.get("cuzdan_coz_gecmis") or []):
+            return
         try:
             # 24 Eki: çağıranın elindeki (eski olabilecek) param kopyası yazılmaz; yalnız cuzdan_ts birleştirilir
             self.m.kayit.param_guncelle(t["id"], {"cuzdan_ts": time.time()})
@@ -280,7 +289,7 @@ class Kesif:
             self.m.db.x("UPDATE trader SET cuzdan=?, kimlik=? WHERE id=?", (w, w, t["id"]))
         except Exception:  # noqa: BLE001  (kimlik çakışırsa yalnız cüzdan)
             self.m.db.x("UPDATE trader SET cuzdan=? WHERE id=?", (w, t["id"]))
-        self.m.kayit.yenile()
+        self.m.kayit.yenile_tek(t["id"])
 
     async def gecmisler(self, n: int = 4):
         """Geçmişi çekilmemiş, cüzdanı bilinen spot trader'lar (önce aday/oda) -> P3 gecmis_roi."""
@@ -416,8 +425,45 @@ class Kesif:
             prm["dogrula_ts"] = now
             self.m.kayit.param_fark_yaz(t["id"], once, prm)     # 24 Eki: yalnız değişenler (bekleme boyunca kadro yazmış olabilir)
             self.say["hl_dogrula"] += 1
-            for f in dl[-200:]:
-                self.m.arsiv_hl_dolum(a, [f])
+            self.m.arsiv_hl_dolum(a, dl)        # 10 Kas: hepsi (önceden yalnız son 200 dolum: seçim puanı delikli veriden)
+
+    async def hl_dolum_guncelle(self, n: int = 3, sayfa: int = 3):
+        """10 Kas: seçimli kopya (kaldirac/secim.py) trader'ı arşivdeki dolumlardan puanlıyor; canlı beslemesi günde bir, tek
+        sayfa, son 200 dolumdu (800 trader'ın 132'sinde 14 günde sıfır dolum, medyan bayatlık 25 sa). Her turda en bayat n
+        trader'ın dolumları SON ARŞİVLENEN dolumdan itibaren (yoksa secim_gun önce) sayfalanır ve hepsi yazılır.
+        Öncelik: ana masada açık pozisyonu olan + o an seçili trader'lar (1 saatte bir), sonra en uzun süredir güncellenmeyen."""
+        if not self.m.ayar.get("kaldirac.secim_ana"):
+            return
+        now = time.time()
+        son = self._dolum_son = getattr(self, "_dolum_son", {})
+        izl = [t["kimlik"].lower() for t in self.m.kayit.liste("kaldirac", ("izleniyor", "aday", "oda", "deneme")) if t.get("kimlik")]
+        if not izl:
+            return
+        onc = set(getattr(self.m.kal_secim, "secilen", ()) or ())
+        for p in self.m.db.q("SELECT DISTINCT trader_id FROM pozisyon WHERE taraf='kaldirac' AND defter='ana' AND durum='acik'"
+                             " AND trader_id<>0"):
+            t = self.m.kayit.get(p["trader_id"])
+            if t and t.get("kimlik"):
+                onc.add(t["kimlik"].lower())
+        acil = sorted((a for a in izl if a in onc and now - son.get(a, 0) > 3600), key=lambda a: son.get(a, 0))
+        sira = acil + sorted((a for a in izl if a not in acil), key=lambda a: son.get(a, 0))
+        gun = float(self.m.ayar.get("kaldirac.secim_gun") or 14)
+        taban = int((now - gun * 86400) * 1000)
+        for a in sira[:n]:
+            son[a] = now
+            try:
+                bas = max(taban, int(self.m.arsiv.val("SELECT MAX(ts_ms) FROM hl_dolum WHERE adres=?", (a,), 0) or 0) + 1)
+                for _ in range(sayfa):
+                    dl = await self.m.hl.dolumlar(a, bas)
+                    if not dl:
+                        break
+                    self.m.arsiv_hl_dolum(a, dl)
+                    self.say["hl_dolum"] = self.say.get("hl_dolum", 0) + len(dl)
+                    if len(dl) < 2000:
+                        break
+                    bas = max(int(f.get("time") or 0) for f in dl) + 1
+            except Exception:  # noqa: BLE001
+                log.debug("hl_dolum_guncelle %s", a[:10], exc_info=True)
 
     async def kapat(self):
         await self.c.aclose()

@@ -21,6 +21,8 @@ import logging
 import time
 from collections import defaultdict
 
+from . import FOMO_ROLE
+
 import httpx
 
 log = logging.getLogger("eslesme")
@@ -35,6 +37,7 @@ TUTAR_MIN_USD = 20.0   # bundan küçük alarm tutarıyla tutar eşleşmesi aran
 DOGRULA_KACIRMA = {"tutar": 3, "cift": 4, "diger": 4}   # akışın bildirdiği işlemi zincirde art arda bu kadar görmezsek cüzdan çözülür
 HELIUS_TX = "https://api.helius.xyz/v0/addresses/{adres}/transactions"
 ORTAK_TRADER = 3       # bu kadar başka trader'ın penceresinde de görünen cüzdan bağlanmaz (bot / ortak yönlendirici)
+PUMP_BEKLE_SN = 75     # 3 Kas: pump akışı ~30 sn geride; alarm anından bu kadar sonra pencereye bakılır
 
 
 def islemciler(txs: list[dict], mint: str, yon: str, sol_usd: float) -> dict[str, float]:
@@ -104,11 +107,25 @@ class CuzdanEslesme:
         self.c = httpx.AsyncClient(timeout=25)
         self._saat: list[float] = []
         self._calisan = 0
+        self._imza_son: dict[int, float] = {}
         self.say = {"alarm": 0, "incelenen": 0, "bulunan": 0, "pencere_yok": 0, "butce": 0, "tutar": 0, "geriye": 0,
-                    "cozuldu": 0}
+                    "cozuldu": 0, "pump_incelenen": 0, "pump_bos": 0}
 
     def ayar(self, k, v):
         return self.m.ayar.get(f"eslesme.{k}", v)
+
+    def buyuk(self) -> set:
+        """Son 7 günde ≥spot.kopya_min_usd alım yapmış trader kimlikleri (kadro önbelleği; 10 dk)."""
+        now = time.time()
+        o = getattr(self, "_buyuk", None)
+        if o and now - o[0] < 600:
+            return o[1]
+        try:
+            ids = set(self.m.kadro["spot"]._buyuk_alicilar(now, doldur=False))
+        except Exception:  # noqa: BLE001
+            ids = set()
+        self._buyuk = (now, ids)
+        return ids
 
     def uygun(self, t: dict | None) -> bool:
         """Eşleştirme aranacak trader: cüzdansız spot; aday/oda/deneme her zaman; izlenen ise puanı min_puan'ı
@@ -120,10 +137,25 @@ class CuzdanEslesme:
             return True
         if t["durum"] != "izleniyor":
             return False
+        if t["id"] in self.buyuk():                    # 2 Kas: büyük alıcı (havuz kopyasının kaynağı) her zaman
+            return True
         if (t.get("puan") or 0) >= float(self.ayar("min_puan", 45)):
             return True
         prm = json.loads(t.get("param") or "{}") if t.get("param") else {}
         return int(prm.get("_n") or 0) >= 2 and float(prm.get("_ort") or 0) > 0
+
+    def _kural_adayi(self, t: dict | None, usd: float | None) -> bool:
+        """4 Kas: alımın KENDİSİ ana masa kural adayıysa (≥ eslesme.kural_usd, varsayılan en küçük ek bant 1000$) trader'ın
+        puanına bakılmaz. 3 Kas ölçümü: 24 saatte 174 kural adayı FOMO alımı 'geç sinyal' diye atlandı (153'ü cüzdansız
+        119 trader'dan); 22:44–01:00 arasında 42 cüzdansız trader 58 büyük alım yaptı, puan medyanı 40 < 45 eşiği ->
+        eşleştirici bakmadı. Cüzdan bağlanınca aynı alımlar zincirden 1–3 sn'de gelir.
+        4 Kas akşam: kullanıcı 3 Kas sistemine döndü -> eslesme.kural_adayi false (bugün 2 giriş, net −0,059 SOL)."""
+        if (not t or t.get("cuzdan") or not self.ayar("acik", True) or not self.ayar("kural_adayi", True)
+                or t["taraf"] != "spot"):
+            return False
+        if t["durum"] not in ("izleniyor", "aday", "oda", "deneme"):
+            return False
+        return bool(usd) and float(usd) >= float(self.ayar("kural_usd", 1000))
 
     def _butce(self) -> bool:
         now = time.time()
@@ -137,21 +169,58 @@ class CuzdanEslesme:
     def akis(self, a: dict, t: dict | None, usd: float | None = None):
         """motor._akis çağırır: cüzdanı bilinmeyen trader'ın alım/satımı -> canlı inceleme. usd: BU alımın tutarı (motor
         birikimli positionValueUsd'den artışı hesaplar); verilmezse alarmdaki değer."""
-        if not self.uygun(t):
+        if not self.uygun(t) and not self._kural_adayi(t, usd):
             return
         if a.get("txHash") and str(a.get("chain")).lower() == "solana":
-            asyncio.get_running_loop().create_task(self._imzadan(t["id"], a["txHash"], a["tokenAddress"]))
+            # 5 Kas: alarm başına değil trader başına 10 dk'da bir (bağlanınca akışın yeniden gönderdiği 10 bin alarm RPC'yi boğmasın)
+            if time.time() - self._imza_son.get(t["id"], 0) >= 600:
+                self._imza_son[t["id"]] = time.time()
+                asyncio.get_running_loop().create_task(self._imzadan(t["id"], a["txHash"], a["tokenAddress"]))
             return
-        if not self._butce():
-            return
-        self.say["alarm"] += 1
         ts = (a.get("ts") or time.time() * 1000) / 1000
         if usd is None and a.get("alertType") == "buy":
             try:
                 usd = float(a.get("positionValueUsd") or a.get("usdValue") or 0) or None
             except (TypeError, ValueError):
                 usd = None
-        asyncio.get_running_loop().create_task(self._incele(t["id"], a["tokenAddress"], a["alertType"], ts, usd))
+        asyncio.get_running_loop().create_task(self._akis_incele(t["id"], a["tokenAddress"], a["alertType"], ts, usd))
+
+    async def _akis_incele(self, tid: int, mint: str, yon: str, ts: float, usd: float | None):
+        """3 Kas: önce pump akışının kendi penceresi (ücretsiz, kotasız: pump.fun + PumpSwap tokenları); orada kimse
+        yoksa (başka DEX / pencere dışı) eski yol: Helius, saatlik bütçeyle (ücretsiz kota saatte ~4 alarm taşıyor)."""
+        try:
+            # 4 Kas: yalnız pump.fun / PumpSwap tokenı ('pump' sonekli mint; kural adayı alarmların %34'ü) pump penceresini
+            # bekler. Diğerleri 75 sn boşuna bekliyor, sonra Helius yolunda imza sayfaları daha geriye inmek zorunda kalıyordu.
+            if mint.endswith("pump") and await self._pump_incele(tid, mint, yon, ts, usd):
+                return
+        except Exception as e:  # noqa: BLE001
+            log.info("pump eşleştirme %s: %s", mint[:6], e)
+        if not self._butce():
+            return
+        self.say["alarm"] += 1
+        if self.say["alarm"] % 25 == 0:
+            log.info("eşleştirme sayaçları: %s", self.say)
+        await self._incele(tid, mint, yon, ts, usd)
+
+    async def _pump_incele(self, tid: int, mint: str, yon: str, ts: float, usd: float | None) -> bool:
+        pa = getattr(self.m, "pump_akis", None)
+        if pa is None or not self.ayar("pump_pencere", True):
+            return False
+        await asyncio.sleep(max(0.0, ts + PUMP_BEKLE_SN - time.time()))
+        t = self.m.kayit.get(tid)
+        if not t or t.get("cuzdan"):
+            return True
+        ws = await pa.pencere(mint, yon == "buy", ts, PENCERE, usd, self.m.fiyat.sol_usd_hizli() or 0.0)
+        self.say["pump_incelenen"] += 1
+        if not ws:
+            self.say["pump_bos"] += 1
+        if self.say["pump_incelenen"] % 10 == 1:           # boş pencereler de sayılır (yol çalışıyor mu görünsün)
+            log.info("pump penceresiyle eşleştirme: %d alarm incelendi, %d boş (Helius'a düştü), toplam bulunan %d",
+                     self.say["pump_incelenen"], self.say["pump_bos"], self.say["bulunan"])
+        if not ws:
+            return False
+        self._kanit_yaz(tid, mint, ws, usd)
+        return True
 
     async def _incele(self, tid: int, mint: str, yon: str, ts: float, usd: float | None = None) -> bool:
         """Bir alarmı zincirde inceler, kanıtı yazar. Döner: pencere bulundu mu."""
@@ -187,9 +256,9 @@ class CuzdanEslesme:
             if now - float(prm.get("eslesme_geriye_ts") or 0) < 48 * 3600:
                 continue
             kalite = float(prm.get("_ort") or 0) * int(prm.get("_n") or 0)
-            adaylar.append((t["durum"] != "aday", -kalite, -(t.get("puan") or 0), t["id"]))
+            adaylar.append((t["id"] not in self.buyuk(), t["durum"] != "aday", -kalite, -(t.get("puan") or 0), t["id"]))
         adaylar.sort()
-        for _, _, _, tid in adaylar[: int(self.ayar("geriye_tur", 6))]:
+        for *_, tid in adaylar[: int(self.ayar("geriye_tur", 6))]:
             t = K.get(tid)
             if not t or t.get("cuzdan"):
                 continue
@@ -217,7 +286,8 @@ class CuzdanEslesme:
             return False
         prm = json.loads(t.get("param") or "{}") if t.get("param") else {}
         d = prm.get("cuzdan_dogrula") or {}
-        if int(d.get("gordu") or 0) >= 1:
+        # 6 Kas: alarm imzasının imzacısı zincir kanıtı; "son 100 işlem" denetimi yoğun cüzdanda tokenı kaçırıp yanlış çözüyordu
+        if int(d.get("gordu") or 0) >= 1 or (prm.get("cuzdan_kaynak") or {}).get("yontem") == "fomo-txhash":
             return True
         n = self.m.db.val("SELECT COUNT(*) FROM sinyal WHERE trader_id=? AND taraf='spot' AND kaynak LIKE 'zincir%'"
                           " AND ts>=?", (t["id"], float(prm.get("cuzdan_ts") or 0)), 0) or 0
@@ -325,7 +395,7 @@ class CuzdanEslesme:
             self.m.db.x("UPDATE trader SET cuzdan=NULL, kimlik=? WHERE id=?", (yeni_kimlik, t["id"]))
         except Exception:  # noqa: BLE001  (kimlik çakışması)
             self.m.db.x("UPDATE trader SET cuzdan=NULL WHERE id=?", (t["id"],))
-        K.yenile()
+        K.yenile_tek(t["id"])
         # eşleştirme ve geriye tarama hemen yeniden başlasın (bu alanlar silinir); 24 Eki: param_yaz yerine yalnız
         # değişen alanlar — kadro turu (ayrı iş parçacığı) aynı anda puan/param yazıyorsa ezilmesin
         K.param_guncelle(t["id"], {"cuzdan_coz_gecmis": gecmis[-5:]},
@@ -344,7 +414,8 @@ class CuzdanEslesme:
         try:
             tx = await self.m.rpc.tx(imza)
             keys = ((tx or {}).get("transaction") or {}).get("message", {}).get("accountKeys") or []
-            imzaci = keys[0] if keys and isinstance(keys[0], str) else (keys[0] or {}).get("pubkey") if keys else None
+            # 5 Kas: ilk imzacı FOMO aktarıcısı (ücreti o öder), trader ikincisi; önceden keys[0] alındığı için hiç bağlanmıyordu
+            imzaci = next((k["pubkey"] for k in keys if isinstance(k, dict) and k.get("signer") and k.get("pubkey") != FOMO_ROLE), None)
             if not imzaci:
                 return
             p = trader_takas(tx, imzaci)
@@ -354,7 +425,7 @@ class CuzdanEslesme:
             if not t or t.get("cuzdan") or self.m.kayit.cuzdanla(imzaci):
                 return
             self.m.kayit.param_guncelle(tid, {"cuzdan_kaynak": {"yontem": "fomo-txhash", "ts": time.time(), "imza": imza}})
-            self.m.kesif._cuzdan_bagla(t, imzaci)
+            self.m.kesif._cuzdan_bagla(t, imzaci, kanit=True)
             self.say["bulunan"] += 1
             log.info("cüzdan txHash'ten: %s -> %s…", t.get("ad"), imzaci[:6])
         except Exception as e:  # noqa: BLE001

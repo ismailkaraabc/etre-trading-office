@@ -5,6 +5,7 @@ kullanır. Betik de bunu çağırır. Karar ancak pencere bitip A grubunun açı
 from __future__ import annotations
 
 import json
+import math
 import random
 import statistics as st
 import time
@@ -33,7 +34,30 @@ def _grup(r: dict) -> str | None:
     return "A" if (_lik(r) or 0) >= 30000 and (r["usd"] or 0) >= 3000 else "B"
 
 
-def degerlendir(db, bas: float | None = None, bit: float | None = None) -> dict:
+def _bootstrap(a: list, b: list, n: int = 2000, tohum: int = 24) -> list:
+    """Ön kayıttaki bootstrap (2000 örnekleme, tohum 24): ort(A*) − ort(B*), sıralı.
+    29 Eki: eski hali (random.choices + statistics.mean, B ~74 bin) 108 sn sürüyor, GIL'i tutup tüm motoru kilitliyordu
+    (Lab odası açılmıyordu, spot_masa döngüsü 188 sn). numpy'ye Python random'un MT durumu aktarılır: çekimler birebir aynı
+    (random.choices = floor(random()*n)), yalnız toplama kayan nokta sırası farklı (~1e-16)."""
+    rnd = random.Random(tohum)
+    try:
+        import numpy as np
+    except ImportError:
+        return sorted(math.fsum(rnd.choices(a, k=len(a))) / len(a) - math.fsum(rnd.choices(b, k=len(b))) / len(b)
+                      for _ in range(n))
+    s = rnd.getstate()[1]
+    rs = np.random.RandomState()
+    rs.set_state(("MT19937", np.array(s[:624], dtype=np.uint32), s[624]))
+    xa, xb = np.asarray(a, dtype=float), np.asarray(b, dtype=float)
+    out = []
+    for _ in range(n):
+        ia = (rs.random_sample(len(xa)) * len(xa)).astype(np.int64)
+        ib = (rs.random_sample(len(xb)) * len(xb)).astype(np.int64)
+        out.append(float(xa[ia].mean() - xb[ib].mean()))
+    return sorted(out)
+
+
+def degerlendir(db,bas: float | None = None, bit: float | None = None) -> dict:
     """db: etre2.db.DB ya da sqlite3 bağlantısı (row_factory=Row). Döner: gruplar, fark, ölçütler, karar."""
     K = olcut()
     bas = K["pencere"]["baslangic_ts"] if bas is None else bas
@@ -62,9 +86,8 @@ def degerlendir(db, bas: float | None = None, bit: float | None = None) -> dict:
     if not (G["A"] and G["B"]):
         out.update(karar="veri birikiyor", olcutler=[])
         return out
-    rnd = random.Random(24)
     a, b = [x for x, _ in G["A"]], [x for x, _ in G["B"]]
-    farklar = sorted(st.mean(rnd.choices(a, k=len(a))) - st.mean(rnd.choices(b, k=len(b))) for _ in range(2000))
+    farklar = _bootstrap(a, b)
     gunler = [st.mean(v["A"]) > st.mean(v["B"]) for _, v in sorted(gun.items()) if len(v["A"]) >= 5 and len(v["B"]) >= 5]
     oran = sum(gunler) / len(gunler) if gunler else 0
     olc = [("n(A) ≥ 100", len(a) >= 100), ("ort(A) > 0", st.mean(a) > 0), ("fark GA alt > 0", farklar[50] > 0),
