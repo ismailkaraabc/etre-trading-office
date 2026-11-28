@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 FONT = Path(__file__).resolve().parent.parent / "web" / "fonts"
 OLCEK = 2
+# AÇIK tema (28 Kas: koyu tema denendi, kullanıcı açık temayı istedi): beyaz kâğıt, siyah mürekkep; renk yalnız anlam taşır.
 MUREKKEP = (10, 10, 10)
 GRAFIT = (82, 82, 82)
 KURSUN = (115, 115, 115)
@@ -27,6 +28,8 @@ ARTI = (21, 128, 61)
 EKSI = (185, 28, 28)
 SPOT = (29, 78, 216)
 KAL = (194, 65, 12)
+VURGU = MUREKKEP
+KIVILCIM = (161, 98, 7)
 
 
 def renk_isaret(v) -> tuple:
@@ -129,7 +132,7 @@ class Kagit:
 
     def logo(self, x: float, y: float, boy: float = 22) -> float:
         """İşaret + 'etre'. Döner: bitiş x."""
-        self.isaret(x, y, boy)
+        self.isaret(x, y, boy, VURGU)
         return x + boy + boy * 0.42 + self.yazi(x + boy + boy * 0.42, y + boy * 0.5 - boy * 0.86 * 1.25 / 2, "etre", boy * 0.86, kalin=500, aralik=-0.05)
 
     def egri(self, x: float, y: float, w: float, h: float, seri: list, taban: float | None = None, renk=MUREKKEP):
@@ -145,7 +148,7 @@ class Kagit:
             ty = yy(taban)
             xx = x
             while xx < x + w:
-                self.cizgi(xx, min(x + w, xx + 2), ty, (212, 212, 212))
+                self.cizgi(xx, min(x + w, xx + 2), ty, SILIK)
                 xx += 5
         pts = [((x + i / (len(p) - 1) * w) * OLCEK, yy(q[1]) * OLCEK) for i, q in enumerate(p)]
         kal = max(2, round(1.6 * OLCEK))

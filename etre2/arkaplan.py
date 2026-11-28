@@ -205,11 +205,14 @@ class Arkaplan:
         db = self.m.db
         min_ornek = int(self.m.ayar.get("ml.min_ornek"))
         isler = [("spot kol karşılaştırması", lambda: ML.kol_karsilastir(db, "spot")),
-                 ("spot giriş modeli", lambda: ML.giris_ogren(db)),
-                 ("kaldıraç kol karşılaştırması", lambda: ML.kol_karsilastir(db, "kaldirac")),
-                 ("spot puan ağırlığı", lambda: ML.agirlik_ogren(db, "spot", min_ornek=min_ornek)),
-                 ("kaldıraç puan ağırlığı", lambda: ML.agirlik_ogren(db, "kaldirac", min_ornek=min_ornek)),
-                 ("günlük + raf", self.gunluk_raf)]
+                 ("kaldıraç kol karşılaştırması", lambda: ML.kol_karsilastir(db, "kaldirac"))]
+        # 24 Kas (Neon denetimi S35): ağırlık harmanı kapalıyken (ml.harman_max 0, 23 Kas) puan ağırlığı eğitimi ve hiçbir yerde
+        # okunmayan giriş modeli her gece 175 bin satır tarıyordu -> yalnız harman açıksa çalışır.
+        if float(self.m.ayar.get("ml.harman_max") or 0) > 0:
+            isler += [("spot giriş modeli", lambda: ML.giris_ogren(db)),
+                      ("spot puan ağırlığı", lambda: ML.agirlik_ogren(db, "spot", min_ornek=min_ornek)),
+                      ("kaldıraç puan ağırlığı", lambda: ML.agirlik_ogren(db, "kaldirac", min_ornek=min_ornek))]
+        isler.append(("günlük + raf", self.gunluk_raf))
         for ad, fn in isler:
             try:
                 await asyncio.to_thread(fn)
@@ -220,7 +223,15 @@ class Arkaplan:
     def gunluk_raf(self):
         dun = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
         bas = time.mktime(time.strptime(dun, "%Y-%m-%d"))
-        ozet = {t: self.m.kasa.bugun(t) for t in ("spot", "kaldirac")}
+        # 24 Kas (Neon denetimi S35): kasa.bugun() BUGÜNÜN (gece 03:00'te 3 saatlik) özetini dünün tarihine yazıyordu
+        ozet = {}
+        for t in ("spot", "kaldirac"):
+            g = 1 if self.m.kasa.mod(t) == "gercek" else 0
+            r = self.m.db.one("SELECT COUNT(*) n, COALESCE(SUM(pnl),0) pnl, COALESCE(SUM(pnl > 0),0) kazanan,"
+                              " COALESCE(SUM(maliyet),0) yatirilan FROM pozisyon WHERE taraf=? AND defter='ana' AND durum='kapali'"
+                              " AND gercek=? AND kapanis_ts>=? AND kapanis_ts<?", (t, g, bas, bas + 86400)) or {}
+            ozet[t] = {**r, "acilan": self.m.db.val("SELECT COUNT(*) FROM pozisyon WHERE taraf=? AND defter='ana' AND gercek=?"
+                                                    " AND acilis_ts>=? AND acilis_ts<?", (t, g, bas, bas + 86400), 0)}
         self.m.arsiv.x("INSERT OR REPLACE INTO gunluk(gun, tur, metin, veri) VALUES (?,?,?,?)",
                        (dun, "ozet", "", json.dumps(ozet)))
         klasor = VERI / "raf" / dun[:7]
@@ -240,7 +251,7 @@ class Arkaplan:
     def _uyari(self, deg: dict) -> list[str]:
         out = []
         for k, v in deg.items():
-            if k in ("spot.stop_pct", "kaldirac.stop_marj_pct") and isinstance(v, (int, float)):
+            if k in ("spot.stop_pct", "kaldirac.stop_marj_pct", "kaldirac.secim_stop_fiyat_pct") and isinstance(v, (int, float)):
                 try:
                     if float(v) > float(self.m.ayar.get(k)) + 15:
                         out.append(f"{k}: stop çok gevşiyor")

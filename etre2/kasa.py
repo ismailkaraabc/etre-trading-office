@@ -248,9 +248,19 @@ class Kasa:
     def cekim_iste(self, taraf: str, sol: float | None, hedef: str, hepsi_fazla: bool = False) -> int:
         o = self.ozet(taraf)
         if taraf == "kaldirac" and o["mod"] == "gercek":
-            # 11 Kas: Hyperliquid çekimi bot tarafından yapılmaz (talep sonsuza dek bekliyordu; hedef de Solana adresiydi).
-            # Elle yapılan çekimi kal_yatirma_tara görür ve 'cekim' hareketi olarak yazar (zarar sayılmaz).
-            raise ValueError(KAL_CEKIM_YOL)
+            # 17 Kas (kullanıcı): Hyperliquid -> kayıtlı Arbitrum adresine USDC çekimi (etre2/kal_cekim.py). Tutar USD
+            # (cekim.istenen_sol sütununda). Adres yoksa eski yol tarifi. Kasa hareketini HL defteri (kal_yatirma_tara) yazar.
+            from .kal_cekim import MIN_USD, gecerli_evm
+            evm = (self.ayar.get("anahtar.ana_cuzdan_evm") or "").strip()
+            if not gecerli_evm(evm):
+                raise ValueError("Kaldıraç çekimi için önce panelde (Finans) Arbitrum USDC adresinizi (0x…) girin. "
+                                 + KAL_CEKIM_YOL)
+            usd = o["fazla_usd"] if hepsi_fazla else float(sol or 0)
+            if usd < MIN_USD:
+                raise ValueError(f"çekilecek tutar yok ya da {MIN_USD:.0f} $'dan az (Hyperliquid ücreti ~1 $)"
+                                 + (" — kasa 10.000 $ tavanını geçmemiş" if hepsi_fazla else ""))
+            return self.db.ekle("cekim", dict(ts=time.time(), taraf=taraf, istenen_sol=float(usd), hedef=evm,
+                                              mod=self.mod(taraf), notlar="fazla para" if hepsi_fazla else "USD"))
         if taraf == "spot" and o["mod"] == "gercek" and self.birim("spot") == "USDC":
             # v3: USDC çekimini bot yapmaz (SPL aktarımı yazılmadı). Elle çekimi yatirma_tara görür, 'cekim' olarak yazar.
             raise ValueError(SPOT_USDC_CEKIM_YOL)

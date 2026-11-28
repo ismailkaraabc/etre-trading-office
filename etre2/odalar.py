@@ -334,7 +334,8 @@ def oda_verisi(m, kod: str, q: dict) -> dict:
 async def cuzdan_verisi(m) -> dict:
     out = {"spot": {"adres": m.spot_cuzdan.adres, "mod": m.ayar.get("genel.mod_spot")},
            "kaldirac": {"adres": m.kal_cuzdan.adres, "mod": m.ayar.get("genel.mod_kaldirac")},
-           "ana": {"adres": m.ayar.get("anahtar.ana_cuzdan")}, "sol_usd": m.fiyat.sol_usd_hizli()}
+           "ana": {"adres": m.ayar.get("anahtar.ana_cuzdan")}, "ana_evm": {"adres": m.ayar.get("anahtar.ana_cuzdan_evm")},
+           "sol_usd": m.fiyat.sol_usd_hizli()}
     su = out["sol_usd"]
     try:
         bal = await m.yurutucu.bakiye()
@@ -388,4 +389,26 @@ def trader_karnesi(m, tid: int) -> dict:
             "ana": m.db.q("SELECT id, sembol, varlik, acilis_ts, kapanis_ts, sonuc_pct, pnl, cikis_neden, durum FROM pozisyon"
                           " WHERE trader_id=? AND defter='ana' ORDER BY id DESC LIMIT 30", (tid,)),
             "log": m.db.q("SELECT ts, eski, yeni, neden FROM trader_log WHERE trader_id=? ORDER BY id DESC LIMIT 20", (tid,)),
-            "params": PU.SPOT_P if t["taraf"] == "spot" else PU.KAL_P, "bugun": gun_basi()}
+            "params": PU.SPOT_P if t["taraf"] == "spot" else PU.KAL_P, "bugun": gun_basi(), "karar": karar_ozeti(m, t)}
+
+
+def karar_ozeti(m, t: dict) -> dict:
+    """19 Kas (kullanıcı: "lab puanı ve kuralları yeni sisteme göre olsun"): kartta kararı GERÇEKTEN veren bilgiler.
+    Spot: puan eşiği (kopya_min_puan) + gerçek teklifli 'kopya' gölgeleri. Kaldıraç: seçim ölçütleri (sunucu ekler) + canlı masa
+    ikizi 'canli' gölgeleri, masanın kaldıracına çevrilmiş (sonuc / gölge kaldıracı × secim_kaldirac)."""
+    bas = time.time() - 30 * 86400
+    if t["taraf"] == "spot":
+        esik = float(m.ayar.get("spot.kopya_min_puan") or 0)
+        # 24 Kas (Neon denetimi): kart "≥3000 $ alımlar" diyordu ama bütün boyutları ortalıyordu -> kural büyüklüğü süzgeci
+        rows = m.db.q("SELECT l.sonuc, l.acilis_ts, l.cikis_ts, l.neden FROM lab_sonuc l JOIN pozisyon p ON p.id=l.pozisyon_id"
+                      " LEFT JOIN sinyal s ON s.id=p.sinyal_id WHERE l.taraf='spot' AND l.trader_id=? AND l.kol='kopya'"
+                      " AND l.sonuc IS NOT NULL AND l.cikis_ts>=? AND COALESCE(s.usd, 0)>=? ORDER BY l.cikis_ts",
+                      (t["id"], bas, float(m.ayar.get("spot.kopya_min_usd") or 0)))
+        return {"tur": "spot", "esik": esik, "gecer": t.get("puan") is None or float(t["puan"]) >= esik,
+                "kol": "kopya", "golge": rows[-40:]}
+    lev = float(m.ayar.get("kaldirac.secim_kaldirac") or 2)
+    rows = m.db.q("SELECT l.sonuc / MAX(1.0, COALESCE(p.kaldirac, 1)) * ? AS sonuc, l.acilis_ts, l.cikis_ts, l.neden"
+                  " FROM lab_sonuc l JOIN pozisyon p ON p.id=l.pozisyon_id WHERE l.taraf='kaldirac' AND l.trader_id=?"
+                  " AND l.kol='canli' AND l.sonuc IS NOT NULL AND l.cikis_ts>=? ORDER BY l.cikis_ts", (lev, t["id"], bas))
+    return {"tur": "kaldirac", "kol": "canli", "kaldirac": lev, "stop_pct": float(m.ayar.get("kaldirac.secim_stop_fiyat_pct") or 0),
+            "maks_saat": float(m.ayar.get("kaldirac.secim_maks_saat") or 48), "golge": rows[-40:]}

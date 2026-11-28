@@ -9,7 +9,7 @@ Lab / uzlaşı gölgeleri, sinyaller, trader'lar ve olaylar olduğu gibi kalır 
 
 Yalnız motor KAPALIYKEN çalışır (veri/motor_durdur.txt + 8803 kilidi boş). Önce veri/yedek/ altına tam yedek alır.
 Kullanım:  python araclar/sifirla_v3.py            (kuru çalıştırma)
-           python araclar/sifirla_v3.py --uygula
+           python araclar/sifirla_v3.py --uygula [--taraf spot|kaldirac]   (15 Kas: tek masa)
 """
 import json
 import socket
@@ -50,16 +50,28 @@ def kapanis_degeri(p: dict, su: float) -> tuple[float, float]:
     return gelen, gelen - maliyet - ucret - (p["funding"] or 0.0)
 
 
-def main(uygula: bool) -> int:
+def spot_birim() -> str:
+    """15 Kas: spot kasası settings.json'daki spot.birim ile yazılır (SOL ya da USDC; yalnız bu anahtar okunur)."""
+    try:
+        d = json.loads((KOK / "settings.json").read_text(encoding="utf-8-sig"))
+        return "USDC" if str((d.get("spot") or {}).get("birim") or "SOL").upper() == "USDC" else "SOL"
+    except (OSError, ValueError):
+        return "SOL"
+
+
+def main(uygula: bool, taraflar: tuple = ("spot", "kaldirac")) -> int:
     if uygula and (motor_calisiyor() or not (KOK / "veri" / "motor_durdur.txt").exists()):
         print("DUR: motor çalışıyor ya da veri/motor_durdur.txt yok. Önce motoru durdurun.")
         return 2
     c = sqlite3.connect(str(DB), timeout=60)
     c.row_factory = sqlite3.Row
     su = float(json.loads(c.execute("SELECT v FROM meta WHERE k='son_sol_usd'").fetchone()[0]))
+    birim = spot_birim()
+    print(f"SOL {su:.2f} $ · yeni spot kasası birimi {birim}"
+          + (f" ({HEDEF_USD / su:.4f} SOL)" if birim == "SOL" else f" ({HEDEF_USD:g} USDC)"))
     now = time.time()
     plan = []
-    for taraf in ("spot", "kaldirac"):
+    for taraf in taraflar:
         acik = [dict(r) for r in c.execute(
             f"SELECT * FROM pozisyon WHERE taraf=? AND defter='ana' AND gercek=0 AND durum IN {ACIK}", (taraf,))]
         kapali_n = c.execute("SELECT COUNT(*) FROM pozisyon WHERE taraf=? AND defter='ana' AND gercek=0 AND durum NOT IN"
@@ -90,20 +102,21 @@ def main(uygula: bool) -> int:
             c.execute("INSERT INTO islem(pozisyon_id, ts, tur, miktar, fiyat, tutar, ucret, neden, gercek) VALUES (?,?,?,?,?,?,0,?,0)",
                       (p["id"], now, "satim" if p["taraf"] == "spot" else "kapanis", p["kalan"] or 0,
                        p["son_fiyat"] or p["giris_fiyat"], g - (p["gelen"] or 0), "sifirlama"))
-        for taraf in ("spot", "kaldirac"):
+        for taraf in taraflar:
             c.execute("UPDATE pozisyon SET defter='ana_arsiv' WHERE taraf=? AND defter='ana' AND gercek=0", (taraf,))
             c.execute("UPDATE kasa_hareket SET mod='sim_arsiv' WHERE taraf=? AND mod='sim'", (taraf,))
             c.execute("UPDATE kasa_seri SET mod='sim_arsiv' WHERE taraf=? AND mod='sim'", (taraf,))
-            sol = HEDEF_USD if taraf == "spot" else HEDEF_USD / su       # spot: hesap birimi USDC (sol sütunu = USDC tutarı)
+            # spot: 'sol' sütunu hesap birimi tutarıdır (USDC kasada USDC, SOL kasada SOL)
+            sol = (HEDEF_USD if birim == "USDC" else HEDEF_USD / su) if taraf == "spot" else HEDEF_USD / su
             c.execute("INSERT INTO kasa_hareket(ts, taraf, tur, sol, usd, mod, notlar) VALUES (?,?,?,?,?,?,?)",
                       (now, taraf, "yatirma", sol, HEDEF_USD, "sim",
-                       f"v3 dönem başı: {HEDEF_USD:g} $ ({'USDC' if taraf == 'spot' else 'USD'})"))
+                       f"dönem başı: {HEDEF_USD:g} $ ({(birim if birim == 'USDC' else f'{sol:.4f} SOL') if taraf == 'spot' else 'USD'})"))
             c.execute("INSERT OR REPLACE INTO meta(k, v) VALUES (?, ?)", (f"kasa_donem_ts:{taraf}", json.dumps(now)))
         c.execute("INSERT OR REPLACE INTO meta(k, v) VALUES ('kasa_donem_ts', ?)", (json.dumps(now),))
         c.execute("INSERT INTO olay(ts, tur, taraf, kim, metin, veri, onem, tg) VALUES (?,?,?,?,?,?,?,0)",
-                  (now, "sistem", None, None, f"Sistem sıfırlandı (v3): iki masa {HEDEF_USD:g} $ ile yeniden başladı; spot kasası "
-                   "artık USDC, işlem boyu kanıta bağlı (pilot). Eski işlemler arşivde.", "{}", 3))
-    for taraf in ("spot", "kaldirac"):
+                  (now, "sistem", None, None, f"Sistem sıfırlandı: iki masa {HEDEF_USD:g} $ ile yeniden başladı; spot kasası "
+                   f"{birim}, işlem boyu kanıta bağlı (pilot). Eski işlemler arşivde.", "{}", 3))
+    for taraf in taraflar:
         n = c.execute("SELECT COUNT(*) FROM pozisyon WHERE taraf=? AND defter='ana'", (taraf,)).fetchone()[0]
         hr = c.execute("SELECT SUM(sol), SUM(usd) FROM kasa_hareket WHERE taraf=? AND mod='sim'", (taraf,)).fetchone()
         print(f"{taraf}: ana defterde {n} işlem · kasa hareketi toplamı {hr[0]:.4f} birim / {hr[1]:.2f} $")
@@ -114,4 +127,5 @@ def main(uygula: bool) -> int:
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
-    sys.exit(main("--uygula" in sys.argv))
+    _t = sys.argv[sys.argv.index("--taraf") + 1] if "--taraf" in sys.argv else None
+    sys.exit(main("--uygula" in sys.argv, (_t,) if _t in ("spot", "kaldirac") else ("spot", "kaldirac")))

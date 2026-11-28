@@ -483,6 +483,13 @@ class Yurutucu:
                 except Exception:  # noqa: BLE001
                     h = None
                 if st is None and h and h > son_gecerli + SON_MARJ:
+                    # 23 Kas (Neon denetimi): 'süresi doldu' demeden önce işlemin kendisi her sağlayıcıda aranır; bulunursa ya da
+                    # okunamazsa belirsiz kalır (mutabakat çözer) — zincire girmiş alım iptal sayılmasın.
+                    try:
+                        if await self._tx_her_yerde(imza):
+                            break
+                    except Exception:  # noqa: BLE001
+                        break
                     self._isaretle(iid, "suresi_doldu")
                     self.say["basarisiz"] += 1
                     return {"durum": "suresi_doldu", "islem_id": iid}
@@ -528,11 +535,24 @@ class Yurutucu:
                                  self._sol_degeri(sol_tahmin, birim), pozisyon_id, kat, kayma_bps=kayma_bps)
 
     # ------------------------------------------------------------------ basit işlemler
-    async def _basit(self, tur: str, ixs: list, notlar: dict) -> dict:
+    BASIT_CU_FIYAT = 20_000        # 19 Kas: mikrolamport/CU; ~200k CU'luk basit işlemde ≤ 0,000004 SOL (yoğun ağda takılmasın)
+
+    BASIT_CU_AKTAR = 2_000         # 19 Kas (2. inceleme): CU sınırı yokken ağ ix başına 200k CU varsayıp öncelik ücretini ona göre
+    BASIT_CU_IX = 15_000           # kesiyordu (tamamını çekme 'yetersiz bakiye' ile düşüyordu) -> kesin sınır
+
+    @classmethod
+    def oncelik_lamport(cls, cu: int) -> int:
+        return -(-int(cu) * cls.BASIT_CU_FIYAT // 1_000_000)
+
+    async def _basit(self, tur: str, ixs: list, notlar: dict, cu: int | None = None) -> dict:
+        from solders.compute_budget import set_compute_unit_limit, set_compute_unit_price
         from solders.hash import Hash
         from solders.message import Message
         from solders.transaction import Transaction
         kp = self.cuzdan.kp
+        # 19 Kas (dış inceleme): SOL çekimi / kira iadesi öncelik ücretsiz gidiyordu (yoğunlukta takılıyordu)
+        cu = int(cu or (2_000 + self.BASIT_CU_IX * len(ixs)))
+        ixs = [set_compute_unit_limit(cu), set_compute_unit_price(self.BASIT_CU_FIYAT)] + list(ixs)
         info = (await self.rpc.call("getLatestBlockhash", [{"commitment": "confirmed"}]))["value"]
         h = Hash.from_string(info["blockhash"])
         tx = Transaction([kp], Message.new_with_blockhash(ixs, kp.pubkey(), h), h)
@@ -540,6 +560,13 @@ class Yurutucu:
         tel = base64.b64encode(bytes(tx)).decode()
         iid = self.db.ekle("islem", dict(ts=time.time(), tur=f"tx_{tur}", gercek=1, imza=imza, durum="gonderiliyor",
                                          ham={**notlar, "son_gecerli": int(info.get("lastValidBlockHeight") or 0)}))
+        self.ucusta.add(iid)          # 19 Kas: çekim / kira iadesi uçuştayken mutabakat ve diğer işler beklesin
+        try:
+            return await self._basit_gonder(iid, imza, tel)
+        finally:
+            self.ucusta.discard(iid)
+
+    async def _basit_gonder(self, iid: int, imza: str, tel: str) -> dict:
         t0, ilk = time.time(), True
         while time.time() - t0 < 60:
             try:
@@ -575,17 +602,19 @@ class Yurutucu:
             raise YurutmeHata("hedef botun kendi adresi", "hedef")
         r = await self.rpc.call("getBalance", [self.cuzdan.adres, {"commitment": "confirmed"}])
         bal = int(((r or {}).get("value") or 0))
+        ucret = AKTARIM_UCRET + self.oncelik_lamport(self.BASIT_CU_AKTAR)   # 19 Kas: imza ücreti + öncelik ücreti
         if tamami:
-            lam = bal - AKTARIM_UCRET
+            lam = bal - ucret
         else:
             lam = int(round((sol or 0) * 1e9))
-            kalan = bal - lam - AKTARIM_UCRET
+            kalan = bal - lam - ucret
             if kalan < int(float(self.ayar.get("boyut.rezerv_sol")) * 1e9) or 0 < kalan < KIRA_MIN:
                 raise YurutmeHata("rezerv/kira sınırı: bu kadar gönderilemez", "bakiye")
         if lam < 1_000_000:
             raise YurutmeHata("tutar çok küçük (en az 0,001 SOL)", "tutar")
         return await self._basit("aktarim", [transfer(TransferParams(from_pubkey=self.cuzdan.kp.pubkey(), to_pubkey=hp,
-                                                                     lamports=lam))], {"hedef": hedef, "lamport": lam, **(ek or {})})
+                                                                     lamports=lam))], {"hedef": hedef, "lamport": lam, **(ek or {})},
+                                 cu=self.BASIT_CU_AKTAR)
 
     async def bos_hesaplari_kapat(self, haric: set[str]) -> float:
         """Boş token hesaplarını kapatıp kirayı geri alır. Döner: geri alınan SOL (tahmini)."""
@@ -650,6 +679,31 @@ class Yurutucu:
                 "alim_sn": round(a["sonuc"].get("sure", 0), 2), "satim_sn": round(s["sonuc"].get("sure", 0), 2),
                 "toplam_sn": round(time.time() - t0, 1)}
 
+    async def _tx_her_yerde(self, imza: str):
+        """23 Kas (Neon denetimi, doğrulandı): Bolusum.tx tek sağlayıcıya soruyordu; o sağlayıcı null dönerse (indeks gecikmesi)
+        zincire girmiş işlem 'yok' sayılabiliyordu. Bütün sağlayıcılara sırayla sorulur; biri bulursa döner, hepsi 'yok' derse
+        None, herhangi biri HATA verirse (okunamadı) hata fırlatır -> çağıran karar vermez."""
+        uclar, gorulen = [], set()
+        for ad in ("ana", "ikinci", "arsiv"):
+            r = getattr(self.rpc, ad, None)
+            if r is not None and id(r) not in gorulen and (not hasattr(r, "url_fn") or r.url_fn()):
+                gorulen.add(id(r))
+                uclar.append(r)
+        if not uclar:
+            return await self.rpc.tx(imza, hata=True)
+        hata = None
+        for r in uclar:
+            try:
+                tx = await r.tx(imza, 2, True)
+            except Exception as e:  # noqa: BLE001
+                hata = e
+                continue
+            if tx:
+                return tx
+        if hata is not None:
+            raise hata
+        return None
+
     async def mutabakat(self):
         """'belirsiz' / 'gonderiliyor' kalmış gerçek işlemleri zincirden sonuçlandırır (uçuştakiler hariç)."""
         for r in self.db.q("SELECT id, imza, ham, ts, durum FROM islem WHERE gercek=1"
@@ -696,10 +750,31 @@ class Yurutucu:
                     if time.time() - self._bulundu.get(r["imza"], 0) < 600:
                         continue                  # 10 dk içinde zincirde bulundu: yeniden aranmaz (kota)
                     try:
-                        bulundu = await self.rpc.tx(r["imza"])
+                        # 19 Kas (2. inceleme): Rpc.tx RPC hatasında None dönüyordu -> 'okunamadı' ile 'zincirde yok' karışıp
+                        # zincire girmiş çekim 'suresi_doldu' sayılabiliyor, yeniden gönderilebiliyordu. hata=True: hata fırlatır.
+                        bulundu = await self._tx_her_yerde(r["imza"])
                     except Exception:  # noqa: BLE001
                         continue                  # okunamadı: karar sonraki tura
-                    if bulundu:
+                    if bulundu and isinstance(bulundu, dict) and bulundu.get("meta") is not None:
+                        # 19 Kas (dış inceleme): durum ucu None dönerken işlem zincirde bulunuyorsa önceden yalnız zaman damgası
+                        # yazılıyor, kayıt sonsuza dek 'belirsiz' kalıyordu -> işlemin kendisinden sonuçlandırılır.
+                        hata_z = ((bulundu.get("meta") or {}).get("err")) if isinstance(bulundu, dict) else None
+                        if hata_z:
+                            self._isaretle(r["id"], "basarisiz", hata=str(hata_z))
+                            continue
+                        if not ham.get("mint"):
+                            self._isaretle(r["id"], "tamam", sonuc={"not": "basit işlem (zincirden bulundu)"})
+                            continue
+                        d = kendi_dolum(bulundu, self.cuzdan.adres, ham["mint"], ham.get("kote"))
+                        if d:
+                            _bahsis_ekle(d, ham.get("sender"), ham.get("bahsis_lamport", BAHSIS_LAMPORT))
+                            d["imza"] = r["imza"]
+                            self._isaretle(r["id"], "tamam", sonuc=d)
+                            continue
+                        self._bulundu[r["imza"]] = time.time()
+                        if len(self._bulundu) > 500:
+                            self._bulundu.clear()
+                    elif bulundu:                 # bulundu ama meta okunamadı: eski davranış (10 dk sonra yeniden bakılır)
                         self._bulundu[r["imza"]] = time.time()
                         if len(self._bulundu) > 500:
                             self._bulundu.clear()

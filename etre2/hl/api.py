@@ -216,17 +216,19 @@ class HLWs:
                     async def esitle():
                         if not abone:
                             await ws.send(json.dumps({"method": "subscribe", "subscription": {"type": "allMids"}}))
+                        # 23 Kas (Neon denetimi, doğrulandı): önce bırak, sonra abone ol — HL bağlantı başına 10 kullanıcı sınırında
+                        # yeni abonelik eskisi bırakılmadan gönderilince reddediliyordu.
+                        for u in list(abone):
+                            if u not in self.kullanicilar and u != "_":
+                                await ws.send(json.dumps({"method": "unsubscribe",
+                                                          "subscription": {"type": "userFills", "user": u}}))
+                                abone.discard(u)
                         for u in self.kullanicilar:
                             if u not in abone:
                                 await ws.send(json.dumps({"method": "subscribe",
                                                           "subscription": {"type": "userFills", "user": u}}))
                                 abone.add(u)
                                 await asyncio.sleep(0.1)
-                        for u in list(abone):
-                            if u not in self.kullanicilar and u != "_":
-                                await ws.send(json.dumps({"method": "unsubscribe",
-                                                          "subscription": {"type": "userFills", "user": u}}))
-                                abone.discard(u)
                         abone.add("_")
                     await esitle()
                     self._yeniden.clear()

@@ -36,6 +36,9 @@ class SahteFiyat:
     async def dex(self, mintler):
         return {k: {"fiyat": self.px[k], "likidite": self.lik[k], "ts": time.time()} for k in mintler if k in self.lik}
 
+    def ozellik(self, mint, saat=12.0, simdi=None):
+        return {}            # 27 Kas: masa özellik okuma hatasında artık girmiyor (fail-closed); sahte fiyat özellik bilmez
+
     async def ondalik(self, mint):
         return 6, "Tokenkeg"
 

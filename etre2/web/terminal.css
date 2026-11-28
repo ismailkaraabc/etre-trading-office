@@ -160,6 +160,23 @@ table.t th.sirali { color: var(--t-ink); } table.t th.sirali::after { content: "
 .b-ozet span { display: block; font: 11.5px/1.5 var(--t-num); color: var(--t-tx3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 1100px) { .b-ozet { grid-template-columns: repeat(2, minmax(0, 1fr)); } .b-ozet > div:nth-child(3) { padding-left: 0; border-left: 0; }
   .b-ozet > div:nth-child(-n+2) { border-bottom: 1px solid var(--t-ln2); } }
+/* 17 Kas: 6 hücreli özet (toplam · açık · kapanan · SOL · bugün · 7 gün); hücre başına büyük rakam + iki hizalı satır */
+.b-ozet6 { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.b-ozet6 > div { padding: 18px 18px 16px; }
+.b-ozet6 b { font-size: 30px; }
+.b-ozet6 b i { font-size: 17px; }
+.b-ozet6 small u { text-decoration: none; color: var(--t-tx3); font: 11px var(--t-num); margin-left: 4px; }
+.oz-s { display: flex; align-items: baseline; gap: 6px; margin: 6px 0 0; font: 11.5px/1.35 var(--t-num); color: var(--t-tx3); min-width: 0; }
+.oz-s + .oz-s { margin-top: 2px; }
+.oz-s em { font: 500 11.5px var(--t-ui); font-style: normal; color: var(--t-tx2); flex: none; }
+.oz-s span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; display: inline; font: inherit; }
+.b-ozet6 .oz-s b { display: inline; font: 500 12px var(--t-num); letter-spacing: 0; margin: 0; flex: none; color: var(--t-tx); }
+.b-ozet6 .oz-s b.pos { color: var(--t-pos); } .b-ozet6 .oz-s b.neg { color: var(--t-neg); }
+@media (max-width: 1500px) { .b-ozet6 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .b-ozet6 > div:nth-child(4) { padding-left: 0; border-left: 0; } .b-ozet6 > div:nth-child(-n+3) { border-bottom: 1px solid var(--t-ln2); } }
+@media (max-width: 1180px) { .b-ozet6 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .b-ozet6 > div:nth-child(n) { padding-left: 14px; border-left: 1px solid var(--t-ln2); border-bottom: 1px solid var(--t-ln2); }
+  .b-ozet6 > div:nth-child(odd) { padding-left: 0; border-left: 0; } .b-ozet6 b { font-size: 26px; } }
 .b-iki { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .b-taraf { min-width: 0; padding: 32px 40px 0 0; }
 .b-taraf + .b-taraf { padding: 32px 0 0 40px; border-left: 1px solid var(--t-ln2); }
@@ -175,6 +192,7 @@ table.t th.sirali { color: var(--t-ink); } table.t th.sirali::after { content: "
 .b-kural .k { font: 11px/1 var(--t-num); color: var(--t-ink); border: 1px solid var(--t-ln2); border-radius: 4px; padding: 4px 7px; }
 .b-kural .k.c { border-color: transparent; background: #F5F5F5; }
 .b-kural .ara { width: 10px; }
+.b-kural.alt { margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--t-ln2); }
 .b-kasa { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 32px; margin-top: 24px; align-items: end; }
 .b-kasa small { font-size: 12px; color: var(--t-tx2); }
 .b-kasa .buyuk { font: 500 52px/1.05 var(--t-ui); letter-spacing: -.045em; white-space: nowrap; }
@@ -372,3 +390,83 @@ main#t-ana { display: block; height: auto; grid-template-columns: none; }
 .klasik .not, .klasik .uyari-kutu { background: transparent !important; color: var(--t-tx2) !important; border: 0 !important; border-bottom: 1px solid var(--t-ln) !important; box-shadow: none !important; border-radius: 0 !important; }
 .klasik .etiket { background: var(--t-p3); color: var(--t-ink); border: 0; box-shadow: none; border-radius: 4px; font: 400 11px var(--t-num); text-transform: none; letter-spacing: 0; }
 .klasik .etiket.yesil { color: var(--t-pos); } .klasik .etiket.kirmizi { color: var(--t-neg); }
+/* 20 Kas: toplam kasa eğrisi (iki masa toplamı, gerçeğe geçişten beri) */
+.b-toplam { padding: 16px 0 14px; border-bottom: 1px solid var(--t-ln2); }
+.b-toplam .bt-bas { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.b-toplam .bt-bas b { font: 600 15px var(--t-ui); color: var(--t-tx); }
+.b-toplam .bt-bas span { font: 11.5px var(--t-num); color: var(--t-tx3); }
+.b-toplam .bt-bas em { margin-left: auto; font: 500 15px var(--t-num); font-style: normal; color: var(--t-tx); }
+.b-toplam .bt-bas em u { text-decoration: none; margin-left: 8px; }
+.b-toplam .bt-bas em u.pos { color: var(--t-pos); } .b-toplam .bt-bas em u.neg { color: var(--t-neg); }
+.b-toplam .b-egri { margin-top: 10px; }
+
+/* ---------------------------------------------------------------- 28 Kas (kullanıcı: "çok fazla boşluk var, daralt, her şey alt alta
+   yapışık olsun"): SIKI ARALIK. Yalnız boşluklar (iç / dış aralık, satır yüksekliği payı); yazı boyu, renk ve yerleşim aynı.
+   Geri almak için bu bloğu silmek yeter. */
+#t-ana { padding: 12px 24px 20px; }
+.t-bolum { gap: 8px; }
+.t-baslik { gap: 4px 10px; }
+.t-kart > header { padding-bottom: 5px; }
+.t-kart > .ic { padding-top: 7px; }
+.kpi > div { padding: 7px 14px 8px; gap: 1px; }
+.ist > div { padding: 5px 10px 5px 0; gap: 0; }
+table.t td { padding: 4px 9px; }
+table.t th { padding-top: 4px; padding-bottom: 4px; }
+.b-ozet > div { padding: 7px 16px 8px; }
+.b-ozet6 > div { padding: 7px 14px 7px; }
+.b-ozet b { margin-top: 0; line-height: 1.1; }
+.b-ozet span { margin-top: 0; }
+.b-ozet6 .oz-s { margin-top: 1px; margin-bottom: 0; }
+.b-toplam { padding: 5px 0 5px; }
+.b-toplam .b-egri { margin-top: 0; }
+.b-egri { margin-top: 6px; }
+.b-egri .lej { margin-top: 1px; }
+.b-taraf { padding: 8px 20px 0 0; }
+.b-taraf + .b-taraf { padding: 8px 0 0 20px; }
+.b-kasa { margin-top: 6px; gap: 16px; }
+.b-kasa .buyuk { line-height: 1; }
+.b-kasa .alti { margin-top: 0; }
+.b-bilanco > div { padding: 2px 0; }
+.b-olcu { margin-top: 6px; }
+.b-olcu > div { padding: 4px 10px 4px 0; }
+.b-olcu dd { margin-top: 0; }
+.b-olcu dd + dd { margin-top: 0; }
+.b-h3 { margin-top: 10px; }
+.b-sat { padding: 3px 0; gap: 8px; }
+.b-sat.bas { padding: 4px 0 3px; }
+.b-sat .n, .b-sat .neden { line-height: 1.25; }
+.b-sat .n small, .b-sat .ad small, .b-sat .neden small { line-height: 1.25; }
+.b-et { margin-top: 2px; gap: 3px; }
+.b-et i { padding: 2px 5px; }
+.seviye { height: 16px; }
+.seviye .ray, .seviye .dol { top: 7px; } .seviye .uc { top: 3px; } .seviye .zir { top: 2px; } .seviye .nok { top: 4px; }
+.b-kural { margin-top: 6px; gap: 4px; }
+.b-kural.alt { margin-top: 8px; padding-top: 7px; }
+.b-kural .k { padding: 3px 6px; }
+.b-dip { margin-top: 10px; padding-top: 7px; gap: 16px; }
+/* işlem çekmecesi: aynı sıkılık + kısa grafik */
+.ck-bas { padding: 10px 16px 8px; gap: 2px 12px; }
+.ck-bas h1 { font-size: 20px; gap: 8px; }
+.ck-bas .sonuc b { font-size: 22px; }
+.ck-bas .alt { font-size: 11.5px; }
+.ck-govde { gap: 10px; padding: 8px 16px 16px; }
+.ck-ozet > div { padding: 4px 10px 4px 0; gap: 0; }
+.ck-ozet small { font-size: 11.5px; }
+.ck-ozet b { font-size: 13px; }
+.ck-aciklama { gap: 4px; font-size: 13px; line-height: 1.4; }
+.grafik.ck-g { height: 210px; }
+#t-cekmece .lejant { padding: 3px 0 0; gap: 4px 12px; font-size: 11px; }
+#t-cekmece .lejant .sag { margin-left: auto; color: var(--t-tx4); }
+#t-cekmece .zaman-cizgi .z { padding-top: 3px; padding-bottom: 3px; }
+#t-cekmece .izgara { gap: 10px 20px; }
+#t-cekmece .baglantilar a { padding: 4px 9px; }
+#t-cekmece .ic { padding-bottom: 16px; }
+/* olay akışı (sağ ray): aynı sıkılık */
+.ray-bas { padding: 8px 0 6px; margin: 0 12px; }
+#t-akis { padding: 0 12px; }
+.akis-o { padding: 4px 0; gap: 0 8px; grid-template-columns: 40px 1fr; }
+.akis-o time { line-height: 1.4; }
+.akis-o .m { line-height: 1.3; }
+.akis-o .tur { line-height: 1.2; }
+@media (max-width: 1250px) { .b-taraf + .b-taraf { margin-top: 10px; padding-left: 0; } .b-taraf { padding-right: 0; } }
+@media (max-width: 900px) { #t-ana { padding: 10px 12px 16px; } }

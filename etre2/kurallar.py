@@ -66,6 +66,16 @@ def spot_kural(ayar) -> SpotKural:
                      tam_satis=s["tam_satis_oran"])
 
 
+def spot_kural_cep(K: SpotKural, cep: str | None) -> SpotKural:
+    """28 Kas: cebe göre çıkış kuralı. 'kosucu' = kârı uzun tutan çıkış (lab 'ana2x' + süreli kâr yok): ana para 2x'te yarım,
+    merdiven 4 / 8 / 16x, zirveden düşüş ve stoplar aynı. Mantık: koşucu cebi kuyruktan kazanır — 1,5x'te üçte ikiyi satmak 5–10x
+    giden tokende kârın %32'sini bırakıyordu; cepte 'ana2x' − 'ana' eşli farkı +3,8 puan (n660; yarılar −0,8 / +8,5).
+    Diğer cepler (None / 'cekirdek') ayardaki kuralı aynen kullanır."""
+    if cep == "kosucu":
+        return replace(K, ana_x=2.0, ana_oran=0.5, merdiven=((4.0, 0.5), (8.0, 0.5), (16.0, 1.0)), sureli_kar=())
+    return K
+
+
 def kaldirac_kural(ayar) -> KaldiracKural:
     k = ayar["kaldirac"]
     return KaldiracKural(stop=k["stop_marj_pct"] / 100, ana_r=k["ana_para_marj_pct"] / 100, ana_oran=k["ana_para_oran"],
@@ -115,12 +125,59 @@ def kaldirac_stop_kirp(K: KaldiracKural, kaldirac: float | None, maks_kaldirac: 
     return replace(K, stop=tavan) if K.stop > tavan else K
 
 
+# 19 Kas (kullanıcı: "lab'ı yeni kurallara göre yap"): karara girmeyen, sonucu çoktan verilmiş okunan-fiyat kolları artık yeni
+# gölgede açılmaz (eski sonuçlar lab_sonuc'ta kalır; tanımlar eski gölgeler bitene kadar ve araçlar için durur). Kalan kollar:
+# ana (yürürlükteki kural, okunan fiyat — her sinyal), kopya (aynı kural, gerçek Jupiter teklifi — kural kararlarının kaynağı),
+# stop30 (daha dar stop karşılaştırması), dip3/dipq (geri çekilmede gir; dipq gerçek teklif — dip3 tetiğiyle başlar, birlikte kalır).
+# Durdurulanlar: zirve30/50, tp_erken, tp_genis, stop20/25/40 (stop40 = ana), ana2x, sure_yok, tp_zirve, sure_eski, erken35.
+# Kaldıraç: stop50 ve zirve_yok durdu; 'canli' (canlı masa ikizi) eklendi.
+# 28 Kas (kullanıcı: "piyasa iyi olsa ne yapardı, ideal sistemi kur"): 'ana2x' (ana para 2x'te yarım, merdiven 4/8/16x — kârı uzun
+# tutan çıkış) yeniden ölçülür. 19 Eki–19 Kas eşli farkı ortalamada −0,5..−1,2 puan (kötü dönem) ama ana kolu ≥ +%100 olan gölgelerde
+# +35..+63 puan; büyük kazanan payı %1,2 -> %3,3'e çıkarken fark −1,20 -> −0,48'e daraldı. Başa baş ≈ %4 pay: REJİM GÖSTERGESİ olarak
+# izlenir (araclar/olcum_kosucu.py). Yalnız ölçer.
+SPOT_AKTIF_KOLLAR = ("ana", "kopya", "stop30", "dip3", "dipq", "tp_erken", "sure_yok", "sure_stop_yok", "kopyab", "ana2x")   # 21 Kas: tp_erken yeniden (16–20 Kas temiz pencerede +1,5 puan,
+#   30 g ve 15 Kas ölçümünde tutarsız -> rejime bağlı olabilir; kural değil, ölçüm sürer)
+# 27 Kas (Neon derin inceleme, doğrulandı): 'stop30' = 'ana' (ana stop zaten %30) ve 'canli15' = 'canli' (canlı stop %15) — 21 günde eşli
+# fark 0,00; yeni gölgelerde açılmaz (tanımlar eski satırlar için durur). Lab yazım yükü ~2/7 azalır.
+KAL_AKTIF_KOLLAR = ("ana", "ayna_saf", "sure_yok", "canli", "canli10", "canli_sk", "canli_ss", "canli_zv")
+# 28 Kas (kullanıcı: "evet, ekle"): KÂR KİLİDİ ÖLÇÜM KOLLARI — yalnız ölçer, masaya dokunmaz. Dayanak: aynı gölgede 'ana' − 'canli'
+# +%0,43 / işlem (n345, 23–28 Kas; en iyi 3 trader hariç +0,09) ama 'ana' kuralları gölgenin kaldıracıyla r cinsinden, masa 2x ->
+# aynen taşınamıyordu. Bu kollar 'canli' (ayna + fiyat stopu + maks saat) + TEK bir ek kural, eşikler FİYAT getirisi cinsinden
+# (lab `_kural` gölgenin kaldıracıyla r'ye çevirir; fiyat getirisi = sonuc / kaldirac, masa kaldıracından bağımsız). Eşikler 'ana'
+# kuralının medyan gölge kaldıracındaki (3x) karşılığı; önceden sabitlendi, sonuca bakıp oynanmaz.
+#   canli_sk  süreli kâr : 24 sa sonra fiyat getirisi ≥ +%3 ise kapat
+#   canli_ss  süreli stop: 12 sa sonra ≤ −%7, 24 sa sonra ≤ −%4 ise kapat
+#   canli_zv  zirve kilidi: fiyat kârı +%10'u gördükten sonra zirvenin %45'ini geri verirse (hâlâ kârdayken) kapat
+KAL_KILIT = {"canli_sk": {"sureli_kar": ((24.0, 0.03),)},
+             "canli_ss": {"sureli_stop": ((12.0, 0.07), (24.0, 0.04))},
+             "canli_zv": {"zirve_kur": 0.10, "zirve_dusus": 0.45}}
+
+
+def kaldirac_kilit(K: KaldiracKural, kol: str, kaldirac: float | None) -> KaldiracKural:
+    """Kâr kilidi ölçüm kolunun ek kuralı: fiyat cinsinden eşikler gölgenin kaldıracıyla r'ye çevrilir. Diğer kollarda K aynen."""
+    ek = KAL_KILIT.get(kol)
+    if not ek:
+        return K
+    lev = max(1.0, float(kaldirac or 1))
+    d = {}
+    for ad, v in ek.items():
+        if ad in ("sureli_kar", "sureli_stop"):
+            d[ad] = tuple((sa, p * lev) for sa, p in v)
+        elif ad == "zirve_kur":
+            d[ad] = v * lev
+        else:
+            d[ad] = v
+    return replace(K, **d)
+
+
 def spot_kollar(K: SpotKural) -> dict[str, SpotKural]:
     """Lab'da paralel ölçülen spot varyantları ('ana' = yürürlükteki kural)."""
     return {
         "ana": K,
         # 29 Eki: ana kuralın aynısı, giriş fiyatı ana masanın Jupiter teklifi (lab.py _kopya); gölge açılırken eklenmez
         "kopya": K,
+        # 25 Kas: 'kopya'nın bant üstü ikizi — gerçek teklif bant_ust_pct'yi aşsa da o tekliften girer (lab.py _kopya_birlestir)
+        "kopyab": K,
         "zirve30": replace(K, zirve_dusus=0.30, zirve_ana_sonra=True),
         "zirve50": replace(K, zirve_dusus=0.50, zirve_ana_sonra=False),
         "tp_erken": replace(K, sureli_kar=((3, 0.10), (6, 0.05), (12, 0.01))),
@@ -128,8 +185,13 @@ def spot_kollar(K: SpotKural) -> dict[str, SpotKural]:
         # da önde). Eski geniş takvim karşılaştırma için ölçülmeye devam eder.
         "tp_genis": replace(K, sureli_kar=((12, 0.10), (24, 0.05), (36, 0.03), (48, 0.01))),
         "stop40": replace(K, stop=0.40),
+        # 15 Kas: ana stop %40'a geçti (kullanıcı kararı) -> eski %30 kuralı karşılaştırma için ölçülmeye devam eder
+        "stop30": replace(K, stop=0.30),
         "ana2x": replace(K, ana_x=2.0, ana_oran=0.5, merdiven=((4, 0.5), (8, 0.5), (16, 1.0))),
         "sure_yok": replace(K, sureli_stop=(), sureli_kar=()),
+        # 24 Kas (dış göz / Neon): süreli stopun YALNIZ kendisi kapalı (süreli kâr açık). Gerçek dönemde en büyük zarar kovası
+        # süreli stop (n12, −0,33 SOL); sure_yok ikisini birden kapattığı için ayrı etkisi hiç ölçülmemişti.
+        "sure_stop_yok": replace(K, sureli_stop=()),
         # 21 Eki eklenenler (karar ölçütü önceden: ≥5 gün, ≥1000 eşli işlem, fark güven aralığı 0'ı içermesin, günlerin ≥%60'ı aynı yönde)
         "stop20": replace(K, stop=0.20),
         "stop25": replace(K, stop=0.25),
@@ -142,12 +204,25 @@ def spot_kollar(K: SpotKural) -> dict[str, SpotKural]:
         # 9 Kas: ana kuralın aynısı, giriş trader alımından sonraki 5 dk içinde %3 geri çekilmede (spot/lab.py dip_karar);
         # geri çekilme gelmezse kol açılmaz. Gölge açılınca değil, tetiklenince eklenir (lab.SONRADAN).
         "dip3": K,
+        # 14 Kas (v3): dip3'ün GERÇEK TEKLİFLİ ikizi. Geri çekilme görüldüğü anda kendi tutarımızla Jupiter teklifi alınır ve kol
+        # o fiyattan başlar (lab.py _dipq); yalnız kural büyüklüğündeki gölgelerde (alım ≥ kopya_min_usd, likidite ≥ kopya_min_lik).
+        # Soru: dip3'ün ana kola göre ~9 puanlık üstünlüğü satın alınabilir fiyatla da duruyor mu?
+        "dipq": K,
     }
 
 
-def kaldirac_kollar(K: KaldiracKural) -> dict[str, KaldiracKural]:
+def kaldirac_kollar(K: KaldiracKural, maks_saat_canli: float = 48.0) -> dict[str, KaldiracKural]:
     return {
         "ana": K,
+        # 19 Kas (kullanıcı): CANLI MASANIN İKİZİ — seçimli kopya kuralı: yalnız trader kapatınca / azaltınca (ayna), fiyat stopu
+        # (stop gölge açılırken değil her adımda secim_stop ile pozisyonun kaldıracından), en çok maks_saat_canli saat; ana para /
+        # zirve / süreli kurallar yok. Gölge trader'ın kaldıracıyla tutulur: fiyat getirisi = sonuc / kaldirac (masa 2x).
+        "canli": replace(kaldirac_trend(K, maks_saat_canli), ayna=True),
+        # 23 Kas: canlı kuralın %15 fiyat stoplu ikizi (olcum_zaman_stopu: %15, %10'a göre +0,09 puan/işlem, iki yarı, GA [+0,03; +0,17])
+        "canli15": replace(kaldirac_trend(K, maks_saat_canli), ayna=True),
+        "canli10": replace(kaldirac_trend(K, maks_saat_canli), ayna=True),   # 23 Kas: canlı stop %15'e geçti; eski %10 karşılaştırma için
+        # 28 Kas: kâr kilidi ölçüm kolları (KAL_KILIT): taban 'canli'; ek kural ve stop lab `_kural`'da gölge kaldıracıyla eklenir
+        **{k: replace(kaldirac_trend(K, maks_saat_canli), ayna=True) for k in KAL_KILIT},
         "ayna_saf": replace(K, stop=0.9, ana_r=99, zirve_kur=99, sureli_stop=(), sureli_kar=(), lik_pay=0.0),
         "stop30": replace(K, stop=0.30),
         # 29 Eki: ana stop %30'a geçti -> eski %50 kuralı karşılaştırma için ölçülür

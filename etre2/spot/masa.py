@@ -24,6 +24,7 @@ from ..yardim import kisa
 from ..zincir import USDC, WSOL
 
 log = logging.getLogger("spot.masa")
+TEYITSIZ_SN = 25.0        # 23 Kas: satış teklifi alınamayan tetik bu kadar süre sürerse okunan fiyatla satılır
 ELLE_KAPAT = Path(__file__).resolve().parents[2] / "veri" / "spot_kapat.istek"   # varsa izle() açık işlemlerin hepsini satar
 YARIM_SN = 180         # bu kadar eski 'aciliyor' / numarasız bekleyen satış = yarım kalmış (çökme, yeniden başlatma)
 AYNA_TEKRAR_SN = 1800  # 10 Kas: gerçekleşmeyen ayna satışı bu süre boyunca her fiyat turunda yeniden denenir
@@ -86,11 +87,16 @@ class SpotMasa:
         self._hizli: set[int] = set()
         self._ayri: dict[int, tuple[float, int, bool]] = {}   # sinyal id -> (SOL, trader, deneme): tutarı ayrılmış girişler
         self._kural: dict[int, str | None] = {}               # 2 Kas: sinyal id -> açılış kuralı (kural_buyuk / kural_oran)
+        self._pilot: set[int] = set()                         # 25 Kas: uçuştaki genç havuz pilot girişleri (sinyal id)
         self._oz: dict[int, dict] = {}                        # 10 Kas: sinyal id -> sinyal anı özellikleri (fiyat.ozellik + puan)
         # 10 Kas: "çıktığımız tokene tekrar_giris_dk içinde girme" beklemesi bellekteydi; her yeniden başlatmada (8 günde 42) sıfırlanıyordu
         try:
+            # 27 Kas (Neon S3): yalnız geçerli moddaki (gerçek / sim) kapanışlar — sim kapanışı gerçek girişi 48 sa engellemesin
             for r in self.m.db.q("SELECT varlik, MAX(kapanis_ts) k FROM pozisyon WHERE taraf='spot' AND defter='ana'"
-                                 " AND durum='kapali' AND kapanis_ts>? GROUP BY varlik", (time.time() - 4 * 3600,)):
+                                 " AND durum='kapali' AND gercek=? AND kapanis_ts>? GROUP BY varlik",
+                                 # 27 Kas: bekleme 48 sa'e çıktı -> açılışta en az o kadar geriye yüklenir (öncesi sabit 4 sa)
+                                 (1 if self.gercek else 0,
+                                  time.time() - max(4 * 3600, float(self.m.ayar.get("spot.tekrar_giris_dk") or 0) * 60))):
                 self.cikis_ts[r["varlik"]] = r["k"]
         except Exception:  # noqa: BLE001
             log.debug("çıkış zamanları yüklenemedi", exc_info=True)
@@ -101,6 +107,11 @@ class SpotMasa:
 
     def kopyalar(self, t: dict) -> bool:
         """Bu trader'ın alımı ana masaya gelir mi (satışlar her zaman gelir: açık pozisyonun aynası)."""
+        # 27 Kas (kullanıcı: "Üçünü uygula"; Neon S7, doğrulandı): IZLENIR 'elendi'yi de içerir (lab ölçümü için) -> havuz modunda kadrodan
+        # elenmiş (bot / scalper) trader'lar canlıda kopyalanıyordu. Gerçek: şu an elendi olanların 6 işlemi −0,115 SOL; gölge n26 −%6,1.
+        # spot.kopya_elendi False iken elenmiş trader'ın ALIMI kopyalanmaz (satışları açık pozisyonun aynası olarak gelmeye devam eder).
+        if t["durum"] == "elendi" and not self.m.ayar.get("spot.kopya_elendi"):
+            return False
         return t["durum"] in KOPYALANIR or (self.havuz() and t["durum"] in IZLENIR)
 
     async def _likidite(self, mint: str) -> float | None:
@@ -182,31 +193,55 @@ class SpotMasa:
         oran_ac = havuz and bool(sp.get("oran_kural"))
         bantlar = [b for b in (sp.get("ek_bantlar") or []) if len(b) == 3] if havuz else []
         taban = min([sp["kopya_min_usd"]] + ([sp["oran_min_usd"]] if oran_ac else []) + [float(b[0]) for b in bantlar])
-        if havuz and round(s.get("usd") or 0, 2) < taban:        # 5 Kas: 2999,999999$ gibi kayan nokta artığı 3000$ sayılır
+        # 28 Kas: SPOT CEPLERİ (spot/cep.py). Çekirdek kuralın elediği sinyal (küçük alım / sığ havuz / genç havuz / trend)
+        # koşucu cebinin süzgecinden geçerse küçük sabit boyla, kendi çıkış kuralıyla açılır. `red` = çekirdeğin eleme nedeni.
+        cepm = getattr(self.m, "spot_cep", None)
+        kucuk = bool(havuz and round(s.get("usd") or 0, 2) < taban)   # 5 Kas: 2999,999999$ gibi kayan nokta artığı 3000$ sayılır
+        if kucuk and not (cepm and cepm.on_eleme(s, t)):
             return self._atla(s, t, "kucuk_alim")
+        # 24 Kas: pump akışından (zincir-pump; ortak RPC, ~17–20 sn geriden) gelen alımı kopyalama anahtarı. Ölçüm (ana kol,
+        # 25 Eki+): lik ≥30k n42 / 23 token ort −%13,4 (yarılar −13,8 / −13,1, GA [−22,7, −6,5]); canlı küme n13 −%12,4;
+        # gerçek 4 işlem −0,084 SOL. Aynı kümede zincir-ws n475 +%4,5. Gölgeler (lab) açılmaya devam eder.
+        if s.get("kaynak") == "zincir-pump" and not sp.get("kopya_pump_kaynak", True):
+            return self._atla(s, t, "pump_kaynak")
         async with self._kilit(mint):
             # 24 Eki: uçuştaki / sonucu belirsiz gerçek alım da "açık" sayılır (yoksa ikinci trader aynı tokeni ikinci kez alıyordu)
             if self.m.db.val("SELECT COUNT(*) FROM pozisyon WHERE taraf='spot' AND defter='ana'"
                              " AND durum IN ('acik','aciliyor','belirsiz') AND varlik=? AND gercek=?",
                              (mint, 1 if self.gercek else 0), 0):
                 return self._atla(s, t, "acik_var")
+            if mint not in self.cikis_ts and float(sp["tekrar_giris_dk"]) * 60 > 4 * 3600:
+                # 27 Kas: bekleme açılışta yüklenen pencereden uzun olabilir (ayar sıcak değişti) -> bellekte yoksa defterden bak
+                # (ix_poz_varlik_acik; yalnız önceki süzgeçleri geçen sinyallerde çalışır)
+                k = self.m.db.val("SELECT MAX(kapanis_ts) FROM pozisyon WHERE taraf='spot' AND defter='ana' AND durum='kapali'"
+                                  " AND varlik=? AND gercek=?", (mint, 1 if self.gercek else 0), 0)
+                self.cikis_ts[mint] = float(k or 0)        # 0 = çıkış yok (önbellek; saatlik budamada silinir, yeniden okunur)
             if time.time() - self.cikis_ts.get(mint, 0) < sp["tekrar_giris_dk"] * 60:
-                return self._atla(s, t, "tekrar_giris")
+                return self._atla(s, t, "tekrar_giris", f"(son çıkış {(time.time() - self.cikis_ts.get(mint, 0)) / 3600:.1f} sa önce)")
             if (s.get("usd") or 0) < sp["min_trader_usd"]:
                 return self._atla(s, t, "toz_alim", f"({(s.get('usd') or 0):.0f}$)")
             kural = None
             lik = 0.0
+            red: tuple[str, str] | None = None      # 28 Kas: çekirdeğin eleme nedeni (koşucu cebi denenir)
+            cep, cep_oran = None, None
             if havuz:
                 lik = await self._likidite(mint) or 0.0
                 usd = round(s.get("usd") or 0, 2)
-                if usd >= sp["kopya_min_usd"] and lik >= sp["kopya_min_lik"]:
+                if kucuk:
+                    red = ("kucuk_alim", "")
+                elif usd >= sp["kopya_min_usd"] and lik >= sp["kopya_min_lik"]:
                     kural = "kural_buyuk"
                 elif any(float(a) <= usd < float(b) and lik >= float(lk) for a, b, lk in bantlar):
                     kural = "kural_bant"           # 2 Kas: ek alım bandı (ör. 1000–2000$, likidite ≥30k)
                 elif oran_ac and usd >= sp["oran_min_usd"] and lik >= sp["oran_min_lik"] and usd / lik >= sp["oran_min"]:
                     kural = "kural_oran"           # 2 Kas: alım havuzun ≥%10'u (likidite ≥10k)
                 else:
-                    return self._atla(s, t, "dusuk_likidite", f"({lik / 1000:.0f}k$)")
+                    red = ("dusuk_likidite", f"({lik / 1000:.0f}k$)")
+                # 19 Kas (kullanıcı onayı, iki yarılı doğrulama): 1 M $+ likiditede kopya artı getirmiyor -> girme. Lab (masa kümesi):
+                # dışlanınca teklif kolu +1,25 / +0,48 puan (ilk / son yarı), okunan +2,23 / +0,64 (GA +0,28..+2,52).
+                maks_lik = float(sp.get("kopya_maks_lik") or 0)
+                if red is None and maks_lik > 0 and lik > maks_lik:
+                    return self._atla(s, t, "yuksek_likidite", f"({lik / 1e6:.1f} M$ > {maks_lik / 1e6:g} M$)")
             # 5 Kas: tokende son taze_saat içinde başka büyük alım varsa sinyal bayat (aynı balinanın tekrar turları zarar ediyor)
             if havuz and float(sp.get("taze_saat") or 0) > 0:
                 sts = s.get("ts") or time.time()
@@ -222,18 +257,52 @@ class SpotMasa:
             #     (düşen bıçak); ölçülemiyorsa geçer. 12 sa eksi: teklif kolu −%2,0 (n52), artı ya da bilinmeyen: +%2,5 (n140).
             #   İkisi birlikte elenenler −%3,6 (n86); geçenler +%1,9 (n103) ama en iyi 3 işlem hariç ≈ 0 -> ileri testte (ayar.py notu).
             oz: dict = {}
+            pilot = False
             if havuz:
                 try:
                     oz = self.m.fiyat.ozellik(mint, float(sp.get("trend_saat") or 12))
-                except Exception:  # noqa: BLE001
-                    oz = {}
+                except Exception as e:  # noqa: BLE001
+                    # 27 Kas (Neon S14): okuma HATASINDA trend / fırlamış token / genç havuz süzgeçleri sessizce atlanıyordu
+                    # (fail-open). Gerçek parada girilmez; özelliği hiç olmayan (yeni) token eskisi gibi geçer (None değerler).
+                    log.warning("spot özellik okunamadı %s: %r -> girilmedi", mint[:8], e)
+                    return self._atla(s, t, "ozellik_hata", str(e)[:60])
                 if t.get("puan") is not None:
                     oz["puan"] = round(float(t["puan"]), 1)
                 mp = float(sp.get("kopya_min_puan") or 0)
                 if mp > 0 and t.get("puan") is not None and float(t["puan"]) < mp:
                     return self._atla(s, t, "dusuk_puan", f"(puan {float(t['puan']):.0f} < {mp:g})")
-                if sp.get("trend_suzgec") and oz.get("m") is not None and oz["m"] <= float(sp.get("trend_min_pct") or 0) / 100:
-                    return self._atla(s, t, "dusen_trend", f"({float(sp.get('trend_saat') or 12):g} sa %{oz['m'] * 100:+.1f})")
+                if red is None and sp.get("trend_suzgec") and oz.get("m") is not None \
+                        and oz["m"] <= float(sp.get("trend_min_pct") or 0) / 100:
+                    red = ("dusen_trend", f"({float(sp.get('trend_saat') or 12):g} sa %{oz['m'] * 100:+.1f})")
+                # 27 Kas (kullanıcı): FIRLAMIŞ TOKEN — 12 sa değişimi ≥ trend_maks_pct ise girilmez. Ölçüm (DURUM 27 Kas 01:30): gerçek n34
+                # %10+ iki yarıda eksi (≈ −0,27 SOL) ↔ <%10 n15 +%4,2; lab gerçek teklif kolu %10+ kovaları n3139 hepsi GA < 0; masa benzeri
+                # %10+ n87 / 23 token −%5,4 (yarılar −5,7 / −5,1). %10 altı kanıtlı artı değil: zarar keser, kâr üretmez.
+                tx = float(sp.get("trend_maks_pct") or 0)
+                if red is None and tx > 0 and oz.get("m") is not None and oz["m"] >= tx / 100:
+                    red = ("yukselen_trend", f"({float(sp.get('trend_saat') or 12):g} sa %{oz['m'] * 100:+.1f})")
+                # 19 Kas (2. dış inceleme + ölçüm): havuzu kopya_min_yas_sa saatten genç tokende yeni giriş yok. Masa kümesi, gerçek
+                # teklif kolu (10–19 Kas, yaş bilinen 93 gölge): <168 sa −%22,8 (n20, 15 token, token kümeli GA [−33, −9]; 1. yarı
+                # −%26,3, 2. yarı −%12,3), geri kalan +%2,4. Yaş bilinmiyorsa geçer.
+                min_yas = float(sp.get("kopya_min_yas_sa") or 0)
+                if red is None and min_yas > 0 and oz.get("yas") is not None and float(oz["yas"]) < min_yas:
+                    # 25 Kas (kullanıcı: "Evet, dene"): GENÇ HAVUZ PİLOTU — havuzu genc_pilot_maks_yas_sa'dan genç tokende, fiyat
+                    # trader'ınkinden kaçmışken küçük boyla giriş (ayrıntı _genc_pilot). Uygun değilse eski süzgeç.
+                    pn = self._genc_pilot(oz) if s.get("fiyat_usd") else "genc_havuz"
+                    if pn:
+                        red = (pn, f"(havuz {float(oz['yas']):.0f} sa < {min_yas:g} sa)")
+                    else:
+                        pilot = True
+                        oz["pilot"] = "genc"
+                if red is not None:
+                    # 28 Kas: çekirdek eledi -> koşucu cebi (piyasa değeri + trader puanı + cep sınırları; spot/cep.py)
+                    ucus = len(self.__dict__.get("_cepu") or ())
+                    cep_oran, cn = cepm.kosucu(s, t, oz, lik, ucus) if cepm else (None, None)
+                    if cep_oran is None:
+                        if cn and cepm:
+                            cepm.say[cn] = cepm.say.get(cn, 0) + 1
+                        return self._atla(s, t, cn or red[0], red[1] if not cn else "")
+                    cep, kural = "kosucu", "cep_kosucu"
+                    oz["cep"] = "kosucu"
             _ek = s.get("ekstra")
             _ek = json.loads(_ek) if isinstance(_ek, str) else (_ek or {})
             if _ek.get("trader_satti_gec"):
@@ -266,6 +335,16 @@ class SpotMasa:
                                   (mint, sts - sp["uzlasi_dk"] * 60, sts, t["id"]), 0) or 0
                 if n >= sp["maks_uzlasi"]:
                     return self._atla(s, t, "kalabalik", f"({n} trader / {sp['uzlasi_dk']:g} dk)")
+            # 19 Kas (kullanıcı onayı, iki yarılı doğrulama): son 24 sa'te tokende ≥1000 $ alan FARKLI izlenen trader sayısı
+            # spot.kalabalik_24sa ve üstüyse girme. Lab (masa kümesi): 30+ dışlanınca teklif kolu +0,88 / +1,62 puan (ilk / son yarı),
+            # okunan kol +0,63 / +1,75 (GA +0,35..+2,69). Lab gölgeleri süzgeçten bağımsız ölçülmeye devam eder.
+            k24 = int(sp.get("kalabalik_24sa") or 0)
+            if k24 > 0:
+                sts = s.get("ts") or time.time()
+                n24 = self.m.db.val("SELECT COUNT(DISTINCT trader_id) FROM sinyal WHERE taraf='spot' AND yon='buy' AND varlik=?"
+                                    " AND usd>=1000 AND kaynak!='zincir-pump' AND ts>=? AND ts<?", (mint, sts - 86400, sts), 0) or 0
+                if n24 >= k24:
+                    return self._atla(s, t, "kalabalik_24sa", f"({n24} trader / 24 sa ≥ {k24})")
             try:
                 ond, prog = await self.m.fiyat.ondalik(mint)
             except Exception:  # noqa: BLE001
@@ -291,8 +370,17 @@ class SpotMasa:
             deneme = t["durum"] == "deneme" and not havuz      # havuzda koltuk yok: herkes aynı tutar
             # 26 Eki: oda üyesi spot.oda_kat ile (terfi sonrası sonuç terfi öncesini öngörmüyor; oda = deneme tutarı)
             carpan = self._ikna(s.get("usd") or 0) * (A.get("boyut.deneme_kat") if deneme else A.get("spot.oda_kat"))
+            oran = self._oran(s.get("usd") or 0, lik)
+            if pilot:
+                kat = float(sp.get("genc_pilot_boy_kat") or 0.25)
+                oran, carpan, kural = (oran * kat if oran is not None else None), carpan * kat, "genc_pilot"
+            elif cep == "kosucu":
+                oran, carpan = cep_oran, 1.0            # 28 Kas: koşucu cebi kasanın sabit küçük yüzdesi (kanıt çarpanı uygulanmaz)
+            elif cepm:
+                ck = cepm.kat_cekirdek()                # 28 Kas: çekirdek cep, dönem anahtarı kapalıyken küçük boy
+                oran, carpan = (oran * ck if oran is not None else None), carpan * ck
             sol, engel = self.m.kasa.tutar("spot", carpan, deneme=deneme, trader_id=t["id"],
-                                           bekleyen=self._bekleyen(t["id"]), oran=self._oran(s.get("usd") or 0, lik),
+                                           bekleyen=self._bekleyen(t["id"]), oran=oran,
                                            lik_usd=lik)
             if engel:
                 return self._atla(s, t, engel, f"({sol:.3f} {self.birim})")
@@ -300,12 +388,54 @@ class SpotMasa:
             self._ayri[s["id"]] = (sol, t["id"], deneme)
             self._kural[s["id"]] = kural
             self._oz[s["id"]] = oz
+            if pilot:
+                self.__dict__.setdefault("_pilot", set()).add(s["id"])
+            if cep:
+                self.__dict__.setdefault("_cepu", set()).add(s["id"])
             try:
                 await self._fiyatla_ac(s, t, mint, sol, ond, fiyatsiz)
             finally:
+                self.__dict__.setdefault("_pilot", set()).discard(s["id"])
+                self.__dict__.setdefault("_cepu", set()).discard(s["id"])
                 self._ayri.pop(s["id"], None)
                 self._kural.pop(s["id"], None)
                 self._oz.pop(s["id"], None)
+
+    def _genc_pilot(self, oz: dict) -> str | None:
+        """25 Kas — genç havuz pilotu. Döner: None = pilot girişi yapılabilir; aksi halde atlama nedeni.
+        Neden: büyük kazançların çoğu (son 14 günde 54'ün 44'ü) 7 günden genç havuzlarda ve 19 Kas süzgeci hepsini eliyor; fiyat
+        bandı içinde alınabilenler zararda (gerçek teklif kolu n61 −%19,5) ama fiyat KAÇARKEN girilenler eldeki 3 günlük veride
+        piyango gibi: n10 → 4 işlem +%90..+%185, 6 işlem −%34..−%100 (stop korumuyor), ort +%9,9 (olcum_genc_momentum.py).
+        Gölge ölçümü stopun delinmesini / rug'ı göremediği için küçük boylu GERÇEK deneme: boy × genc_pilot_boy_kat, aynı anda en
+        çok genc_pilot_maks_acik pozisyon; genc_pilot_maks_islem kapanış ya da −genc_pilot_maks_zarar (hesap birimi) sonra durur."""
+        sp = self.m.ayar["spot"]
+        if not sp.get("genc_pilot") or oz.get("yas") is None or float(oz["yas"]) >= float(sp.get("genc_pilot_maks_yas_sa") or 24):
+            return "genc_havuz"
+        db = self.m.db
+        bas = float(db.meta("genc_pilot_bas") or 0)
+        if not bas:
+            bas = time.time()
+            db.meta_yaz("genc_pilot_bas", bas)
+        P = []
+        for p in db.q("SELECT durum, pnl, durum_json FROM pozisyon WHERE taraf='spot' AND defter='ana' AND gercek=? AND acilis_ts>=?",
+                      (1 if self.gercek else 0, bas - 1)):
+            try:
+                if (json.loads(p["durum_json"] or "{}").get("oz") or {}).get("pilot") == "genc":
+                    P.append(p)
+            except ValueError:
+                continue
+        kap = [p for p in P if p["durum"] == "kapali"]
+        net = sum(p["pnl"] or 0 for p in kap)
+        if len(kap) >= int(sp.get("genc_pilot_maks_islem") or 30) or net <= -float(sp.get("genc_pilot_maks_zarar") or 0.25):
+            if not db.meta("genc_pilot_bitti"):
+                db.meta_yaz("genc_pilot_bitti", time.time())
+                db.olay("uyari", f"Genç havuz pilotu bitti: {len(kap)} işlem, net {net:+.4f} {self.birim}. Yeni pilot girişi yapılmıyor; "
+                                 "sonuca göre karar bekliyor.", taraf="spot", onem=3)
+            return "pilot_bitti"
+        acik = sum(1 for p in P if p["durum"] in ("acik", "aciliyor", "belirsiz")) + len(self.__dict__.get("_pilot") or ())
+        if acik >= int(sp.get("genc_pilot_maks_acik") or 2):
+            return "pilot_dolu"
+        return None
 
     def _bekleyen(self, tid: int) -> dict:
         v = list(self._ayri.values())
@@ -328,14 +458,20 @@ class SpotMasa:
         tf = s.get("fiyat_usd")
         if not bizim:
             return self._atla(s, t, "teklif_yok")
+        pilot = s.get("id") in (self.__dict__.get("_pilot") or ())
         if tf:
             fark = bizim / tf - 1
-            if fark > sp["bant_ust_pct"] / 100:
+            # 25 Kas: genç havuz pilotunda üst bant geniş (genc_pilot_bant_ust_pct) ve fiyatın KAÇMIŞ olması şart
+            # (genc_pilot_min_fark_pct): bant içinde alınabilen genç havuz tokenleri ölçümde belirgin zararda.
+            ust = float(sp.get("genc_pilot_bant_ust_pct") or 100) if pilot else sp["bant_ust_pct"]
+            if fark > ust / 100:
                 return self._atla(s, t, "bant_ust", f"(+%{fark*100:.1f})")
             if fark < -sp["bant_alt_pct"] / 100:
                 return self._atla(s, t, "bant_alt", f"(−%{abs(fark)*100:.1f})")
+            if pilot and fark <= float(sp.get("genc_pilot_min_fark_pct") or 10) / 100:
+                return self._atla(s, t, "genc_havuz", f"(pilot: fiyat kaçmamış, +%{fark*100:.1f})")
             gec_sn = time.time() - (s.get("ts") or time.time())
-            if gec_sn > 10.0 and fark > 0.025:
+            if not pilot and gec_sn > 10.0 and fark > 0.025:
                 return self._atla(s, t, "bant_ust", f"(gecikmeli sıçrama +%{fark*100:.1f})")
         elif fiyatsiz:
             fark = None                    # akış: trader fiyatı yok, tazelik akis_maks_gecikme_sn ile sağlandı
@@ -438,9 +574,15 @@ class SpotMasa:
             if self.gercek:
                 # 10 Kas: yürütücü kendi (ikinci) teklifini alıp onu gönderir; o teklif de bandın içinde kalmalı. Alt sınır =
                 # band tavanındaki fiyattan alınacak token (trader fiyatı biliniyorsa), yoksa denetlenen teklifin %3 altı.
+                # 27 Kas DÜZELTME: genç havuz pilotunda tavan pilot bandıdır (_fiyatla_ac ile aynı). Öncesi her zaman %3 bandını
+                # kullanıyordu; pilot girişi yalnız fiyat +%10'dan fazla kaçmışken açıldığından gerçekte HER pilot alımı
+                # "gönderilecek teklif bandı aştı" ile iptal oluyordu (25–26 Kas: 5/5; sim bu satırdan geçmediği için girdi).
                 tf = s.get("fiyat_usd")
+                pilot = s.get("id") in (self.__dict__.get("_pilot") or ())
+                ust = float(self.m.ayar.get("spot.genc_pilot_bant_ust_pct") or 100) if pilot \
+                    else float(self.m.ayar.get("spot.bant_ust_pct"))
                 if tf:
-                    min_token = sol * su / (tf * (1 + float(self.m.ayar.get("spot.bant_ust_pct")) / 100))
+                    min_token = sol * su / (tf * (1 + ust / 100))
                 else:
                     min_token = token_q * 0.97
                 r = await self.m.yurutucu.alim(mint, sol, pid, min_cikis=int(min_token * 10 ** ond))
@@ -517,11 +659,22 @@ class SpotMasa:
             "fiyat": giris, "trader_fiyat": s.get("fiyat_usd"), "bant_fark": fark, "kayma": kayma,
             "gecikme": now - (s.get("ts") or now), "trader_usd": s.get("usd"), "deneme": t["durum"] == "deneme" and not self.havuz(),
             "kaynak": s.get("kaynak"), "gercek": gercek, "ucret": ucret, "kira": kira, "birim": self.birim,
-            "kasa_pct": (self.m.ayar.get("spot.kasa_pct") or 0) * (self.m.risk.carpan("spot") if getattr(self.m, "risk", None) else 1.0),
+            # 28 Kas: gerçek kasa payı (cep çarpanı / koşucu cebi sabit yüzdesi dahil); önceden kasa_pct × kanıt çarpanı yazılıyordu
+            "kasa_pct": self._kasa_payi(maliyet),
             "kural": kural, "risk": (self.m.fiyat.token(mint) or {}).get("risk"),
             "oz": oz})
+        ref = getattr(self.m.fiyat, "referans", None)      # 17 Kas: dolum fiyatı sıçrama referansı (ilk okuma bozuksa reddedilir)
+        if ref:
+            ref(mint, giris, now)
         log.info("SPOT AÇILDI %s %s %.4f %s @ %.3g$ (bant %s)", ad(t), sembol, maliyet, self.birim, giris,
                  f"{fark*100:+.2f}%" if fark is not None else "?")
+
+    def _kasa_payi(self, maliyet: float) -> float:
+        try:
+            top = float(self.m.kasa.ozet("spot")["toplam"] or 0)
+            return round(maliyet / top * 100, 2) if top > 0 else 0.0
+        except Exception:  # noqa: BLE001
+            return 0.0
 
     # ------------------------------------------------------------------ çıkışlar
     def _durum(self, p: dict) -> Durum:
@@ -549,7 +702,7 @@ class SpotMasa:
             if not [p for p in self.acik() if p["durum"] == "acik"]:
                 ELLE_KAPAT.unlink(missing_ok=True)
             return
-        K = KR.spot_kural(self.m.ayar)
+        K0 = KR.spot_kural(self.m.ayar)
         now = time.time()
         for p in acik:
             # 10 Kas: satır fiyat isteğinden ÖNCE okunmuştu; istek sürerken gelen ayna satış bayat kalan/gelen ile değerlendirilmesin
@@ -567,28 +720,58 @@ class SpotMasa:
                 continue
             x = self._x(p, px, su)
             D = self._durum(p)
+            K = KR.spot_kural_cep(K0, "kosucu" if '"cep": "kosucu"' in (p["durum_json"] or "") else None)   # 28 Kas: cebin çıkış kuralı
+            # 17 Kas: ilk merdiven basamağı satılmadan (mer 0) zirve o basamağın üstünde olamaz: basamak her zaman satış
+            # teklifiyle teyit edilip satılır. Böyle bir zirve teyitsiz (bozuk) okumadan kalmıştır (HYPE x4905) -> sıfırlanır;
+            # yoksa ana para alınınca "zirveden −%30" ilk okumada kalanın hepsini satardı.
+            if D.mer == 0 and K.merdiven and D.zirve >= K.merdiven[0][0]:
+                log.warning("spot %s: teyitsiz zirve x%.3f sıfırlandı (merdiven satılmamış, şimdiki okuma x%.3f)",
+                            p["sembol"], D.zirve, x)
+                D.zirve = 1.0
+                self.m.db.guncelle("pozisyon", p["id"], {"zirve": 1.0})
+                p["zirve"] = 1.0
             zirve0 = D.zirve
             eylem = KR.spot_adim(D, x, (now - p["acilis_ts"]) / 3600, K)
-            ek = {"son_fiyat": px, "son_fiyat_ts": now, "son_x": x, "zirve": max(zirve0, x),
-                  "dip": min(p["dip"] or 1.0, x)}
-            self.m.db.guncelle("pozisyon", p["id"], ek)
-            p.update(ek)
-            if x <= self.m.ayar.get("spot.hizli_esik"):
-                self._hizli.add(p["id"])
-            else:
-                self._hizli.discard(p["id"])
+            x_durum, px_durum, tetik = x, px, bool(eylem)
+            if not eylem:
+                self.__dict__.setdefault("_teyitsiz", {}).pop(p["id"], None)      # tetik yok: teyitsiz sayaç sıfır
             if eylem:
                 # 24 Eki: karar tek fiyat okumasına dayanıyordu; ince tokenlarda Jupiter/DexScreener okumaları dakika içinde
                 # ±%5–15 oynuyor (CARDS: tek düşük okuma 0,3004 $, o dakikanın geri kalanı ~0,313 $) -> 4 sa süreli stop
                 # x 0,936'da tetiklendi, satış 0,3178 $'dan doldu (gerçek x ~0,99, kural tetiklenmemeliydi). Artık kural
                 # tetiklenince satılabilir fiyat (Jupiter satış teklifi) ile yeniden değerlendirilir; teklif yoksa okuma geçerli.
+                # 17 Kas: teklif okumayı yalanlarsa pozisyon durumu (son_x, zirve, dip) da teklifle yazılır, bozuk okumayla değil.
                 xq = await self._teklif_x(p)
+                # 23 Kas (Neon denetimi, doğrulandı): teklif alınamazsa (ağ hatası) kural TEK okumayla gerçek satış yapıyordu. Artık
+                # teklifsiz tetik en az iki ardışık turda görülmeli (bozuk tek okuma + teklif hatası çakışması satış yaptırmasın);
+                # ilk turda pozisyon durumu (son_x, zirve, dip) da bu okumayla yazılmaz.
+                # (Neon tur 4: sayaç hızlı döngüyle paylaşılıyordu, 2 sn içinde 'ikinci tur' sayılıyordu -> ZAMAN şartı: ilk
+                # teklifsiz tetikten en az TEYITSIZ_SN sonra hâlâ tetikliyse satılır; tetik kalkınca sıfırlanır.)
+                ty = self.__dict__.setdefault("_teyitsiz", {})
+                if xq is None:
+                    ilk_t = ty.setdefault(p["id"], now)
+                    if now - ilk_t < TEYITSIZ_SN:
+                        log.info("spot %s: kural okuma x%.3f ile tetiklendi ama satış teklifi alınamadı -> teyit beklenir",
+                                 p["sembol"], x)
+                        eylem = []
+                        x_durum, px_durum = (p["son_x"] or x), (p["son_fiyat"] or px)
+                else:
+                    ty.pop(p["id"], None)
                 if xq is not None:
                     eylem = KR.spot_adim(self._durum(p), xq, (now - p["acilis_ts"]) / 3600, K)
                     if not eylem:
                         log.info("spot %s: kural okuma x%.3f ile tetiklendi, satış teklifi x%.3f ile tetiklenmedi -> satış yok",
                                  p["sembol"], x, xq)
-            elif self.m.ayar.get("spot.hacim_bosalma", False):
+                        x_durum, px_durum = xq, px * xq / x if x else px
+            ek = {"son_fiyat": px_durum, "son_fiyat_ts": now, "son_x": x_durum, "zirve": max(zirve0, x_durum),
+                  "dip": min(p["dip"] or 1.0, x_durum)}
+            self.m.db.guncelle("pozisyon", p["id"], ek)
+            p.update(ek)
+            if x_durum <= self.m.ayar.get("spot.hizli_esik"):
+                self._hizli.add(p["id"])
+            else:
+                self._hizli.discard(p["id"])
+            if not tetik and self.m.ayar.get("spot.hacim_bosalma", False):
                 yas_saat = (now - p["acilis_ts"]) / 3600
                 if yas_saat >= float(self.m.ayar.get("spot.hacim_bosalma_saat") or 1.5) and x <= float(self.m.ayar.get("spot.hacim_bosalma_x") or 0.98):
                     b = self.m.fiyat.bilgi.get(p["varlik"]) or {}
@@ -637,7 +820,18 @@ class SpotMasa:
                 if xq is not None and xq > esik:
                     log.info("spot %s: stop okumayla tetiklendi, satış teklifi x%.3f -> satış yok", p["sembol"], xq)
                     continue
+                ty = self.__dict__.setdefault("_teyitsiz", {})
+                if xq is None:                            # 23 Kas: teklifsiz stop, ilk tetikten TEYITSIZ_SN sonra hâlâ sürüyorsa
+                    if time.time() - ty.setdefault(p["id"], time.time()) < TEYITSIZ_SN:
+                        continue
+                else:
+                    ty.pop(p["id"], None)
+                # 24 Kas (dış göz / Neon, doğrulandı): bu satır 23 Kas düzeltmesinde yanlışlıkla aşağıdaki 'elif' dalına girmişti —
+                # hızlı listedeki (x ≤ hizli_esik) pozisyon stop eşiğinin ÜSTÜNDEYKEN 'stop' diye satılıyor, eşiğin altında ise
+                # hızlı döngü hiç satmıyordu (yavaş izle döngüsü satıyordu). 23 Kas 23:10 – 24 Kas arası canlıydı.
                 await self._sat(p, 1.0, "stop", px, su)
+            elif px:
+                self.__dict__.setdefault("_teyitsiz", {}).pop(p["id"], None)      # fiyat eşiğin üstüne döndü: sayaç sıfır
 
     async def belirsiz_coz(self):
         """Sonucu belirsiz kalan gerçek alım/satımları, mutabakatın zincirden okuduğu sonuçla uygular.
@@ -1025,7 +1219,8 @@ class SpotMasa:
                 net = ek["gelen"] - (p["maliyet"] or 0) - ek["ucret"]
                 ek.update(durum="kapali", kapanis_ts=now, pnl=net, sonuc_pct=net / (p["maliyet"] or 1),
                           cikis_neden=neden, sol_usd_kapanis=su)
-                self.cikis_ts[p["varlik"]] = now
+                if bool(p.get("gercek")) == self.gercek:      # 27 Kas: sim kapanışı gerçek girişi beklemeye almasın
+                    self.cikis_ts[p["varlik"]] = now
                 self._hizli.discard(p["id"])
                 self.say["kapanan"] += 1
             self.m.db.guncelle("pozisyon", p["id"], ek)

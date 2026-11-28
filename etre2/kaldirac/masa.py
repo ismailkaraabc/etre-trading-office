@@ -134,6 +134,17 @@ class KaldiracMasa:
                 # eşzamanlı iki açılış birlikte sınırı aşabilir ya da aynı coini iki kez açabilirdi -> girişler sırayla
                 async with self._secim_kilit:
                     await self._secim_giris(e, t, sid)
+            elif getattr(self.m, "kal_cep", None) and self.m.kal_cep.bant_aktif() and self.m.kal_secim.uygun_bant(t, e["coin"]):
+                # 28 Kas: BANT cebi (eşiğin hemen altındaki trader) — yalnız cebin dönem anahtarı açıkken, kendi sınır ve bütçesiyle
+                async with self._secim_kilit:
+                    neden = self.m.kal_cep.bant()
+                    if neden:
+                        self.m.kal_cep.say[neden] = self.m.kal_cep.say.get(neden, 0) + 1
+                        if neden != "bant_kapali":          # kapalı anahtar olağan durum: sinyale / olaya yazılmaz
+                            self._atla(t, e, neden)
+                    else:
+                        e["cep"] = "bant"
+                        await self._secim_giris(e, t, sid)
             return
         if e["eylem"] == "open" and t["durum"] in KOPYALANIR and self.trader_kopya:
             if acik:
@@ -170,12 +181,17 @@ class KaldiracMasa:
                               f"(işlem {t_usd:.0f}$ / hesap {float(hesap):.0f}$ = {t_usd / float(hesap):.1f}x ≥ {maks_in:g}x)")
         S = [p for p in hepsi if json.loads(p["durum_json"] or "{}").get("secim")]
         n = int(k["secim_maks_poz"])
-        if len(S) >= n:
-            return self._atla(t, e, "secim_siniri", f"({len(S)} açık)")
+        # 28 Kas: KALDIRAÇ CEPLERİ (kaldirac/cep.py) — dönem anahtarı kapalıyken eşzamanlı pozisyon ve net yön sınırı daralır
+        # (boy zaten borsanın en küçük emrinde: maruziyet sayıyla kısılır). Teminat hesabındaki bölen (n) DEĞİŞMEZ.
+        kc = getattr(self.m, "kal_cep", None)
+        n_lim = kc.poz_siniri(n) if kc else n
+        net_lim = kc.net_siniri(int(k["secim_net"])) if kc else int(k["secim_net"])
+        if len(S) >= n_lim:
+            return self._atla(t, e, "secim_siniri", f"({len(S)} açık ≥ {n_lim})")
         net = sum(1 if p["yon"] == "long" else -1 for p in S)
         yeni = net + (1 if e["yon"] == "long" else -1)
-        if abs(yeni) > int(k["secim_net"]) and abs(yeni) > abs(net):
-            return self._atla(t, e, "net_siniri", f"(net {net:+d})")
+        if abs(yeni) > net_lim and abs(yeni) > abs(net):
+            return self._atla(t, e, "net_siniri", f"(net {net:+d}, sınır {net_lim})")
         fr = float((self.m.hl_meta.get(e["coin"]) or {}).get("funding") or 0.0)
         maks_fr = float(k.get("secim_maks_funding") or 0.0)
         if maks_fr > 0:
@@ -191,7 +207,10 @@ class KaldiracMasa:
         # kasanın secim_marj_oran kadarı teminatta olur -> pozisyon başı teminat = kasa × secim_marj_oran / secim_maks_poz.
         marj_oran = min(0.95, max(0.05, float(k.get("secim_marj_oran") or 0.5)))
         rk = self.m.risk.carpan("kaldirac") if getattr(self.m, "risk", None) else 1.0   # v3: kanıta bağlı boy
-        e.update(secim=1, kaldirac=lev, oran=marj_oran / n * rk)
+        kat = float(k.get("secim_guclu_kat") or 1.0) if (t.get("kimlik") or "").lower() in self.m.kal_secim.guclu else 1.0
+        if e.get("cep") == "bant":
+            kat = 1.0
+        e.update(secim=1, kaldirac=lev, oran=marj_oran / n * rk * max(0.5, min(2.0, kat)), rk=rk)
         await self._giris(e, {**t, "durum": "oda"}, sid)
 
     async def uzlasi_ac(self, coin: str, yon: str, n: int):
@@ -284,9 +303,28 @@ class KaldiracMasa:
         if notional < k["min_notional_usd"]:
             marj = k["min_notional_usd"] / lev
             notional = k["min_notional_usd"]
+        # 24 Kas (kullanıcı; dış göz): HL en küçük emri küçük kasada boyu şişiriyordu (1x coinlerde hedefin ~1,8 katı; kanıt
+        # katmanının küçültmesi de eziliyordu). Seçimli kopyada emir, hedef büyüklüğün maks_boy_sisme katını aşıyorsa atlanır.
+        sisme = float(k.get("maks_boy_sisme") or 0)
+        if sisme > 0 and e.get("secim") and e.get("oran"):
+            # 23 Kas (Neon denetimi): kanıt çarpanı 0,5'in altına inince (zayıf ×0,25, düşüş) bu tavan BÜTÜN işlemleri atlatıp masayı
+            # kilitlerdi (kanıt da toplanamazdı). Tavan hedefi en az ×0,5 çarpanla hesaplar: küçülen boy en küçük emre takılırsa girilir.
+            rk_ = float(e.get("rk") or 1.0)
+            hedef = float(self.m.kasa.ozet("kaldirac")["toplam_usd"]) * float(e["oran"]) * lev * (max(rk_, 0.5) / rk_ if rk_ > 0 else 1.0)
+            # 24 Kas (dış göz / Neon, doğrulandı): borsa boyu adım büyüklüğüne YUKARI yuvarlar (hl/borsa.boy_yuvarla); iri adımlı
+            # coinde (ZEC: 0,01 = ~7 $) gerçek emir denetlenen tutardan büyük oluyordu (24 Kas ZEC 15,6 $ hedef -> 22,0 $ emir).
+            # Tavan artık gönderilecek (yuvarlanmış) emir değerine bakar.
+            emir = notional
+            szd = meta.get("sz_ondalik")
+            if szd is not None and mid:
+                from ..hl.borsa import boy_yuvarla
+                emir = max(notional, boy_yuvarla(notional / mid, int(szd), yukari=True) * mid)
+            if hedef > 0 and emir > hedef * sisme:
+                return self._atla(t, e, "boy_sisme", f"(emir {emir:.1f}$ > hedef {hedef:.1f}$ × {sisme:g})")
         long = e["yon"] == "long"
         now = time.time()
         plan = {"lev": lev, "maks_lev": maks_lev, "fark": fark, "boy": notional / mid,
+                **({"cep": e["cep"]} if e.get("cep") else {}),      # 28 Kas: bant cebi (uçuştayken de cep sınırında sayılsın)
                 **({"secim": 1} if e.get("secim") else {})}        # uçuştaki seçim emri de secim_maks_poz / net sınırında sayılır
         pid = self.m.db.ekle("pozisyon", dict(taraf="kaldirac", defter="ana", trader_id=t["id"], varlik=e["coin"],
                                               sembol=e["coin"], yon=e["yon"], durum="aciliyor", acilis_ts=now,
@@ -322,7 +360,9 @@ class KaldiracMasa:
                 return
             self.m.db.guncelle("pozisyon", pid, {"durum": "iptal", "maliyet": None, "cikis_neden": str(ex)[:120]})
             self._karar(sid, "basarisiz", str(ex)[:80])
-            log.warning("kaldıraç giriş hatası %s: %s", e["coin"], ex)
+            if self.gercek:      # 23 Kas (dış göz): başarısız gerçek giriş olaya da yazılır (akşam kontrolü görmüyordu)
+                self.m.db.olay("uyari", f"Gerçek kaldıraç girişi başarısız · {e['coin']} · {type(ex).__name__}", taraf="kaldirac", onem=2)
+            log.warning("kaldıraç giriş hatası %s: %r", e["coin"], ex)   # 17 Kas: %s zaman aşımında boş yazıyordu (kPEPE)
             return
         self._acilis_yaz(pid, t, e, sid, px, boy, marj, ucret, lev, maks_lev, fark, now)
 
@@ -338,6 +378,7 @@ class KaldiracMasa:
                                                              # (yalnız olay tablosundaydı; inanç × sonuç analizi için)
                                                              **({"uzlasi_n": e["uzlasi_n"]} if e.get("uzlasi_n") else {}),
                                                              **({"trend": 1} if e.get("trend") else {}),
+                                                             **({"cep": e["cep"]} if e.get("cep") else {}),
                                                              **({"secim": 1} if e.get("secim") else {})}))
         self.m.db.ekle("islem", dict(pozisyon_id=pid, ts=now, tur="acilis", miktar=boy, fiyat=px, tutar=marj, ucret=ucret,
                                      gercek=1 if gercek else 0, neden="kopya"))
@@ -349,7 +390,7 @@ class KaldiracMasa:
             "notional": boy * px, "fiyat": px, "trader_fiyat": e.get("giris") or e.get("px"), "bant_fark": fark,
             "likidasyon": liq, "gecikme": now - e["ts"], "deneme": t["durum"] == "deneme", "gercek": gercek,
             "ucret": ucret, "sol_karsilik": marj / su if su else None, "trader_kaldirac": e.get("kaldirac"),
-            "uzlasi_n": e.get("uzlasi_n")})
+            "uzlasi_n": e.get("uzlasi_n"), "cep": e.get("cep")})
         log.info("KALDIRAÇ AÇILDI %s %s %s %.1fx teminat %.2f$", ad(t), e["coin"], e["yon"], lev, marj)
 
     async def belirsiz_coz(self):
@@ -411,7 +452,10 @@ class KaldiracMasa:
             boy = min(abs(fazla), float(dj.get("boy") or abs(fazla)) * 1.05)
             px = (st.get(coin) or {}).get("giris") or await self.m.hl.mid(coin)
             lev = float(dj.get("lev") or p["kaldirac"] or 1)
-            e = {"coin": coin, "yon": p["yon"], "ts": p["acilis_ts"], "giris": p["trader_fiyat"]}
+            # 27 Kas (Neon S9, doğrulandı): plan bayrakları (secim / trend / uzlasi_n) kurtarılan pozisyona taşınır; önceden 'secim'
+            # siliniyor, seçim pozisyonu sessizce eski kopya kurallarına (168 sa, teminat stopu, süreli stop) geçiyordu
+            e = {"coin": coin, "yon": p["yon"], "ts": p["acilis_ts"], "giris": p["trader_fiyat"],
+                 **{k: dj[k] for k in ("secim", "trend", "uzlasi_n") if dj.get(k)}}
             self._acilis_yaz(p["id"], t, e, p["sinyal_id"], px, boy, boy * px / lev,
                              boy * px * self.m.dolum.kal.d["hl_taker_pct"] / 100, lev, int(dj.get("maks_lev") or 20),
                              dj.get("fark"), now, gercek=True)
@@ -438,6 +482,18 @@ class KaldiracMasa:
         return False
 
     async def _azalt(self, p: dict, oran: float):
+        """27 Kas (Neon S5): pozisyon başı kilit — aynı pozisyona iki trader azaltma olayı eşzamanlı gelirse ikisi aynı bek_az'ı
+        okuyup iki kez uygulayabiliyordu. İkinci çağrı birincinin bitmesini bekler (_azalt_ic pozisyonu yeniden okur)."""
+        kl = self.__dict__.setdefault("_azalt_kilit", {})
+        k = kl.get(p["id"])
+        if k is None:
+            if len(kl) > 500:
+                kl.clear()
+            k = kl[p["id"]] = asyncio.Lock()
+        async with k:
+            await self._azalt_ic(p, oran)
+
+    async def _azalt_ic(self, p: dict, oran: float):
         """Trader azalttı: aynı oranda azalt. 10$'ın altındaki parçalar birikir (borsa reddeder); birikim 10$'ı
         geçince ya da kalan 10$'ın altına inecekse tek emirle uygulanır."""
         mid = await self.m.hl.mid(p["varlik"]) or p["son_fiyat"] or p["giris_fiyat"] or 0
@@ -460,9 +516,34 @@ class KaldiracMasa:
             hedef = 1.0
         if deger * (1 - hedef) < HL_MIN_EMIR:
             hedef = 1.0                                 # kalan kırıntı ayrıca kapatılamaz: hepsini kapat
-        dj["bek_az"] = 0.0
-        self.m.db.guncelle("pozisyon", p["id"], {"durum_json": dj})
-        await self._kapat(p, hedef, "trader_azaltti")
+        # 27 Kas (Neon S7, doğrulandı): bek_az kapatmadan ÖNCE sıfırlanıyordu; emir dolmazsa / hata olursa biriken azaltma kayboluyordu
+        # (pozisyon trader'ınkinden büyük kalırdı). Artık yalnız kapatma gerçekten kalanı düşürdüyse sıfırlanır.
+        once = p.get("kalan") or 0
+        try:
+            await self._kapat(p, hedef, "trader_azaltti")
+        finally:
+            self._bek_az_sonra(p, once, hedef)
+
+    def _bek_az_sonra(self, p: dict, once: float, hedef: float):
+        """27 Kas (Neon denetimi düzeltmesi): kapatmadan sonra bekleyen azaltma HEDEF KALAN boydan yeniden hesaplanır.
+        - sonuç belirsizse (azalt_bekle yazıldı) dokunulmaz: belirsiz_coz hesapla eşleştirir; dolmadıysa bek_az'ı orada geri yazar
+          (önceki sürüm burada bek_az = hedef yazıyordu -> emir aslında dolduysa ikinci kez azaltılırdı);
+        - tam kapatma (hedef ≈ 1) dolmadıysa kapat_bekle yeniden dener, bek_az yazılmaz;
+        - kısmi dolumda kalan pay korunur (önceki sürüm sıfırlıyordu)."""
+        q = self.m.db.one("SELECT durum, kalan, durum_json FROM pozisyon WHERE id=?", (p["id"],))
+        if not q or q["durum"] != "acik":
+            return
+        dj2 = json.loads(q["durum_json"] or "{}") if isinstance(q["durum_json"], str) else (q["durum_json"] or {})
+        if dj2.get("azalt_bekle") or hedef >= 0.999:
+            return
+        kalan = float(q["kalan"] or 0)
+        hedef_kalan = float(once or 0) * (1 - hedef)
+        yeni = 1 - hedef_kalan / kalan if kalan > 0 and kalan > hedef_kalan * (1 + 1e-6) + 1e-12 else 0.0
+        if abs(float(dj2.get("bek_az") or 0) - yeni) > 1e-9:
+            dj2["bek_az"] = yeni
+            self.m.db.guncelle("pozisyon", p["id"], {"durum_json": dj2})
+        if yeni > 0:
+            log.warning("kaldıraç azaltma tam dolmadı %s: bekleyen azaltma %.0f%% korunuyor", p.get("sembol"), yeni * 100)
 
     async def _ekle(self, p: dict, e: dict):
         if not e["once"]:
@@ -706,7 +787,11 @@ class KaldiracMasa:
                 self.m.db.olay("sistem", f"Belirsiz kaldıraç kısmi kapatması hesapta bulundu, deftere işlendi · {coin}",
                                "kaldirac", onem=2)
             else:
-                self._dj_yaz(p["id"], azalt_bekle=None, **({"a": 0} if b.get("neden") == "ana_para" else {}))
+                # 27 Kas: belirsiz trader azaltması hesapta yoksa (dolmamış) bekleyen azaltma olarak geri yazılır (yeniden denensin)
+                ek_bek = {}
+                if b.get("neden") == "trader_azaltti" and boy > 0 and (p["kalan"] or 0) > 0:
+                    ek_bek = {"bek_az": min(1.0, boy / float(p["kalan"]))}
+                self._dj_yaz(p["id"], azalt_bekle=None, **({"a": 0} if b.get("neden") == "ana_para" else {}), **ek_bek)
 
     def _kapat_bekle(self, p: dict, neden: str) -> int:
         """Dolmayan kapatma: yeniden deneme sırası. 11 Kas: deneme sayısı (kb_n) tutulur; kayma her denemede büyür ve uyarı
@@ -792,7 +877,7 @@ class KaldiracMasa:
                 d = self.m.dolum.hl_dolum(mid, not long, boy * mid, p["varlik"], (p["id"], "k", p["kalan"]))
                 px, ucret = d["fiyat"], d["ucret"]
         except Exception as ex:  # noqa: BLE001
-            log.warning("kaldıraç kapatma hatası %s: %s", p["varlik"], ex)
+            log.warning("kaldıraç kapatma hatası %s: %r", p["varlik"], ex)   # 21 Kas: %r (zaman aşımı boş metin basıyordu)
             if son and p["gercek"]:
                 self._kapat_bekle(p, neden)
             elif p["gercek"]:

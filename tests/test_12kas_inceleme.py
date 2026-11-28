@@ -46,7 +46,7 @@ class Rpc:
             return self.yukseklik
         return None
 
-    async def tx(self, imza, tries=5):
+    async def tx(self, imza, tries=5, hata=False):
         return self.bulunan
 
 
@@ -206,7 +206,8 @@ def kaynak_testleri():
     ok("özel anahtarı panelde gösterildi" in yd and "yedek_goster_" in yd, "anahtar gösterimi uyarı + sınır")
     b = kaynak("etre2/telegram/bot.py")
     ok('u.get("edited_message")' not in b, "düzenlenen eski Telegram komutu yeniden çalışmaz")
-    ok('"telegram.", "genel.nabiz_url"' in b, "Telegram'dan yönetici listesi / nabız adresi değişmez")
+    ok('"telegram.", "genel.nabiz_url"' in kaynak("etre2/ayar.py") and "yol.startswith(KORUMALI_ONEK)" in b,
+       "Telegram'dan yönetici listesi / nabız adresi değişmez")   # 19 Kas: önekler ayar.py'de tek merkez
     iz = kaynak("etre2/zincir/izleyici.py")
     i = iz.index('log.exception("%s işlem işlenemedi')
     ok("self.gorulen.pop(imza, None)" in iz[i:i + 500], "işlenemeyen imza denetimde yeniden denenir")
@@ -238,7 +239,7 @@ class AkisRpc:
     def __init__(self, tx, bakiye):
         self._tx, self.bakiye = tx, bakiye
 
-    async def tx(self, imza, tries=5):
+    async def tx(self, imza, tries=5, hata=False):
         return self._tx
 
     async def call(self, method, params=None, tries=3):

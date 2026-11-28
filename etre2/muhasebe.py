@@ -84,8 +84,22 @@ def kasa_ayrimi(m, taraf: str = "spot") -> dict:
         acik_sol += spot_islem(m, p, su)["kz_sol"]
     islem_usd = (kap["u"] or 0) + acik_sol * su
     degisim = k["toplam_usd"] - (har["u"] or 0)
+    # 17 Kas: gerçek modda nakit ZİNCİR bakiyesidir; defterin beklediği nakitten farkı (kapanan token hesabının kirası zincirde
+    # kapatılana dek kilitli, gerçek pozisyona ait olmayan eski hesapların kira iadesi, deftere girmeyen gaz) SOL fiyat etkisine
+    # karışıyordu. Ayrı kalem: 'zincir farkı'. Sim'de nakit defterin kendisi -> 0.
+    fark_sol = 0.0
+    if gercek:
+        kapn = m.db.val("SELECT COALESCE(SUM(gelen - maliyet - ucret - funding),0) FROM pozisyon WHERE taraf='spot'"
+                        " AND defter='ana' AND durum='kapali' AND gercek=1", (), 0) or 0.0
+        acik = m.db.q("SELECT gelen, maliyet, ucret, kira FROM pozisyon WHERE taraf='spot' AND defter='ana' AND durum='acik'"
+                      " AND gercek=1")
+        defter_nakit = ((har["s"] or 0) + kapn + sum((p["gelen"] or 0) - (p["maliyet"] or 0) - (p["ucret"] or 0) for p in acik)
+                        - sum(p["kira"] or 0 for p in acik))
+        fark_sol = (k.get("nakit") or 0) - defter_nakit
+    fark_usd = fark_sol * su
     return {"birim": k["birim"], "toplam_usd": k["toplam_usd"], "toplam_sol": k["toplam"], "net_yatirilan_usd": har["u"] or 0,
             "net_yatirilan_sol": har["s"] or 0, "degisim_usd": degisim, "degisim_sol": k["toplam"] - (har["s"] or 0),
             "islem_kari_usd": islem_usd, "islem_kari_sol": (kap["s"] or 0) + acik_sol,
-            "sol_etkisi_usd": degisim - islem_usd,
+            "zincir_farki_usd": fark_usd, "zincir_farki_sol": fark_sol,
+            "sol_etkisi_usd": degisim - islem_usd - fark_usd,
             "sol_usd_bas": (har["u"] / har["s"]) if har["s"] else None, "sol_usd": su}

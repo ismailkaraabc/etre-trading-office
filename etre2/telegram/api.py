@@ -14,6 +14,21 @@ MAKS_METIN = 4000
 MAKS_ALTYAZI = 1000
 
 
+_ETIKET = r"/?(?:b|i|u|s|code|pre|a|strong|em|blockquote|tg-spoiler)\b[^<>]*>"
+
+
+def html_guvenli(metin: str) -> str:
+    """24 Kas (Neon denetimi, doğrulandı): metindeki ham '<' ("<10k", "kapanış 36 < 60") Telegram HTML'ini bozuyor, yedek
+    temizleyici de '<' ile sonraki '>' arasındaki bütün metni siliyordu. Bilinen etiket başlatmayan her '<' kaçışlanır."""
+    return re.sub(r"<(?!" + _ETIKET + ")", "&lt;", metin or "")
+
+
+def etiketsiz(metin: str) -> str:
+    """Düz metin yedeği: yalnız bilinen etiketler silinir, kaçışlar açılır."""
+    import html as _h
+    return _h.unescape(re.sub(r"<" + _ETIKET, "", metin or ""))
+
+
 class TgApi:
     def __init__(self, ayar):
         self.ayar = ayar
@@ -44,6 +59,7 @@ class TgApi:
         if not self.token:
             return False
         await self._hiz()
+        metin = html_guvenli(metin)
         g = {"chat_id": sohbet or self.sohbet, "text": metin[:MAKS_METIN], "parse_mode": "HTML",
              "disable_notification": sessiz, "disable_web_page_preview": True}
         if dugmeler:
@@ -58,7 +74,7 @@ class TgApi:
                 d = str(j.get("description") or "")
                 if "parse" in d.lower():
                     g.pop("parse_mode", None)
-                    g["text"] = re.sub(r"<[^>]+>", "", g["text"])
+                    g["text"] = etiketsiz(g["text"])
                     continue
                 if r.status_code == 429:
                     await asyncio.sleep(float((j.get("parameters") or {}).get("retry_after") or 3))
@@ -71,24 +87,49 @@ class TgApi:
         self.hata += 1
         return False
 
-    async def foto(self, png: bytes, altyazi: str = "", sohbet: str | None = None, sessiz: bool = True) -> bool:
+    @staticmethod
+    def _jpeg(png: bytes) -> tuple[bytes, str, str]:
+        """15 Kas: büyük PNG kart JPEG'e çevrilir. 20:09'dan beri her sendPhoto 60 sn'de ReadTimeout veriyordu; aynı kart
+        geçersiz sohbete 0,3 sn'de yükleniyordu (yükleme yolu sağlam) -> takılma Telegram'ın 1280x3600 PNG işlemesinde.
+        JPEG (kalite 88) hem küçük hem Telegram'ın kendi dönüşümüne gerek bırakmaz. Çevrilemezse PNG aynen gider."""
+        if len(png) < 120_000 or png[:4] != b"\x89PNG":
+            return png, "etre.png", "image/png"
+        try:
+            import io
+            from PIL import Image
+            im = Image.open(io.BytesIO(png)).convert("RGB")
+            b = io.BytesIO()
+            im.save(b, "JPEG", quality=88, optimize=True, progressive=True)
+            return b.getvalue(), "etre.jpg", "image/jpeg"
+        except Exception:  # noqa: BLE001
+            return png, "etre.png", "image/png"
+
+    async def foto(self, png: bytes, altyazi: str = "", sohbet: str | None = None, sessiz: bool = True,
+                   yedek_metin: bool = True) -> bool:
         if not self.token:
             return False
         await self._hiz()
+        altyazi = html_guvenli(altyazi)
         veri = {"chat_id": sohbet or self.sohbet, "caption": altyazi[:MAKS_ALTYAZI], "parse_mode": "HTML",
                 "disable_notification": "true" if sessiz else "false"}
+        gorsel, ad, tur = await asyncio.to_thread(self._jpeg, png)
+        zaman_asimi = 0
         for i in range(3):
+            t0 = time.monotonic()
             try:
-                r = await self.c.post(self._url("sendPhoto"), data=veri,
-                                      files={"photo": ("etre.png", png, "image/png")}, timeout=60)
+                r = await self.c.post(self._url("sendPhoto"), data=veri, files={"photo": (ad, gorsel, tur)},
+                                      timeout=httpx.Timeout(90, connect=15))
                 j = r.json()
                 if j.get("ok"):
                     self.gonderilen.append(time.time())
+                    if zaman_asimi or time.monotonic() - t0 > 20:
+                        log.info("Telegram foto gönderildi (%d KB %s, %.1f sn, %d. deneme)", len(gorsel) // 1024, tur,
+                                 time.monotonic() - t0, i + 1)
                     return True
                 if "parse" in str(j.get("description") or "").lower() and "parse_mode" in veri:
                     # 24 Eki: altyazıdaki HTML bozuksa görsel kaybolmasın (mesaj() gibi düz metne düşer)
                     veri.pop("parse_mode", None)
-                    veri["caption"] = re.sub(r"<[^>]+>", "", veri["caption"])
+                    veri["caption"] = etiketsiz(veri["caption"])
                     continue
                 if r.status_code == 429:
                     await asyncio.sleep(float((j.get("parameters") or {}).get("retry_after") or 3))
@@ -96,9 +137,19 @@ class TgApi:
                 log.warning("Telegram foto: %s", str(j.get("description"))[:150])
                 break
             except (httpx.HTTPError, ValueError) as e:
-                log.warning("Telegram foto ağı: %s", type(e).__name__)
+                log.warning("Telegram foto ağı: %s (%d KB %s, %.0f sn)", type(e).__name__, len(gorsel) // 1024, tur,
+                            time.monotonic() - t0)
+                if isinstance(e, httpx.ReadTimeout):
+                    # yanıt gelmedi ama Telegram görseli almış olabilir: aynı görseli üçüncü kez yollayıp çoğaltma
+                    zaman_asimi += 1
+                    if zaman_asimi >= 2:
+                        break
                 await asyncio.sleep(3 + i * 3)
         self.hata += 1
+        # 15 Kas: görsel gitmezse bilgi kaybolmasın: altyazı düz mesaj olarak gider
+        # 19 Kas (dış inceleme): çağıran kendi yedek metnini gönderiyorsa (bülten) burada gönderilmez — çift mesaj oluyordu
+        if yedek_metin and altyazi.strip():
+            await self.mesaj(altyazi, sohbet=sohbet, sessiz=sessiz)
         return False
 
     async def cagri(self, yontem: str, veri: dict | None = None) -> dict:

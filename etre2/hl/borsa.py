@@ -6,6 +6,7 @@ Python SDK ile aynı şema. Piyasa emri = IOC limit (orta fiyat ± kayma). Fiyat
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -108,8 +109,13 @@ class Borsa:
                       for i, u in enumerate(uni) if not u.get("isDelisted")}
 
     async def _gonder(self, eylem: dict, imza: dict, nonce: int) -> dict:
-        r = await self.c.post(BORSA, content=json.dumps({"action": eylem, "nonce": nonce, "signature": imza,
-                                                         "vaultAddress": None}))
+        # 24 Kas (Neon denetimi): uçuştaki borsa isteği sayacı — motor kapanırken bitmesi beklenir (motor.kapat_izle)
+        self.ucusta = getattr(self, "ucusta", 0) + 1
+        try:
+            r = await self.c.post(BORSA, content=json.dumps({"action": eylem, "nonce": nonce, "signature": imza,
+                                                             "vaultAddress": None}))
+        finally:
+            self.ucusta -= 1
         # 10 Kas: ağ geçidi hatası (5xx) ya da JSON olmayan yanıt KESİN ret değildir — emir borsaya ulaşmış olabilir. Önceden
         # RuntimeError'a dönüyor, masa pozisyonu 'iptal' yazıyordu: HL'de açık ama defterde olmayan (kimsenin kapatmadığı)
         # pozisyon kalabilirdi. Artık httpx.HTTPError: masa 'belirsiz' yazar, belirsiz_coz hesapla eşleştirir.
@@ -129,8 +135,17 @@ class Borsa:
     async def kaldirac_ayarla(self, coin: str, kaldirac: int, capraz: bool = False):
         idx, _, mx = await self._bilgi(coin)
         eylem = {"type": "updateLeverage", "asset": idx, "isCross": capraz, "leverage": int(max(1, min(kaldirac, mx)))}
-        n = self._nonce()
-        return await self._gonder(eylem, l1_imza(self.cuzdan.hesap, eylem, n), n)
+        # 25 Kas: girişin İLK borsa isteği bu; bağlantı hatası (ConnectError / ReadError) bütün girişi 'iptal' ettiriyordu
+        # (25 Kas'ta 19 girişin 5'i; ikizleri +%16, +%8,8, +%3,6 kapandı). Kaldıraç ayarı yinelenebilir bir istektir (aynı
+        # değeri iki kez yazmak zararsız) -> taşıma hatasında yeni nonce ile en çok 2 kez yeniden denenir.
+        for dene in range(3):
+            n = self._nonce()
+            try:
+                return await self._gonder(eylem, l1_imza(self.cuzdan.hesap, eylem, n), n)
+            except httpx.TransportError:
+                if dene == 2:
+                    raise
+                await asyncio.sleep(0.4 * (dene + 1))
 
     async def piyasa(self, coin: str, alis: bool, boy: float, kayma: float = 0.01, azalt: bool = False) -> dict:
         """IOC piyasa emri. Döner: {dolan_boy, ort_fiyat, durum, ham}."""
@@ -145,7 +160,14 @@ class Borsa:
         emir = {"a": idx, "b": alis, "p": tel(px), "s": tel(sz), "r": azalt, "t": {"limit": {"tif": "Ioc"}}}
         eylem = {"type": "order", "orders": [emir], "grouping": "na"}
         n = self._nonce()
-        j = await self._gonder(eylem, l1_imza(self.cuzdan.hesap, eylem, n), n)
+        try:
+            j = await self._gonder(eylem, l1_imza(self.cuzdan.hesap, eylem, n), n)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            # 25 Kas: bağlantı HİÇ kurulamadı -> istek borsaya gitmedi; emir bir kez yeniden denenir. Bağlantı kurulduktan
+            # sonraki hatalar (ReadError, zaman aşımı, 5xx) yeniden DENENMEZ: emir ulaşmış olabilir (masa 'belirsiz' yazar).
+            await asyncio.sleep(0.3)
+            n = self._nonce()
+            j = await self._gonder(eylem, l1_imza(self.cuzdan.hesap, eylem, n), n)
         st = (((j.get("response") or {}).get("data") or {}).get("statuses") or [{}])[0]
         if "filled" in st:
             f = st["filled"]
@@ -155,7 +177,8 @@ class Borsa:
 
     async def cek(self, hedef_evm: str, usd: float) -> dict:
         """USDC'yi Arbitrum'daki EVM adresine çek (withdraw3). Ücret ~1 $.
-        11 Kas: bot bunu ÇAĞIRMAZ (çekim elle, HL arayüzünden; kasa.KAL_CEKIM_YOL). Agent cüzdanına geçilirse imzalayamaz."""
+        17 Kas'tan beri kal_cekim.py çağırır (panel / Telegram çekim talebi; hedef yalnız kayıtlı anahtar.ana_cuzdan_evm).
+        Agent cüzdanına geçilirse imzalayamaz (çekim yine ana anahtarla / elle yapılır)."""
         n = self._nonce()
         eylem, imza = kullanici_imza(self.cuzdan.hesap, {"type": "withdraw3", "destination": hedef_evm,
                                                          "amount": tel(round(usd, 2)), "time": n},
@@ -163,6 +186,19 @@ class Borsa:
                                       {"name": "destination", "type": "string"},
                                       {"name": "amount", "type": "string"}, {"name": "time", "type": "uint64"}],
                                      "HyperliquidTransaction:Withdraw")
+        return await self._gonder(eylem, imza, n)
+
+    async def sinif_aktar(self, usd: float, vadeliye: bool = True) -> dict:
+        """15 Kas: Hyperliquid içinde spot <-> vadeli (perps) USDC aktarımı (usdClassTransfer; ücretsiz, aynı hesap).
+        Neden: Hyperliquid içi "send" ile gelen USDC spot bakiyesine düşer; bot ve sihirbaz vadeli hesap değerini okur
+        (kullanıcının 10 USDC'si spot'ta duruyordu). Yalnız sihirbazdan, kullanıcı onayıyla çağrılır; bot kendisi çağırmaz."""
+        n = self._nonce()
+        eylem, imza = kullanici_imza(self.cuzdan.hesap, {"type": "usdClassTransfer", "amount": tel(round(usd, 2)),
+                                                         "toPerp": bool(vadeliye), "nonce": n},
+                                     [{"name": "hyperliquidChain", "type": "string"},
+                                      {"name": "amount", "type": "string"},
+                                      {"name": "toPerp", "type": "bool"}, {"name": "nonce", "type": "uint64"}],
+                                     "HyperliquidTransaction:UsdClassTransfer")
         return await self._gonder(eylem, imza, n)
 
     async def deneme(self) -> dict:

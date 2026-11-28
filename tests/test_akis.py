@@ -197,7 +197,9 @@ async def main():
         ok(not m.db.val("SELECT COUNT(*) FROM lab_sonuc WHERE kol='ana'"), "lab: tek okumalık −%35 hemen işlenmez (10 Kas teyit)")
         await m.spot_lab.izle()                          # ikinci okuma aynı yönde: teyit, stop işlenir
         ok(m.db.val("SELECT COUNT(*) FROM lab_sonuc WHERE kol='ana'") == 1, "lab gölge stop sonucu yazıldı")
-        ok(m.db.val("SELECT COUNT(DISTINCT kol) FROM lab_sonuc") >= 6, "lab kolları sonuçlandı")
+        # 19 Kas: yeni gölgede yalnız aktif kollar (kurallar.SPOT_AKTIF_KOLLAR) açılır
+        kl = {r["kol"] for r in m.db.q("SELECT DISTINCT kol FROM lab_sonuc")}
+        ok({"ana", "stop30"} <= kl and not kl & {"stop20", "zirve50", "erken35"}, f"lab kolları sonuçlandı ({sorted(kl)})")
         m.fiyat.px["LABESKI"] = 0.01                     # 5 dk önceki alım (akış birikimi) gölgeye alınmaz
         s6b = yeni(s, uid="u6b", varlik="LABESKI", fiyat_usd=0.01, ts=time.time() - 300)
         s6b["id"] = m.db.ekle("sinyal", s6b)

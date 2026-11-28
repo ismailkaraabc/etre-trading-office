@@ -47,6 +47,39 @@ def kilit(port: int = 8801):
         return None
 
 
+SAHIP = VERI / "gozetmen_pid.txt"
+SAHIP_DENETIM_SN = 30
+
+
+def kilit_denetle(k, port: int = 8801, pid: int | None = None, sahip: Path | None = None):
+    """17 Kas: iki gözetmen 8 saat birbirinin motorunu "sahipsiz" sayıp her dakika kapattı (00:35–18:31, 1052 başlatma;
+    kaldıraç bütün gün işlem açamadı). Eski gözetmen 8801 kilidini kaybetmişti, uygulama bekçisi boş görüp yenisini başlattı.
+    Döner (kilit, devam): kilit sahibi dosyasında başka pid varsa o gözetmen kilidi almıştır -> devam=False (motora
+    dokunmadan çekil); port bağlanabiliyorsa kendi kilidimiz kaybolmuştur -> yeniden alınır."""
+    pid = pid or os.getpid()
+    sahip = sahip or SAHIP
+    try:
+        kayitli = int(sahip.read_text(encoding="utf-8").strip() or 0)
+    except (OSError, ValueError):
+        kayitli = 0
+    if kayitli and kayitli != pid:
+        return k, False
+    yeni = kilit(port)
+    if yeni is not None:
+        log.error("gözetmen kilidi (%d) kaybolmuştu: yeniden alındı", port)
+        try:
+            if k is not None:
+                k.close()
+        except OSError:
+            pass
+        k = yeni
+    try:
+        sahip.write_text(str(pid), encoding="utf-8")
+    except OSError:
+        pass
+    return k, True
+
+
 def imza() -> dict:
     out = {}
     for p in (KOK / "etre2").rglob("*.py"):
@@ -84,6 +117,8 @@ def sahipsiz_motoru_kapat(bekle: float = 25) -> bool:
     if not motor_portu_dolu():
         return True
     log.warning("sahipsiz motor bulundu (8803 dolu): düzgün kapanış isteniyor")
+    global SAHIPSIZ_SAY
+    SAHIPSIZ_SAY += 1
     try:
         KAPAT_ISTEK.write_text("1", encoding="utf-8")
         t0 = time.time()
@@ -120,6 +155,8 @@ KAPAT_ISTEK = VERI / "motor_kapat.istek"
 KALP = VERI / "kalp.json"
 KALP_SN = 600           # 11 Kas: motor kalbi bu kadar eskiyse donmuş sayılır (en uzun gerçek döngü kilidi ~15 sn)
 KALP_ILK_SN = 600       # başlatmadan sonra bu süre dolmadan donma kararı verilmez (açılış ağır)
+DONMA_TEYIT = 3         # 19 Kas: donma kararı için art arda bu kadar eski-kalp gözlemi (aralarında en az DONMA_ARA_SN)
+DONMA_ARA_SN = 10
 
 
 def agac_oldur(pid: int | None):
@@ -143,13 +180,19 @@ def python_sureci_mi(pid: int) -> bool:
         return False
 
 
-def kalp_oku() -> dict | None:
-    try:
-        import json
-        k = json.loads(KALP.read_text(encoding="utf-8"))
-        return k if isinstance(k, dict) and k.get("ts") else None
-    except (OSError, ValueError):
-        return None
+def kalp_oku(deneme: int = 4) -> dict | None:
+    """19 Kas: okuma hatası (Windows'ta motor dosyayı os.replace ile değiştirirken açma -> PermissionError) yeniden denenir.
+    Önceden tek okuma hatası None dönüyor, kalp_yasi bunu "bu başlatmadan beri hiç kalp yok" sayıyordu (17 Kas 00:34 ve
+    19 Kas 16:04: 95.607 / 142.448 sn "kalp atmıyor", sağlam motor öldürüldü; 17 Kas'ta iki gözetmen döngüsünü bu başlattı)."""
+    import json
+    for i in range(max(1, deneme)):
+        try:
+            k = json.loads(KALP.read_text(encoding="utf-8"))
+            return k if isinstance(k, dict) and k.get("ts") else None
+        except (OSError, ValueError):
+            if i < deneme - 1:
+                time.sleep(0.25)
+    return None
 
 
 def kalp_yasi(son_baslatma: float, simdi: float | None = None) -> float:
@@ -194,6 +237,51 @@ def durdur(p: subprocess.Popen | None):
         p.wait(5)
 
 
+SAHIPSIZ_SAY = 0              # 17 Kas: arıza dönemi teşhisi (sahipsiz motor her dakika = iki gözetmen çakışması)
+UYARI_ARALIK_SN = 7200        # 17 Kas (kullanıcı: "seyrelt"): aynı arıza döneminde en çok 2 saatte bir hatırlatma
+DUZELDI_SN = 900              # motor bu kadar kesintisiz çalışınca "düzeldi" tek mesajı
+
+
+class ArizaUyari:
+    """17 Kas: çökme döngüsü uyarıları. Önce: 3/10/her 50. çöküşte mesaj (iki gözetmen ayrı ayrı -> 18 saatte 25 mesaj, nedeni
+    yok). Şimdi: dönemin ilk uyarısı (3. çöküş) hemen, sonra en çok UYARI_ARALIK_SN'de bir; olası neden yazılır; motor
+    DUZELDI_SN kesintisiz çalışınca tek 'düzeldi' mesajı. gonder: test için değiştirilebilir."""
+
+    def __init__(self, gonder=None):
+        self.gonder = gonder or telegram_uyar
+        self.bas = 0.0          # dönem başı (0 = arıza yok)
+        self.son = 0.0          # son gönderilen uyarı
+        self.sahipsiz0 = 0
+
+    def cokme(self, n: int, simdi: float | None = None, ek: str = "") -> bool:
+        simdi = simdi or time.time()
+        if not self.bas:
+            self.bas, self.sahipsiz0 = simdi, SAHIPSIZ_SAY
+        if n < 3 or (self.son and simdi - self.son < UYARI_ARALIK_SN):
+            return False
+        sahipsiz = SAHIPSIZ_SAY - self.sahipsiz0
+        neden = (" Olası neden: iki gözetmen çakışıyor (her başlatmada 'sahipsiz motor' kapatılıyor)." if sahipsiz >= 3
+                 else "")
+        sure = (simdi - self.bas) / 60
+        self.son = simdi
+        self.gonder(f"etre gözetmeni: motor {sure:.0f} dk'dır çalışamıyor, {n}. kez durdu.{neden}{ek} Açık pozisyonlar bu sürede "
+                    f"yönetilmiyor olabilir (kayıt: veri/kayit/gozetmen.log). Sonraki hatırlatma en erken "
+                    f"{UYARI_ARALIK_SN // 3600} sa sonra.")
+        return True
+
+    def calisiyor(self, ayakta_sn: float, simdi: float | None = None) -> bool:
+        simdi = simdi or time.time()
+        if self.bas and ayakta_sn >= DUZELDI_SN:
+            uyarildi = bool(self.son)
+            sure = (simdi - ayakta_sn - self.bas) / 60
+            self.bas, self.son = 0.0, 0.0
+            if uyarildi:
+                self.gonder(f"etre gözetmeni: düzeldi — motor {ayakta_sn / 60:.0f} dk'dır kesintisiz çalışıyor "
+                            f"(arıza ~{max(sure, 0):.0f} dk sürdü).")
+                return True
+        return False
+
+
 def telegram_uyar(metin: str) -> bool:
     """10 Kas: motor çökme döngüsündeyken haber verecek kimse yoktu (Telegram'ı motor gönderir). Gözetmen yalnız bu durumda,
     settings.json'daki bot ve sohbetle DOĞRUDAN tek mesaj yollar. Hata sessizce yutulur (gözetmen asla bu yüzden durmaz)."""
@@ -234,14 +322,28 @@ def ana():
         print("gözetmen zaten çalışıyor")
         return
     log.info("gözetmen başladı (pid %d)", os.getpid())
+    try:
+        SAHIP.write_text(str(os.getpid()), encoding="utf-8")
+    except OSError:
+        pass
+    son_denetim = time.time()
     motor = None
     son = imza()
     cokme = 0
     son_cokme = 0.0
+    ariza = ArizaUyari()
     son_baslatma = 0.0
     bekliyor = False
+    donma_gozlem: list[float] = []                 # 19 Kas: art arda eski-kalp gözlemlerinin zamanları
     while True:
         try:
+            if time.time() - son_denetim >= SAHIP_DENETIM_SN:
+                son_denetim = time.time()
+                k, devam = kilit_denetle(k)
+                if not devam:
+                    log.error("başka gözetmen kilidi aldı (%s): bu gözetmen çekiliyor, motor ona bırakılıyor",
+                              SAHIP.read_text(encoding="utf-8").strip() if SAHIP.exists() else "?")
+                    return
             if DURDUR.exists():
                 if motor and motor.poll() is None:
                     log.info("bakım dosyası var: motor durduruluyor")
@@ -254,24 +356,33 @@ def ana():
                     cokme = cokme + 1 if time.time() - son_cokme < 300 else 1
                     son_cokme = time.time()
                     log.warning("motor durdu (kod %s), %d. yeniden başlatma", motor.returncode, cokme)
+                    ariza.cokme(cokme)                   # 17 Kas: seyreltilmiş Telegram uyarısı (dönem başı + 2 sa'te bir)
                     if cokme in (3, 10) or cokme % 50 == 0:
                         try:                            # 10 Kas: çökme döngüsünde nedeni kayda geçir (motor Telegram'a yazamaz)
                             ok_, hata_ = import_testi()
                             log.error("motor art arda %d kez durdu; içe aktarma testi: %s\n%s", cokme, "geçti" if ok_ else "GEÇMEDİ", hata_)
                             (VERI / "motor_cokuyor.txt").write_text(f"{time.strftime('%Y-%m-%d %H:%M:%S')} art arda {cokme} çöküş\n{hata_}",
                                                                     encoding="utf-8")
-                            telegram_uyar(f"etre gözetmeni: motor art arda {cokme} kez durdu ve çalışmıyor olabilir. "
-                                          f"İçe aktarma testi: {'geçti' if ok_ else 'GEÇMEDİ'}. Açık pozisyonlar bu sürede "
-                                          "yönetilmiyor (kayıt: veri/kayit/gozetmen.log).")
                         except Exception:  # noqa: BLE001
                             pass
                     time.sleep(min(60, 5 * cokme))
                 motor = baslat()
                 son_baslatma = time.time()      # 25 Eki: ilk/çökme başlatması da aralık sayacını başlatır
+                donma_gozlem.clear()
+            if motor is not None and motor.poll() is None:
+                ariza.calisiyor(time.time() - son_baslatma)
             # 11 Kas: donma denetimi (olay döngüsü kalp dosyasını yazmıyor)
             if motor is not None and motor.poll() is None and time.time() - son_baslatma > KALP_ILK_SN:
                 yas = kalp_yasi(son_baslatma)
-                if yas > KALP_SN:
+                if yas <= KALP_SN:
+                    donma_gozlem.clear()
+                elif not donma_gozlem or time.time() - donma_gozlem[-1] >= DONMA_ARA_SN:
+                    donma_gozlem.append(time.time())
+                    if len(donma_gozlem) < DONMA_TEYIT:
+                        log.warning("motor kalbi %.0f sn eski görünüyor (%d/%d teyit; kalp dosyası %s)", yas, len(donma_gozlem),
+                                    DONMA_TEYIT, "okunamadı" if kalp_oku() is None else "okundu")
+                if len(donma_gozlem) >= DONMA_TEYIT:
+                    donma_gozlem.clear()
                     log.error("motor %.0f sn'dir kalp atmıyor (donmuş): süreç ağacıyla sonlandırılıp yeniden başlatılıyor", yas)
                     telegram_uyar(f"etre gözetmeni: motor {yas / 60:.0f} dk'dır yanıt vermiyordu (donmuş). Sonlandırılıp yeniden "
                                   "başlatılıyor; açık pozisyonlar bu sürede yönetilmedi.")

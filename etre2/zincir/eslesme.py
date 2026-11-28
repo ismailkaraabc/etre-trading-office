@@ -88,6 +88,11 @@ def helius_tokenlar(txs: list[dict]) -> set[str]:
     return out
 
 
+def devredilebilir(x: dict) -> bool:
+    """Cüzdanı bir FOMO trader'ına devredilebilecek kayıt: pump akışının otomatik eklediği ve kadroda olmayan."""
+    return (x.get("kaynak") == "pump-akis") and x.get("durum") not in ("aday", "oda", "deneme")
+
+
 def karar(kanit: dict, baska: set[str], tutar: dict | None = None) -> tuple[str, str] | None:
     """kanit: {cüzdan: [tokenlar]}, tutar: {cüzdan: tek-eşleşen alarm sayısı} -> (cüzdan, güven) ya da None.
     güven 'cift': en az KARAR_N farklı tokenda görüldü ve ikinciden açıkça fazla;
@@ -422,7 +427,7 @@ class CuzdanEslesme:
             if not p or p.get("mint") != mint:
                 return
             t = self.m.kayit.get(tid)
-            if not t or t.get("cuzdan") or self.m.kayit.cuzdanla(imzaci):
+            if not t or t.get("cuzdan") or not self._devret(imzaci, tid):
                 return
             self.m.kayit.param_guncelle(tid, {"cuzdan_kaynak": {"yontem": "fomo-txhash", "ts": time.time(), "imza": imza}})
             self.m.kesif._cuzdan_bagla(t, imzaci, kanit=True)
@@ -481,7 +486,9 @@ class CuzdanEslesme:
             tutar[es[0]] = int(tutar.get(es[0]) or 0) + 1
             self.say["tutar"] += 1
         prm["cuzdan_tutar"] = tutar
-        baska = {x.get("cuzdan") for x in K.liste("spot") if x.get("cuzdan") and x["id"] != tid}
+        # 24 Kas (Neon denetimi, doğrulandı): pump akışının kendiliğinden eklediği (çoğu çıkarılmış ~17 bin) cüzdan kayıtları da
+        # 'başkasının cüzdanı' sayılıp FOMO trader'ına bağlanmayı kalıcı engelliyordu. Devredilebilir kayıtlar engel değildir.
+        baska = {x.get("cuzdan") for x in K.liste("spot") if x.get("cuzdan") and x["id"] != tid and not devredilebilir(x)}
         baska |= {g.get("cuzdan") for g in (prm.get("cuzdan_coz_gecmis") or []) if g.get("cuzdan")}   # çözülen yeniden bağlanmaz
         k = karar(kanit, baska, tutar)
         if k and self._ortak_cuzdan(k[0], tid):
@@ -500,6 +507,8 @@ class CuzdanEslesme:
                                                      "tutar": int(tutar.get(w) or 0)},
                                    "cuzdan_dogrula": {"kacirma": 0, "gordu": 0}, "cuzdan_aday_n": prm["cuzdan_aday_n"]},
                              sil=("cuzdan_aday", "cuzdan_tutar"))
+            if not self._devret(w, tid):
+                return
             self.m.kesif._cuzdan_bagla(t, w)
             self.say["bulunan"] += 1
             n = len(set(tokenlar))
@@ -509,6 +518,27 @@ class CuzdanEslesme:
                            taraf="spot", kim=str(tid), onem=1)
             return
         K.param_guncelle(tid, {"cuzdan_aday": kanit, "cuzdan_aday_n": prm["cuzdan_aday_n"], "cuzdan_tutar": tutar})
+
+    def _devret(self, w: str, tid: int) -> bool:
+        """w başka bir kayda bağlıysa: pump akışının otomatik eklediği, kadroda (aday / oda / deneme) olmayan kayıt ise cüzdan o
+        kayıttan alınır (kayıt 'cikarildi' olur; geçmiş gölgeleri eski kimlikte kalır) ve True döner. Gerçek bir başka trader'a
+        aitse False (bağlanmaz)."""
+        x = self.m.kayit.cuzdanla(w)
+        if not x or x["id"] == tid:
+            return True
+        if not devredilebilir(x):
+            return False
+        try:
+            if x["durum"] != "cikarildi":
+                self.m.kayit.durum(x["id"], "cikarildi", f"cüzdan FOMO trader'ına (#{tid}) devredildi", olay=False)
+            self.m.db.x("UPDATE trader SET cuzdan=NULL WHERE id=?", (x["id"],))
+            self.m.kayit.yenile_tek(x["id"])
+            self.say["devir"] = self.say.get("devir", 0) + 1
+            log.info("cüzdan devri: %s… pump-akış kaydı #%d -> trader #%d", w[:6], x["id"], tid)
+            return True
+        except Exception:  # noqa: BLE001
+            log.exception("cüzdan devri")
+            return False
 
     def _ortak_cuzdan(self, w: str, tid: int) -> bool:
         """w, ORTAK_TRADER ya da daha çok BAŞKA trader'ın eşleştirme kanıtında (cuzdan_aday) görünüyor mu."""

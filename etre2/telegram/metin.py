@@ -41,15 +41,16 @@ def _tutar(x, birim: str, ondalik: int = 4, isaret: bool = False) -> str:
 def spot_acilis(v: dict) -> str:
     bant = v.get("bant_fark")
     b = _birim(v)
-    satir = [f"<b>Spot · alım</b> · {E(str(v.get('sembol')))} · {usd(v.get('usd'))}"
+    # 28 Kas: kısa biçim — başlık (cep dahil) · kim / ne kadar / ne kadar geç · fiyat · mint. Ücret ve kira kapanış iletisinde.
+    cep = "koşucu cebi · " if v.get("kural") == "cep_kosucu" else ""
+    satir = [f"<b>Spot · alım</b> · {cep}{E(str(v.get('sembol')))} · {usd(v.get('usd'))}"
              + (f" ({sayi(v.get('sol'), 4)} SOL)" if b == "SOL" else ""),
-             f"Trader {E(str(v.get('trader')))}" + (f" ({usd(v.get('trader_usd'))} alım)" if v.get("trader_usd") else "")
-             + f" · {E(str(v.get('kaynak') or ''))} · gecikme {sayi(v.get('gecikme') or 0, 1)} sn"
+             f"Trader {E(str(v.get('trader')))}" + (f" {usd(v.get('trader_usd'))} aldı" if v.get("trader_usd") else "")
+             + f" · {sayi(v.get('gecikme') or 0, 1)} sn sonra"
              + (" · deneme koltuğu (yarım tutar)" if v.get("deneme") else ""),
-             f"Giriş {_fiyat(v.get('fiyat'))} · trader {_fiyat(v.get('trader_fiyat'))}"
+             f"Giriş {_fiyat(v.get('fiyat'))}"
              + (f" · bant {yuzde(bant, 2)}" if bant is not None else "")
-             + (f" · kayma {yuzde(v.get('kayma'), 2)}" if v.get("kayma") is not None else ""),
-             f"Ücret {_tutar(v.get('ucret'), b, 5)} · kira {_tutar(v.get('kira'), b, 5)} (kapanınca geri) · {_mod(v)}",
+             + (f" · kayma {yuzde(v.get('kayma'), 2)}" if v.get("kayma") is not None else "") + f" · {_mod(v)}",
              f"<code>{E(str(v.get('mint')))}</code>"]
     return "\n".join(satir)
 
@@ -81,16 +82,17 @@ def spot_kismi(v: dict) -> str:
 
 
 def kal_acilis(v: dict) -> str:
+    # 28 Kas: kısa biçim (3 satır); bant cebi başlıkta
+    cep = "bant cebi · " if v.get("cep") == "bant" else ""
     return "\n".join([
-        f"<b>Kaldıraç · açılış</b> · {E(str(v.get('sembol')))} {'LONG' if v.get('yon') == 'long' else 'SHORT'} "
-        f"{sayi(v.get('kaldirac') or 1, 0)}x · teminat {usd(v.get('teminat'))}"
-        + (f" ({sayi(v.get('sol_karsilik'), 3)} SOL)" if v.get("sol_karsilik") else ""),
+        f"<b>Kaldıraç · açılış</b> · {cep}{E(str(v.get('sembol')))} {'LONG' if v.get('yon') == 'long' else 'SHORT'} "
+        f"{sayi(v.get('kaldirac') or 1, 0)}x · teminat {usd(v.get('teminat'))}",
         # tavan sabit sayı değildir (kaldirac.secim_kaldirac ve coin azamisinin 1 altı): yalnız olay verisinde varsa yazılır
         f"Trader {E(str(v.get('trader')))} (kendi kaldıracı {sayi(v.get('trader_kaldirac') or 0, 0)}x"
         + (f", tavan {sayi(v.get('kaldirac_tavan'), 0)}x" if v.get("kaldirac_tavan") else "") + ") · "
-        f"gecikme {sayi(v.get('gecikme') or 0, 1)} sn" + (" · deneme koltuğu" if v.get("deneme") else ""),
-        f"Giriş {_fiyat(v.get('fiyat'))} · trader {_fiyat(v.get('trader_fiyat'))} · bant {yuzde(v.get('bant_fark'), 2)}",
-        f"Boy {usd(v.get('notional'))} · likidasyon {_fiyat(v.get('likidasyon'))} · ücret {usd(v.get('ucret'))} · {_mod(v)}"])
+        f"{sayi(v.get('gecikme') or 0, 1)} sn sonra" + (" · deneme koltuğu" if v.get("deneme") else ""),
+        f"Giriş {_fiyat(v.get('fiyat'))} · bant {yuzde(v.get('bant_fark'), 2)} · boy {usd(v.get('notional'))} · "
+        f"likidasyon {_fiyat(v.get('likidasyon'))} · {_mod(v)}"])
 
 
 def kal_kapanis(v: dict) -> str:

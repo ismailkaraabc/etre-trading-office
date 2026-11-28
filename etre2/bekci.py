@@ -14,9 +14,12 @@
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
+import html
 import json
 import logging
+import random
 import shutil
 import sqlite3
 import statistics as st
@@ -65,6 +68,11 @@ def suzgec_fn(sp: dict):
     Süzgeçler ayarda kapalıysa da aday değerlerle (puan 45, trend 0) ölçülür: karne süzgecin işe yarayıp yaramadığını gösterir."""
     mp = float(sp.get("kopya_min_puan") or 0) or 45.0
     tm = float(sp.get("trend_min_pct") or 0) / 100
+    tx = float(sp.get("trend_maks_pct") or 0) / 100              # 27 Kas: fırlamış token üst sınırı (0 = kapalı)
+    # 20 Kas (kullanıcı: bekçi yürürlükteki kuralın aynısını ölçsün): 19 Kas süzgeçleri de — likidite üst sınırı (kopya_maks_lik)
+    # ve genç havuz (kopya_min_yas_sa; yaş bilinmiyorsa geçer). 24 sa kalabalık süzgeci sinyal tablosu ister: kural_karnesi'nde.
+    maks_lik = float(sp.get("kopya_maks_lik") or 0)
+    min_yas = float(sp.get("kopya_min_yas_sa") or 0)
 
     def f(dj: dict) -> bool | None:
         oz = dj.get("oz")
@@ -73,6 +81,12 @@ def suzgec_fn(sp: dict):
         if oz.get("puan") is not None and float(oz["puan"]) < mp:
             return False
         if oz.get("m") is not None and float(oz["m"]) <= tm:
+            return False
+        if tx > 0 and oz.get("m") is not None and float(oz["m"]) >= tx:
+            return False
+        if maks_lik > 0 and float(dj.get("lik") or 0) > maks_lik:
+            return False
+        if min_yas > 0 and oz.get("yas") is not None and float(oz["yas"]) < min_yas:
             return False
         return True
     return f
@@ -85,7 +99,8 @@ def kural_karnesi(yol: Path, sp: dict, gun: float = 10.0, simdi: float | None = 
     orta = (bas + now) / 2
     fn = kural_fn(sp)
     suz = suzgec_fn(sp)
-    suz_acik = float(sp.get("kopya_min_puan") or 0) > 0 or bool(sp.get("trend_suzgec"))
+    suz_acik = (float(sp.get("kopya_min_puan") or 0) > 0 or bool(sp.get("trend_suzgec"))
+                or float(sp.get("trend_maks_pct") or 0) > 0)       # 27 Kas: fırlamış token sınırı da yürürlükteki süzgeç
     esik = float(sp.get("kopya_min_usd") or 3000)
     c = _ro(yol)
     try:
@@ -95,6 +110,40 @@ def kural_karnesi(yol: Path, sp: dict, gun: float = 10.0, simdi: float | None = 
                FROM lab_sonuc l JOIN pozisyon p ON p.id=l.pozisyon_id JOIN sinyal s ON s.id=p.sinyal_id
                WHERE l.taraf='spot' AND l.kol IN ('ana','kopya','dip3') AND l.kaynak<>'gecmis' AND l.sonuc IS NOT NULL
                  AND l.acilis_ts>=? ORDER BY l.acilis_ts""", (bas - 86400,))]
+        # 28 Kas: SAĞ SANSÜR — pencere açılışa göre ama lab_sonuc satırı ancak kol KAPANINCA yazılıyor: son günlerin gölgelerinden
+        # yalnız erken kapananlar (stop, hızlı trader satışı) sayılıyor, uzun tutulan (ortalaması daha iyi) kollar yoktu. 14 günde
+        # tutuş < 6 sa ≈ −%6,8 ↔ ≥ 6 sa ≈ −%1,7 -> "son yarı" ~0,5 puan kötü görünüyor, bekçinin "son yarı < −%3" alarmını yanlış
+        # yöne itiyordu. Artık hâlâ AÇIK kollar anlık değerle (gerçekleşen + kalan × son fiyat − maliyet) sayılır; 'acik': 1.
+        acik_say = {"ana": 0, "kopya": 0, "dip3": 0}
+        try:
+            from .sim import Dolum
+            from .spot.lab import _fiyatsiz, _kx
+            dolum = Dolum()
+            yazili = {(r["pid"], r["kol"]) for r in R}
+            for p in c.execute(
+                    """SELECT p.id pid, p.acilis_ts, p.varlik, p.kayma_pct, p.gecikme_sn, p.durum_json, p.son_x,
+                              s.usd, s.trader_id, s.ts sts, s.kaynak
+                       FROM pozisyon p JOIN sinyal s ON s.id=p.sinyal_id
+                       WHERE p.taraf='spot' AND p.defter='lab' AND p.durum='acik' AND p.acilis_ts>=?""", (bas - 86400,)).fetchall():
+                p = dict(p)
+                dj = json.loads(p["durum_json"] or "{}")
+                # kapanınca ':gec' ile işaretlenecek gölgeler (ölçüm / bozuk) karneye de girmez
+                if p["son_x"] is None or _fiyatsiz(dj) or any(dj.get(k) for k in (
+                        "kontrol", "gec_akis", "ek", "bayat", "gt_bozuk", "kayip", "fiyat_bozuk")):
+                    continue
+                for k in ("ana", "kopya", "dip3"):
+                    d = (dj.get("kollar") or {}).get(k)
+                    if not d or d.get("b") or (p["pid"], k) in yazili:
+                        continue
+                    mal = dolum.lab_maliyet_kopya(dj.get("lik")) if k == "kopya" else dolum.lab_maliyet(dj.get("lik"))
+                    deger = float(d.get("g") or 0) + float(d.get("k", 1.0)) * _kx(dj, k, float(p["son_x"])) - 1.0 - mal
+                    R.append({**{a: p[a] for a in ("pid", "acilis_ts", "varlik", "kayma_pct", "gecikme_sn", "durum_json", "usd",
+                                                   "trader_id", "sts", "kaynak")},
+                              "kol": k, "sonuc": deger, "cikis_ts": now, "acik": 1})
+                    acik_say[k] += 1
+            R.sort(key=lambda r: r["acilis_ts"])
+        except Exception:  # noqa: BLE001
+            log.warning("bekçi: açık lab kolları karneye eklenemedi (yalnız kapananlar sayıldı)", exc_info=True)
         # trader'ın aynı tokene 24 sa içindeki tekrar alımı (masa yalnız ilk alımı alır)
         son: dict = {}
         tekrar: dict = {}
@@ -105,6 +154,8 @@ def kural_karnesi(yol: Path, sp: dict, gun: float = 10.0, simdi: float | None = 
             tekrar[r["pid"]] = r["acilis_ts"] - son.get(k, 0) < 86400
             son[k] = r["acilis_ts"]
         satir: dict[str, list] = {"ana": [], "kopya": [], "dip3": []}
+        k24 = int(sp.get("kalabalik_24sa") or 0)
+        kal_bel: dict = {}
         ana_s: dict[int, float] = {}
         gap = []
         for r in R:
@@ -120,6 +171,13 @@ def kural_karnesi(yol: Path, sp: dict, gun: float = 10.0, simdi: float | None = 
             r["kural"] = fn(round(r["usd"] or 0, 2), float(lik))
             if r["kural"]:
                 r["suz"] = suz(dj)
+                if r["suz"] is True and k24 > 0:      # 20 Kas: 24 sa kalabalık süzgeci (masa ile aynı sayım)
+                    if (r["varlik"], r["sts"]) not in kal_bel:
+                        kal_bel[(r["varlik"], r["sts"])] = c.execute(
+                            "SELECT COUNT(DISTINCT trader_id) FROM sinyal WHERE taraf='spot' AND yon='buy' AND varlik=? AND usd>=1000"
+                            " AND kaynak!='zincir-pump' AND ts>=? AND ts<?", (r["varlik"], r["sts"] - 86400, r["sts"])).fetchone()[0]
+                    if kal_bel[(r["varlik"], r["sts"])] >= k24:
+                        r["suz"] = False
                 satir[r["kol"]].append(r)
         for r in R:                                  # giriş kaybı: bütün eşli gölgeler (kural dışı da: icra farkı)
             if r["kol"] == "kopya" and r["pid"] in ana_s and r["acilis_ts"] >= bas:
@@ -177,18 +235,28 @@ def kural_karnesi(yol: Path, sp: dict, gun: float = 10.0, simdi: float | None = 
     # alarm süzgeçten GEÇEN gölgelere bakar. BOZUK = ortalama eksi ya da son yarı −%3'ün altında.
     a, k = kol["ana"], kol["kopya"]
     kg = kol["kopya_gecen"]
-    if suz_acik and kg and kg["n"] >= 15:
-        k = kg
+    # 20 Kas: süzgeç yürürlükteyse karar YALNIZ süzgeçten geçenlere bakar (önceden geçen < 15 ise süzgeçsiz kümeye dönüyordu ->
+    # yürürlükteki kural değil eski kural yargılanıyordu); veri azsa 'az veri'.
+    if suz_acik:
+        k, a = kg, kol["ana_gecen"]
     sorun = []
     if k and k["n"] >= 15 and (k["ort"] < 0 or (k["y2"] is not None and k["n2"] >= 8 and k["y2"] < -0.03)):
         sorun.append(f"gerçek teklif kolu {_p(k['ort'])} (n{k['n']}), son yarı {_p(k['y2'])}")
     if (not k or k["n"] < 15) and a and a["n"] >= 20 and a["ort"] < 0:
         sorun.append(f"lab ort {_p(a['ort'])} (teklif kolu verisi az)")
     return {"ts": now, "gun": gun, "kol": kol, "kayip": kayip, "dip": {"girdi": dip_n, "girmedi": dip_yok},
+            "acik_kol": acik_say,          # 28 Kas: anlık değerle sayılan açık kol sayısı (pencere geneli, kural süzgecinden önce)
             "suzgec": {"acik": suz_acik, "min_puan": float(sp.get("kopya_min_puan") or 0) or 45.0,
-                       "trend_saat": float(sp.get("trend_saat") or 12), "trend_min_pct": float(sp.get("trend_min_pct") or 0)},
+                       "trend_saat": float(sp.get("trend_saat") or 12), "trend_min_pct": float(sp.get("trend_min_pct") or 0),
+                       "maks_lik": float(sp.get("kopya_maks_lik") or 0), "min_yas_sa": float(sp.get("kopya_min_yas_sa") or 0),
+                       "kalabalik_24sa": int(sp.get("kalabalik_24sa") or 0)},
             "durum": "bozuk" if sorun else ("az_veri" if (not k or k["n"] < 15) and (not a or a["n"] < 20) else "saglam"),
             "sorun": sorun}
+
+
+def _h(x) -> str:
+    """21 Kas: Telegram HTML metninde ham '<' / '>' mesajı bozuyordu ("kapanış 36 < 60")."""
+    return html.escape(str(x), quote=False)
 
 
 def _p(v) -> str:
@@ -315,6 +383,118 @@ def secim_karnesi(yol: Path, simdi: float | None = None, btc_mum: list | None = 
     return ozet
 
 
+# ---------------------------------------------------------------- kaldıraç: piyasadan arındırılmış kanıt ('alfa'; YALNIZ GÖSTERİM)
+# 24 Kas (kullanıcı: "Evet, ekle"; ölçüm araclar/olcum_piyasa_pay.py): gerçek kaldıraç sonucundaki oynaklığın ~%40'ı piyasa yönü ve
+# işlemler aynı günlerde birlikte kazanıp kaybediyor -> risk.py'deki işlem başı GA hem geniş hem iyimser. Bu karne aynı kopya
+# işlemlerini (ve seçili trader'ların 'canli' gölgelerini) yön × BTC getirisi çıkarılmış olarak, GÜN kümeli GA ile özetler.
+# Boyu / kanıt düzeyini DEĞİŞTİRMEZ; /api/saglik -> risk.alfa.
+def _alfa_haric(sembol: str) -> bool:
+    s = sembol or ""
+    return s == "BTC" or s.startswith(("#", "@")) or ":" in s
+
+
+def _mum_fiyat_b(tsl: list[float], mumlar: list[tuple], ts: float) -> float | None:
+    """_mum_fiyat ile aynı (mum içi doğrusal), ikili aramayla; ts son mumun bitişinden 30 dk'dan fazla ilerideyse None
+    (mum kapsamı dışındaki işlem bayat fiyatla arındırılmaz)."""
+    i = bisect.bisect_right(tsl, ts) - 1
+    if i < 0:
+        return None
+    t, o, c = mumlar[i]
+    if ts - t > 900.0 + 1800.0:
+        return None
+    return o + (c - o) * min(1.0, max(0.0, (ts - t) / 900.0))
+
+
+def _hl_mumlar_tum(httpx_mod, coin: str, t0: float, t1: float) -> list[tuple]:
+    """15 dk mumlar, sayfalı (HL tek yanıtta en çok ~5000 mum verir)."""
+    out: list[tuple] = []
+    bas = t0
+    for _ in range(12):
+        parca = _hl_mumlar(httpx_mod, coin, bas, t1)
+        yeni = [m for m in parca if not out or m[0] > out[-1][0]]
+        if not yeni:
+            break
+        out.extend(yeni)
+        if out[-1][0] >= t1 - 1800:
+            break
+        bas = out[-1][0] + 3600 + 900          # _hl_mumlar başlangıçtan 1 sa geri alır
+    return out
+
+
+def gun_kumeli_ga(ts: list[float], x: list[float], tekrar: int = 1000, min_gun: int = 5) -> tuple[float, float] | None:
+    """Ortalamanın %95 güven aralığı; yeniden örnekleme birimi GÜN (aynı günün işlemleri birlikte çekilir). Tohum sabit."""
+    g: dict[int, list[float]] = {}
+    for t, v in zip(ts, x):
+        g.setdefault(int(t // 86400), []).append(v)
+    K = [(sum(v), len(v)) for v in g.values()]
+    if len(K) < min_gun:
+        return None
+    r = random.Random(20261124)
+    ort = []
+    for _ in range(tekrar):
+        top, n = 0.0, 0
+        for _ in K:
+            s, k = K[r.randrange(len(K))]
+            top += s
+            n += k
+        ort.append(top / n)
+    ort.sort()
+    return ort[int(0.025 * tekrar)], ort[min(tekrar - 1, int(0.975 * tekrar))]
+
+
+def _alfa_ozet(S: list[tuple[float, float, float]]) -> dict:
+    """S: (kapanış ts, ham, alfa)"""
+    if not S:
+        return {"n": 0}
+    ts, ham, alfa = [s[0] for s in S], [s[1] for s in S], [s[2] for s in S]
+    return {"n": len(S), "gun": len({int(t // 86400) for t in ts}), "ham_ort": st.fmean(ham), "alfa_ort": st.fmean(alfa),
+            "ham_sapma": st.pstdev(ham), "alfa_sapma": st.pstdev(alfa), "ga": gun_kumeli_ga(ts, alfa)}
+
+
+def alfa_karnesi(yol: Path, simdi: float | None = None, btc_mum: list | None = None, gercek: int = 1, donem: float = 0.0) -> dict:
+    """ham = kaldıraçsız net sonuç (gerçek: pnl ÷ notional; gölge: sonuc ÷ kaldıraç, ±%50 kırpık); alfa = ham − yön × BTC'nin aynı
+    penceredeki getirisi (β = 1, veriden uydurulmaz). BTC ve tahmin piyasası coinleri hariç. İşlem kümesi risk.py karnesiyle aynı
+    (dönem, mod, elle açılanlar hariç); gölge = seçili trader'ın 'canli' kolu (etiket 23 Kas'tan beri)."""
+    now = simdi or time.time()
+    c = _ro(yol)
+    try:
+        P = c.execute(
+            "SELECT sembol, yon, acilis_ts, kapanis_ts, pnl, notional FROM pozisyon WHERE taraf='kaldirac' AND defter='ana'"
+            " AND durum='kapali' AND gercek=? AND COALESCE(trader_id, 0) != 0 AND COALESCE(cikis_neden, '') != 'elle'"
+            " AND pnl IS NOT NULL AND notional > 0 AND kapanis_ts IS NOT NULL AND acilis_ts>=? ORDER BY kapanis_ts",
+            (int(gercek), float(donem))).fetchall()
+        G = c.execute(
+            "SELECT p.sembol, p.yon, l.acilis_ts, l.cikis_ts, l.sonuc, p.kaldirac FROM lab_sonuc l JOIN pozisyon p"
+            " ON p.id = l.pozisyon_id WHERE l.taraf='kaldirac' AND l.kol='canli' AND l.acilis_ts>=? AND l.cikis_ts > l.acilis_ts"
+            " AND l.sonuc IS NOT NULL AND p.kaldirac > 0 AND json_extract(p.durum_json,'$.secili')=1 ORDER BY l.cikis_ts",
+            (float(donem),)).fetchall()
+    finally:
+        c.close()
+    ilkler = [r[2] for r in list(P[:1]) + list(G[:1])]
+    if btc_mum is None and ilkler:
+        import httpx
+        btc_mum = _hl_mumlar_tum(httpx, "BTC", min(ilkler), now)
+    btc_mum = sorted(btc_mum or [])
+    tsl = [m[0] for m in btc_mum]
+
+    def arindir(satirlar, ham_fn) -> list[tuple[float, float, float]]:
+        out = []
+        for sembol, yon, t0, t1, a, b in satirlar:
+            if _alfa_haric(sembol):
+                continue
+            b0, b1 = _mum_fiyat_b(tsl, btc_mum, t0), _mum_fiyat_b(tsl, btc_mum, t1)
+            if not b0 or not b1:
+                continue
+            ham = ham_fn(a, b)
+            out.append((t1, ham, ham - (1 if yon == "long" else -1) * (b1 / b0 - 1)))
+        return out
+
+    return {"ts": now, "beta": 1.0, "piyasa": "BTC", "mod": "gercek" if gercek else "sim",
+            "gercek": _alfa_ozet(arindir(P, lambda pnl, notional: pnl / notional)),
+            "golge": _alfa_ozet(arindir(G, lambda sonuc, kal: max(-0.5, min(0.5, sonuc / kal)))),
+            "not": "yalnız gösterim: boy çarpanını ve kanıt düzeyini değiştirmez; GA gün kümeli (en az 5 gün)"}
+
+
 # ---------------------------------------------------------------- değişiklik bekçisi
 def git_degisiklik(kok: Path = KOK) -> list[str] | None:
     """Commit edilmemiş kod dosyaları (etre2, araclar, tests). git yoksa None."""
@@ -413,8 +593,11 @@ def karne_metni(k: dict | None, s: dict | None) -> str:
         g, e = k["kol"].get("kopya_gecen"), k["kol"].get("kopya_elenen")
         ga, ea = k["kol"].get("ana_gecen"), k["kol"].get("ana_elenen")
         if ga or ea:
-            L.append(f"• süzgeç (puan ≥ {sz.get('min_puan', 45):g}, {sz.get('trend_saat', 12):g} sa trend > %{sz.get('trend_min_pct', 0):g}; "
-                     f"{'AÇIK' if sz.get('acik') else 'kapalı, yalnız ölçüm'}): geçen lab n{ga['n'] if ga else 0} {_p(ga and ga['ort'])}"
+            L.append(f"• süzgeç (puan ≥ {sz.get('min_puan', 45):g}, {sz.get('trend_saat', 12):g} sa trend > %{sz.get('trend_min_pct', 0):g}"
+                     + (f", likidite ≤ {sz['maks_lik'] / 1e6:g} M$" if sz.get('maks_lik') else "")
+                     + (f", havuz ≥ {sz['min_yas_sa'] / 24:g} gün" if sz.get('min_yas_sa') else "")
+                     + (f", kalabalık &lt; {sz['kalabalik_24sa']}/24 sa" if sz.get('kalabalik_24sa') else "") + "; "
+                     + f"{'AÇIK' if sz.get('acik') else 'kapalı, yalnız ölçüm'}): geçen lab n{ga['n'] if ga else 0} {_p(ga and ga['ort'])}"
                      f" · teklif n{g['n'] if g else 0} {_p(g and g['ort'])} | elenen lab n{ea['n'] if ea else 0} {_p(ea and ea['ort'])}"
                      f" · teklif n{e['n'] if e else 0} {_p(e and e['ort'])}")
         for ad, yazi in (("balina2", "çoklu balina"), ("tek", "tek alıcı")):
@@ -435,7 +618,7 @@ def karne_metni(k: dict | None, s: dict | None) -> str:
             L.append("  kaynak: " + ", ".join(f"{a} {_p(v['ort'])} n{v['n']}" for a, v in
                                               sorted(ky["kaynak"].items(), key=lambda x: -x[1]["n"])[:4]))
         if k["sorun"]:
-            L.append("Sorun: " + "; ".join(k["sorun"]))
+            L.append("Sorun: " + "; ".join(_h(x) for x in k["sorun"]))
     if s and (s.get("n") or (s.get("acik") or {}).get("n")):
         ac = s.get("acik") or {}
         L.append(f"Kaldıraç seçimli kopya: {s['n']} kapanış {s['pnl_usd']:+.2f}$ · {ac.get('n', 0)} açık {ac.get('pnl_usd', 0):+.2f}$"
@@ -450,12 +633,12 @@ def karne_metni(k: dict | None, s: dict | None) -> str:
         pz = s.get("piyasasiz") or {}
         if pz:
             L.append(f"• piyasasız: yön dengeli {_p(pz.get('denge'))} · BTC'den arındırılmış − 1 standart hata {_p(pz.get('btc_alt'))}"
-                     f" -> {'GEÇTİ (gerçek para kapısı açık)' if pz.get('gecti') else 'geçmedi: ' + '; '.join(pz.get('sorun') or [])}")
+                     f" -> {'GEÇTİ (yalnız ölçüm, gerçeğe geçişi engellemez)' if pz.get('gecti') else 'geçmedi: ' + '; '.join(_h(x) for x in pz.get('sorun') or [])}")
         b = s.get("bitis") or {}
         if b.get("kapat"):
-            L.append("• BİTİŞ ÖLÇÜTÜ: süre/kapanış sayısı doldu ve toplam ≤ 0 — seçimli kopya kapatılır")
+            L.append("• BİTİŞ ÖLÇÜTÜ: süre/kapanış sayısı doldu ve toplam ≤ 0 — uyarı (masa açık kalır, boyu kanıt katmanı belirler)")
         elif b:
-            L.append(f"• bitiş ölçütü ({SECIM_BITIS_GUN:g} gün ya da {SECIM_BITIS_N} kapanış, toplam ≤ 0 ise kapat): "
+            L.append(f"• bitiş ölçütü ({SECIM_BITIS_GUN:g} gün ya da {SECIM_BITIS_N} kapanış, toplam ≤ 0 ise uyar): "
                      f"{b.get('gun', 0):.1f} gün, {s['n']} kapanış — {'doldu, toplam artıda: sürüyor' if b.get('dolu') else 'dolmadı'}")
     return "\n".join(L)
 
@@ -472,11 +655,27 @@ class Bekci:
                 log.info("bekçi: %d eski sinyal arşive taşındı", n)
         except Exception:  # noqa: BLE001
             log.exception("bekçi: sinyal arşivi")
+        await self.alfa()
         lt = time.localtime()
         gun = time.strftime("%Y-%m-%d", lt)
         if lt.tm_hour >= 4 and self.m.db.meta("bekci_gun", "") != gun:
             self.m.db.meta_yaz("bekci_gun", gun)
             await self.karne(bildir=True)
+
+    async def alfa(self) -> dict | None:
+        """24 Kas: piyasadan arındırılmış kaldıraç kanıtı (yalnız gösterim) -> risk.alfa + meta 'risk_alfa'. Saatte bir."""
+        import asyncio
+        try:
+            gk = 1 if self.m.kasa.mod("kaldirac") == "gercek" else 0
+            donem = float(self.m.db.meta("kasa_donem_ts:kaldirac") or 0)
+            a = await asyncio.to_thread(alfa_karnesi, self.m.db.yol, None, None, gk, donem)
+            self.m.db.meta_yaz("risk_alfa", a)
+            if getattr(self.m, "risk", None) is not None:
+                self.m.risk.alfa = a
+            return a
+        except Exception:  # noqa: BLE001
+            log.warning("bekçi: alfa karnesi hesaplanamadı", exc_info=True)
+            return None
 
     async def karne(self, bildir: bool = False) -> str:
         import asyncio
@@ -498,20 +697,14 @@ class Bekci:
         # ise yeni seçimli giriş kapatılır (açık pozisyonlar trader kapatınca / süre dolunca kapanmaya devam eder) ve haber verilir.
         # v3 (14 Kas): kanıta bağlı boy açıkken (risk.aktif) bekçi ayarı DEĞİŞTİRMEZ, yalnız ölçer ve bir kez haber verir:
         # zarardaki masanın boyunu risk katmanı küçültür (zayıf ×0,25), masayı kapatmak kanıt toplamayı da durdururdu.
-        if bildir and s and (s.get("bitis") or {}).get("kapat") and self.m.ayar.get("risk.aktif"):
+        # 21 Kas (kullanıcı: "hiçbir şeyi durdurmak istemiyorum"): bekçi masayı HİÇBİR ZAMAN kapatmaz — risk katmanı kapalıyken de
+        # yalnız uyarır (önceden risk.aktif false iken kaldirac.secim_ana'yı false yapıyordu).
+        if bildir and s and (s.get("bitis") or {}).get("kapat"):
             if self.m.db.meta("bekci_secim_bitis_haber") != s.get("n"):
                 self.m.db.meta_yaz("bekci_secim_bitis_haber", s.get("n"))
                 self.m.db.olay("uyari", f"Seçim bekçisi: {s['bitis']['gun']:.1f} gün / {s['n']} kapanışta toplam "
                                         f"{s['toplam_usd']:+.2f}$ ≤ 0. Masa açık kalıyor; işlem boyunu kanıt katmanı belirliyor.",
                                taraf="kaldirac", onem=2, veri={"secim": s})
-        elif bildir and s and (s.get("bitis") or {}).get("kapat") and self.m.ayar.get("kaldirac.secim_ana"):
-            try:
-                self.m.ayar.ayarla({"kaldirac.secim_ana": False}, kim="bekci")
-                self.m.db.olay("uyari", f"Seçim bekçisi: bitiş ölçütü doldu ({s['bitis']['gun']:.1f} gün, {s['n']} kapanış), toplam "
-                                        f"{s['toplam_usd']:+.2f}$ ≤ 0 — seçimli kopyaya yeni giriş KAPATILDI (kaldirac.secim_ana false)",
-                               taraf="kaldirac", onem=3, veri={"secim": s})
-            except Exception:  # noqa: BLE001
-                log.exception("bekçi: seçim bitiş ölçütü uygulanamadı")
         if bildir and k:
             onceki = self.m.db.meta("bekci_durum", "")
             if k["durum"] == "bozuk" or (onceki == "bozuk" and k["durum"] == "saglam"):

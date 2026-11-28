@@ -7,6 +7,7 @@ Maliyet: giriş+çıkış taker ücreti (× kaldıraç) + makas; funding saatlik
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 import logging
 import time
 
@@ -21,23 +22,47 @@ class KaldiracLab:
         self.m = m
         self.say = {"acilan": 0, "kapanan": 0}
 
+    def _kollar(self) -> dict:
+        return KR.kaldirac_kollar(KR.kaldirac_kural(self.m.ayar), float(self.m.ayar.get("kaldirac.secim_maks_saat") or 48))
+
+    def _kural(self, k: str, kural, lev, maks_lev):
+        """19 Kas: 'canli' kolu canlı masanın fiyat stopunu (secim_stop) kullanır; diğerleri teminat stopu + likidasyon kırpması."""
+        if k.startswith("canli"):
+            # 21 Kas (dış göz / Gemini): canlı masa 2x izole -> likidasyon fiyatta ~%45 uzakta, %10 fiyat stopu her zaman önce gelir.
+            # Gölge trader kaldıracıyla (3–5x) tutulduğundan likidasyon kırpması (stop_kirp) 5x/maks 5 coinde stopu fiyatta ~%7'ye
+            # çekiyordu -> canli kolunda kırpma yok (fiyat stopu = secim_stop_fiyat_pct, r cinsinden × gölge kaldıracı).
+            pct = 15.0 if k == "canli15" else 10.0 if k == "canli10" else float(self.m.ayar.get("kaldirac.secim_stop_fiyat_pct") or 0)
+            kural = KR.kaldirac_kilit(kural, k, lev)          # 28 Kas: kâr kilidi ölçüm kolları (canli_sk / canli_ss / canli_zv)
+            return replace(kural, stop=pct / 100.0 * max(1.0, float(lev or 1)), lik_pay=0.0) if pct > 0 else kural
+        return KR.kaldirac_stop_kirp(kural, lev, maks_lev)
+
     def acik(self) -> list[dict]:
         return self.m.db.q("SELECT * FROM pozisyon WHERE taraf='kaldirac' AND defter='lab' AND durum='acik'")
 
     def _maliyet(self, lev: float, coin: str) -> float:
         kal = self.m.dolum.kal.d
-        bps = float((kal.get("hl_makas_bps") or {}).get(coin, (kal.get("hl_makas_bps") or {}).get("varsayilan", 2.0)))
+        # 28 Kas: makas masa / sim ile AYNI kaynaktan (kendi ölçümü olmayan altcoinde 4 bps taban). Önceden 'varsayilan' (0,69 bps,
+        # BTC/ETH ağırlıklı) altcoine de uygulanıyordu: gölge, gerçek ikizine göre 5–8 bps iyimserdi (işlem başı beklenti ≈ 0 iken
+        # işaret değiştirebilecek kadar).
+        if hasattr(self.m.dolum, "hl_makas_bps"):
+            bps = self.m.dolum.hl_makas_bps(coin)
+        else:
+            bps = float((kal.get("hl_makas_bps") or {}).get(coin, (kal.get("hl_makas_bps") or {}).get("varsayilan", 2.0)))
         return lev * (2 * kal["hl_taker_pct"] / 100 + bps / 1e4)
 
     async def olay(self, e: dict, t: dict, sid: int):
-        # 3 Kas: tüm açık lab (~1000 satır) her HL olayında çekiliyordu (döngü 1+ sn takılıyordu) -> SQL'de süz
-        acik = self.m.db.q("SELECT * FROM pozisyon WHERE trader_id=? AND taraf='kaldirac' AND defter='lab' AND durum='acik'"
-                           " AND varlik=?", (t["id"], e["coin"]))
-        K = KR.kaldirac_kollar(KR.kaldirac_kural(self.m.ayar))
+        K = self._kollar()
         if e["eylem"] in ("close", "flip", "reduce"):
             o = 1.0 if e["eylem"] != "reduce" else (1 - abs(e["sonra"]) / abs(e["once"]) if e["once"] else 1.0)
+            # 28 Kas: fiyat ÖNCE beklenir, satırlar SONRA okunur ve döngüde bekleme yok. Önceden satırlar okunup her biri için
+            # fiyat bekleniyordu: bekleme sürerken izle() aynı satırı yazarsa bu taraf bayat durum_json ile eziyor, kol ikinci kez
+            # kapanıp INSERT OR REPLACE ile sonucu değiştirebiliyordu (spot lab'da 10 Kas'ta düzeltilen yarışın aynısı).
+            mid_c = await self.m.hl.mid(e["coin"])
+            # 3 Kas: tüm açık lab (~1000 satır) her HL olayında çekiliyordu (döngü 1+ sn takılıyordu) -> SQL'de süz
+            acik = self.m.db.q("SELECT * FROM pozisyon WHERE trader_id=? AND taraf='kaldirac' AND defter='lab' AND durum='acik'"
+                               " AND varlik=?", (t["id"], e["coin"]))
             for p in acik:
-                mid = await self.m.hl.mid(p["varlik"]) or p["son_fiyat"]
+                mid = mid_c or p["son_fiyat"]
                 dj = json.loads(p["durum_json"] or "{}")
                 r_acik = self._r_acik(p, mid)
                 for k in K:
@@ -69,12 +94,19 @@ class KaldiracLab:
         k = self.m.ayar["kaldirac"]
         bant = None if fark is None else int(-k["bant_alt_pct"] / 100 <= fark <= k["bant_ust_pct"] / 100)
         now = time.time()
-        kollar = {kk: Durum(zirve=0.0).js() for kk in KR.kaldirac_kollar(KR.kaldirac_kural(self.m.ayar))}
+        kollar = {kk: Durum(zirve=0.0).js() for kk in self._kollar() if kk in KR.KAL_AKTIF_KOLLAR}
         self.m.db.ekle("pozisyon", dict(
             taraf="kaldirac", defter="lab", trader_id=t["id"], varlik=e["coin"], sembol=e["coin"], yon=e["yon"],
             durum="acik", acilis_ts=now, sinyal_id=sid, giris_fiyat=mid, trader_fiyat=ref, miktar=1.0, kalan=1.0,
-            maliyet=1.0, kaldirac=lev, son_fiyat=mid, son_fiyat_ts=now, gecikme_sn=now - e["ts"], kayma_pct=fark,
+            maliyet=1.0, kaldirac=lev, son_fiyat=mid, son_fiyat_ts=now,
+            gecikme_sn=(now - e["ts"]) + float(e.get("gec_ust") or 0),   # 21 Kas: masa gibi görme gecikmesi dahil (önceden hep ~0)
+            kayma_pct=fark,
             durum_json={"kollar": kollar, "bant": bant, "fnd": 0.0, "f_h": int(now // 3600), "katman": e.get("katman"),
+                        # 23 Kas (Neon S20): açılış ANINDA seçili mi (canli10 ↔ canli15 yalnız kopyalanan evrende kıyaslansın)
+                        "secili": int(bool(getattr(self.m, "kal_secim", None) and self.m.kal_secim.uygun(t, e["coin"]))),
+                        # 28 Kas: açılış ANINDA bant cebinde mi (eşiğin hemen altındaki trader; kaldirac/cep.py göstergesi)
+                        "sb": int(bool(getattr(self.m, "kal_secim", None) and hasattr(self.m.kal_secim, "uygun_bant")
+                                       and self.m.kal_secim.uygun_bant(t, e["coin"]))),
                         # 24 Eki: yalnız ETİKET (fikir 5 ileri ölçümü: giriş funding/OI, BTC) — kararı/sonucu etkilemez
                         "rejim": {"fnd": meta.get("funding"), "oi": meta.get("oi"),
                                   "btc": (self.m.hl_meta.get("BTC") or {}).get("mark"),
@@ -108,53 +140,77 @@ class KaldiracLab:
         self.m.db.guncelle("pozisyon", p["id"], ek)
 
     async def izle(self):
-        acik = self.acik()
-        if not acik:
-            return
         if not self.m.hl.mids or time.time() - self.m.hl.mids_ts > 30:
             try:
                 await self.m.hl.tum_mid()
             except Exception:  # noqa: BLE001
                 return
-        K = KR.kaldirac_kollar(KR.kaldirac_kural(self.m.ayar))
+        # 28 Kas: satırlar fiyat beklemesinden SONRA okunur (bekleme sürerken gelen trader kapanışı bayat satırla ezilmesin)
+        acik = self.acik()
+        if not acik:
+            return
+        K = self._kollar()
         now = time.time()
         simdi_h = int(now // 3600)
-        for p in acik:
-            mid = self.m.hl.mids.get(p["varlik"])
-            if not mid:
-                if now - (p["son_fiyat_ts"] or now) > 6 * 3600:
-                    dj = json.loads(p["durum_json"] or "{}")
-                    for k in K:
-                        if k not in dj["kollar"]:
-                            continue
-                        D = Durum.yukle(dj["kollar"][k])
-                        if not D.bitti:
-                            D.kalan, D.bitti, D.neden, D.sonuc = 0.0, True, "fiyat_yok", D.gelen
-                            dj["kollar"][k] = D.js()
-                    self._kaydet(p, dj, None)
-                continue
-            dj = json.loads(p["durum_json"] or "{}")
-            # 24 Eki: funding saat başlarında, pozisyon başı son işlenen saat (f_h) — önceden 'son funding' bellekteydi,
-            # her motor yeniden başlatmada bir saatlik funding fazladan yazılıyordu (ana masadaki hatanın aynısı)
-            if "f_h" not in dj:
-                dj["f_h"] = simdi_h                       # eski gölge: bu saate kadar eski yöntemle işlendi
-            elif simdi_h > int(dj["f_h"]):
-                oran = float((self.m.hl_meta.get(p["varlik"]) or {}).get("funding") or 0)
-                dj["fnd"] = dj.get("fnd", 0.0) + oran * (simdi_h - int(dj["f_h"])) * (p["kaldirac"] or 1) *                     (1 if p["yon"] == "long" else -1)
-                dj["f_h"] = simdi_h
-            r_acik = self._r_acik(p, mid)
-            maks_lev = float((self.m.hl_meta.get(p["varlik"]) or {}).get("maks_kaldirac") or 20)
-            mm = 1.0 / (2.0 * maks_lev)
-            likide = r_acik <= -(1 - mm * (p["kaldirac"] or 1))
-            yas = (now - p["acilis_ts"]) / 3600
-            for k, kural in K.items():
-                if k not in dj["kollar"]:              # 26 Eki: sonradan eklenen kol eski gölgede varsayılan durumla
-                    continue                           # (zirve 1,0) başlayıp hemen 'zirve' ile kapanıyordu
-                D = Durum.yukle(dj["kollar"][k])
-                if not D.bitti:
-                    KR.kaldirac_adim(D, r_acik * D.kalan, yas, KR.kaldirac_stop_kirp(kural, p["kaldirac"], maks_lev),
-                                     likide=likide)
-                    dj["kollar"][k] = D.js()
+        # 27 Kas (Neon S13): tur tek veritabanı işleminde (yüzlerce tekil commit olay döngüsünü kilitliyordu); döngüde await yok
+        with self.m.db.tx():
+            for p in acik:
+                # 28 Kas: satır başı hata yalıtımı — tek bozuk gölge (ör. durum_json'da 'kollar' yok) bütün turu geri alıp her 30
+                # sn'de yineleyerek lab'ın TAMAMINI donduruyordu; artık o satır atlanır, uyarı yazılır, diğerleri işlenir.
+                try:
+                    self._satir(p, K, now, simdi_h)
+                except Exception:  # noqa: BLE001
+                    self._satir_hata(p)
+
+    def _satir_hata(self, p: dict):
+        self.say["satir_hata"] = self.say.get("satir_hata", 0) + 1
+        gor = self.__dict__.setdefault("_hata_gor", {})
+        if time.time() - gor.get(p["id"], 0) > 3600:
+            if len(gor) > 500:
+                gor.clear()
+            gor[p["id"]] = time.time()
+            log.warning("kaldıraç lab: gölge #%s (%s) işlenemedi, atlandı", p["id"], p.get("varlik"), exc_info=True)
+
+    def _satir(self, p: dict, K: dict, now: float, simdi_h: int):
+        mid = self.m.hl.mids.get(p["varlik"])
+        if not mid:
+            if now - (p["son_fiyat_ts"] or now) > 6 * 3600:
+                dj = json.loads(p["durum_json"] or "{}")
+                for k in K:
+                    if k not in dj["kollar"]:
+                        continue
+                    D = Durum.yukle(dj["kollar"][k])
+                    if not D.bitti:
+                        D.kalan, D.bitti, D.neden, D.sonuc = 0.0, True, "fiyat_yok", D.gelen
+                        dj["kollar"][k] = D.js()
+                self._kaydet(p, dj, None)
+            return
+        dj = json.loads(p["durum_json"] or "{}")
+        onceki = json.dumps(dj, sort_keys=True)
+        # 24 Eki: funding saat başlarında, pozisyon başı son işlenen saat (f_h) — önceden 'son funding' bellekteydi,
+        # her motor yeniden başlatmada bir saatlik funding fazladan yazılıyordu (ana masadaki hatanın aynısı)
+        if "f_h" not in dj:
+            dj["f_h"] = simdi_h                       # eski gölge: bu saate kadar eski yöntemle işlendi
+        elif simdi_h > int(dj["f_h"]):
+            oran = float((self.m.hl_meta.get(p["varlik"]) or {}).get("funding") or 0)
+            dj["fnd"] = dj.get("fnd", 0.0) + oran * (simdi_h - int(dj["f_h"])) * (p["kaldirac"] or 1) * (1 if p["yon"] == "long" else -1)
+            dj["f_h"] = simdi_h
+        r_acik = self._r_acik(p, mid)
+        maks_lev = float((self.m.hl_meta.get(p["varlik"]) or {}).get("maks_kaldirac") or 20)
+        mm = 1.0 / (2.0 * maks_lev)
+        likide = r_acik <= -(1 - mm * (p["kaldirac"] or 1))
+        yas = (now - p["acilis_ts"]) / 3600
+        for k, kural in K.items():
+            if k not in dj["kollar"]:              # 26 Eki: sonradan eklenen kol eski gölgede varsayılan durumla
+                continue                           # (zirve 1,0) başlayıp hemen 'zirve' ile kapanıyordu
+            D = Durum.yukle(dj["kollar"][k])
+            if not D.bitti:
+                KR.kaldirac_adim(D, r_acik * D.kalan, yas, self._kural(k, kural, p["kaldirac"], maks_lev),
+                                 likide=likide and not k.startswith("canli"))       # 21 Kas: 2x masa gölgenin likidasyonunu yaşamaz
+                dj["kollar"][k] = D.js()
+        # 23 Kas (dış göz / Gemini): hiçbir kol değişmediyse satır her 30 sn'de yeniden yazılmaz (yalnız son_fiyat tazelemesi
+        # 5 dk'da bir) — ~1000 açık gölge × tek tek UPDATE olay döngüsünü kilitliyordu (32× kilit, yavaş DB uyarıları).
+        if json.dumps(dj, sort_keys=True) != onceki or now - (p["son_fiyat_ts"] or 0) > 300:
             self._kaydet(p, dj, mid)
 
     def sonuclar(self, tid: int, gun: float = 14, kol: str = "ana", bas_ts: float | None = None,

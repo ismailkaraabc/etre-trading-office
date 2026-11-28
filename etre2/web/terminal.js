@@ -1,5 +1,5 @@
 // ETRE TERMİNAL (9 Kas) — kurumsal panel. Veri: /api/durum (4 sn), /api/detay (20 sn), /api/islemler, /api/islem/{id}, /api/bekci,
-// /api/akis; ek sayfalar /api/oda + odalar.js ile "klasik" kapta ("0 Diğer" listeler). 10 Kas: ofis kaldırıldı.
+// /api/akis, /api/olcum (15 Kas: Ölçüm sayfası); ek sayfalar /api/oda + odalar.js ile "klasik" kapta ("0 Diğer" listeler). 10 Kas: ofis kaldırıldı.
 "use strict";
 const f = {
   usd: (x, isr = false, d = 2) => (x == null || isNaN(x) ? "—" : (x < 0 ? "−" : isr && x > 0 ? "+" : "") + "$" + sayi(Math.abs(x), d)),
@@ -13,9 +13,9 @@ const f = {
   saat: (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" }) : "—"),
   rk: (x) => (x > 1e-9 ? "pos" : x < -1e-9 ? "neg" : "mut"),
 };
-const ST = { durum: null, detay: null, bekci: null, akis: null, islemler: null, islemGun: 14, sekme: "genel", aralik: { spot: "tum", kaldirac: "tum" },
+const ST = { durum: null, detay: null, bekci: null, olcum: null, akis: null, islemler: null, islemGun: 14, sekme: "genel", aralik: { spot: "tum", kaldirac: "tum" },
   filtre: { taraf: "tum", durum: "tum", sonuc: "tum", ara: "" }, sirala: { k: "acilis", artan: false }, akisSuz: "tum" };
-const MENU = [["1", "genel", "Genel"], ["2", "spot", "Spot"], ["3", "kaldirac", "Kaldıraç"], ["4", "islemler", "İşlemler"], ["5", "bekci", "Bekçi"],
+const MENU = [["1", "genel", "Genel"], ["2", "spot", "Spot"], ["3", "kaldirac", "Kaldıraç"], ["4", "islemler", "İşlemler"], ["5", "bekci", "Bekçi"], ["ö", "olcum", "Ölçüm"],
   ["6", "lab_spot", "Lab"], ["7", "kaldirac_oda", "Trader"], ["8", "finans", "Finans"], ["9", "sekreterlik", "Kurallar"], ["0", "diger", "Diğer"]];
 const GIRIS_TUR = new Set(["alim", "acilis", "ekleme"]);   // 10 Kas: kaldıraç eklemesi satış gibi çiziliyordu
 const KLASIK = new Set(["lab_spot", "lab_kaldirac", "kaldirac_oda", "finans", "sekreterlik", "spot_masa", "kaldirac_masa", "spot_oda", "kesif", "denetim", "haberlesme", "arsiv"]);
@@ -48,6 +48,8 @@ function seriKes(seri, aralik) {
 const n2 = (x, d = 2) => (x == null || isNaN(x) ? "—" : sayi(x, d));
 const ns = (x, d = 2) => (x == null || isNaN(x) ? "—" : (x > 1e-9 ? "+" : "") + sayi(x, d));
 const rk = (x) => (x > 1e-9 ? "pos" : x < -1e-9 ? "neg" : "");
+// 19 Kas: spot stop / ana para katsayıları canlı kuraldan ([1 − stop, ana_x]); veri yoksa yürürlükteki varsayılan
+function spotOlcek() { const o = ST.durum?.spot?.kural?.olcek; return Array.isArray(o) && o.length === 2 ? o : [0.6, 1.5]; }
 function egriSvg(seri, taban, kimlik = "e", canli = null) {
   // 11 Kas: yatırılanın üstü yeşil, altı kırmızı; uçta güncel kâr/zarar yüzdesi (yatırılana göre)
   if (!seri || seri.length < 2) return { svg: `<div class="grafik egri"></div>`, min: null, max: null, son: null };
@@ -83,13 +85,44 @@ function genelCiz() {
   const top = S.kasa.toplam_usd + K.kasa.toplam_usd, yat = (AS.net_yatirilan_usd || 0) + (AK.net_yatirilan_usd || 0);
   const islem = (AS.islem_kari_usd || 0) + (AK.islem_kari_usd || 0), solEt = AS.sol_etkisi_usd || 0;
   const bugun = (S.bugun?.pnl || 0) * su + (K.bugun?.pnl || 0), bn = (S.bugun?.n || 0) + (K.bugun?.n || 0), bw = (S.bugun?.kazanan || 0) + (K.bugun?.kazanan || 0);
-  const ozet = `<section class="b-ozet" aria-label="Özet">
+  const G = d.genel;
+  // 17 Kas (kullanıcı): yatırılan / mevcut, açık işlemler (spot içeride, kaldıraç K/Z), kapanan (spot / kaldıraç), SOL etkisi,
+  // bugün, son 7 gün — Telegram kartıyla aynı rakamlar (durum.genel_ozet)
+  const sat = (ad, orta, deger) => `<p class="oz-s"><em>${ad}</em><span>${orta}</span><b class="${rk(deger)}">${ns(deger)}</b></p>`;
+  const don = (ad, D) => `<div><small>${ad} <u>${D.n} kapanış · ${D.kazanan} kârlı</u></small><b class="${rk(D.kz_usd)}">${ns(D.kz_usd)}<i>$</i></b>
+      ${sat("Spot", "", D.spot)}${sat("Kaldıraç", "", D.kaldirac)}</div>`;
+  const ozet = G ? `<section class="b-ozet b-ozet6" aria-label="Özet">
+    <div><small>Toplam varlık</small><b>${n2(G.toplam_usd)}<i>$</i></b>
+      <p class="oz-s"><em>Yatırılan</em><span>${S.mod === "gercek" || K.mod === "gercek" ? "gerçek" : "simülasyon"}</span><b>${n2(G.yatirilan_usd)}</b></p>
+      <p class="oz-s"><em>Fark</em><span>${G.degisim_pct != null ? f.pct(G.degisim_pct, 2) : ""}</span><b class="${rk(G.degisim_usd)}">${ns(G.degisim_usd)}</b></p></div>
+    <div><small>Açık işlemler · K/Z</small><b class="${rk(G.acik.kz_usd)}">${ns(G.acik.kz_usd)}<i>$</i></b>
+      ${sat("Spot", `${G.acik.spot.n} · ${n2(G.acik.spot.deger_usd)} $ içeride`, G.acik.spot.kz_usd)}
+      ${sat("Kaldıraç", `${G.acik.kaldirac.n} · ${n2(G.acik.kaldirac.teminat_usd)} $ teminat`, G.acik.kaldirac.kz_usd)}</div>
+    <div><small>Kapanan işlemler · K/Z</small><b class="${rk(G.kapanan.kz_usd)}">${ns(G.kapanan.kz_usd)}<i>$</i></b>
+      ${sat("Spot", `${G.kapanan.spot.n} · ${G.kapanan.spot.kazanan} kârlı`, G.kapanan.spot.kz_usd)}
+      ${sat("Kaldıraç", `${G.kapanan.kaldirac.n} · ${G.kapanan.kaldirac.kazanan} kârlı`, G.kapanan.kaldirac.kz_usd)}</div>
+    <div><small>SOL fiyat etkisi</small><b class="${rk(G.sol.etki_usd)}">${ns(G.sol.etki_usd)}<i>$</i></b>
+      <p class="oz-s"><em>SOL</em><span></span><b>${n2(G.sol.bas)} → ${n2(G.sol.simdi)}</b></p>
+      ${sat("Zincir farkı", "kira · gaz", G.sol.zincir_farki_usd || 0)}</div>
+    ${don("Bugün", G.bugun)}${don("Son 7 gün", G.hafta)}</section>`
+    : `<section class="b-ozet" aria-label="Özet">
     <div><small>Toplam varlık</small><b>${n2(top)}<i>$</i></b><span>yatırılan ${n2(yat)} · ${S.mod === "gercek" || K.mod === "gercek" ? "gerçek" : "simülasyon"}</span></div>
     <div><small>İşlem sonucu</small><b class="${rk(islem)}">${ns(islem)}<i>$</i></b><span>spot ${ns(AS.islem_kari_usd)} · kaldıraç ${ns(AK.islem_kari_usd)}</span></div>
     ${solKasa ? `<div><small>SOL fiyat etkisi</small><b class="${rk(solEt)}">${ns(solEt)}<i>$</i></b><span>SOL ${n2(AS.sol_usd_bas)} → ${n2(su)} · işlemden bağımsız</span></div>`
       : `<div><small>Nakit</small><b>${n2((S.kasa.nakit || 0) + (K.kasa.nakit || 0))}<i>$</i></b><span>spot ${n2(S.kasa.nakit)} · kaldıraç ${n2(K.kasa.nakit)} · işlemde değil</span></div>`}
     <div><small>Bugün</small><b class="${rk(bugun)}">${ns(bugun)}<i>$</i></b><span>${bn} kapanış · ${bw} kârlı · ${S.acik.length + K.acik.length} açık</span></div></section>`;
-  return `<div class="t-bolum">${ozet}<div class="b-iki">${tarafBlok(d, "spot")}${tarafBlok(d, "kaldirac")}</div>
+  // 20 Kas (kullanıcı): toplam kasa eğrisi — iki masanın $ toplamı, en başından (gerçeğe geçiş) bu yana; uç canlı toplamla biter
+  let toplam = "";
+  if (G && G.seri && G.seri.length > 1) {
+    const ikisiGercek = S.mod === "gercek" && K.mod === "gercek";
+    const eg = egriSvg(G.seri.concat([[Date.now() / 1000, G.toplam_usd]]), G.yatirilan_usd, "top", G.degisim_pct);
+    toplam = `<section class="b-toplam" aria-label="Toplam kasa">
+      <div class="bt-bas"><b>Toplam kasa</b><span>spot + kaldıraç · $ · ${ikisiGercek ? "gerçeğe geçişten beri" : "dönem başından beri"}</span>
+        <em>${n2(G.toplam_usd)} $ <u class="${rk(G.degisim_usd)}">${ns(G.degisim_usd)} $</u></em></div>
+      <div class="b-egri">${eg.svg}<div class="lej"><span>${f.zaman(G.seri[0][0]).split(" ").slice(0, 2).join(" ")}</span>
+        <span>yatırılan ${n2(G.yatirilan_usd)} · en düşük ${n2(Math.min(...G.seri.map((p) => p[1])))} · en yüksek ${n2(Math.max(...G.seri.map((p) => p[1])))}</span><span>şimdi</span></div></div></section>`;
+  }
+  return `<div class="t-bolum">${ozet}${toplam}<div class="b-iki">${tarafBlok(d, "spot")}${tarafBlok(d, "kaldirac")}</div>
     <div class="b-dip"><span>${solKasa ? "Tutarlar $ · spot kasası SOL tutulur, yüzdesi SOL cinsindendir" : `Tutarlar $ · spot kasası ${E(S.kasa.birim)} tutulur, yüzdesi $ cinsindendir`}</span><span>K/Z = geri alınan + içeride − yatırılan − ücret${""} − kira</span>
       <span>${S.mod === "gercek" || K.mod === "gercek" ? "Gerçek para" : "Simülasyon · gerçek Jupiter / Hyperliquid fiyatları"}</span></div></div>`;
 }
@@ -101,12 +134,18 @@ function tarafBlok(d, t) {
   const cips = `<div class="b-kural"><span class="et">giriş</span>${(Kr.giris || []).map((x) => `<span class="k">${E(x)}</span>`).join("")}
     <span class="ara"></span><span class="et">çıkış</span>${(Kr.cikis || []).map((x) => `<span class="k c">${E(x)}</span>`).join("")}</div>`;
   const bil = solKasa ? [["Yatırılan", `${n2(A.net_yatirilan_sol, 4)} SOL`, n2(A.net_yatirilan_usd)], ["İşlem sonucu", `${ns(A.islem_kari_sol, 4)} SOL`, ns(A.islem_kari_usd)],
-    ["SOL fiyat etkisi", `${n2(A.sol_usd_bas)} → ${n2(A.sol_usd)}`, ns(A.sol_etkisi_usd)]]
+    ["SOL fiyat etkisi", `${n2(A.sol_usd_bas)} → ${n2(A.sol_usd)}`, ns(A.sol_etkisi_usd)],
+    // 17 Kas: zincir bakiyesi ↔ defter farkı (kira iadesi / gaz) SOL etkisinden ayrıldı; satır toplamı kasayı tutar
+    ...(Math.abs(A.zincir_farki_usd || 0) >= 0.005 ? [["Zincir farkı", `${ns(A.zincir_farki_sol, 4)} SOL · kira / gaz`, ns(A.zincir_farki_usd)]] : [])]
     : [["Yatırılan", "USDC", n2(A.net_yatirilan_usd)], ["İşlem sonucu", spot ? "ağ ücreti dahil" : "ücret + fonlama dahil", ns(A.islem_kari_usd)]];
   const bilanco = `<dl class="b-bilanco">${bil.map(([a, b, c]) => `<div><dt>${a}</dt><dd class="a">${b}</dd><dd class="d ${rk(parseFloat(String(c).replace(/\./g, "").replace(",", ".").replace("−", "-")))}">${c}</dd></div>`).join("")}
     <div class="top"><dt>Kasa</dt><dd class="a"></dd><dd class="d">${n2(k.toplam_usd)}</dd></div></dl>`;
   const taban = spot ? (A.net_yatirilan_sol || k.yatirilan || (solKasa ? 2 : 200)) : (A.net_yatirilan_usd || 200);
-  const eg = egriSvg(T.seri_tum, taban, t, k.kar_zarar_pct), bir = solKasa ? " SOL" : " $", od = solKasa ? 4 : 2;
+  // 15 Kas: son seri kaydı 5 dk'da bir yazılır; çizginin ucu canlı kasayla aynı olsun (etiket +%0,03 derken çizgi eski düşük
+  // kayıtta bitiyordu). Seri birimi: spot hesap birimi (k.toplam), kaldıraç USD (k.toplam_usd).
+  const canliV = spot ? k.toplam : k.toplam_usd;
+  const seri = T.seri_tum?.length && canliV > 0 ? T.seri_tum.concat([[Date.now() / 1000, canliV]]) : T.seri_tum;
+  const eg = egriSvg(seri, taban, t, k.kar_zarar_pct), bir = solKasa ? " SOL" : " $", od = solKasa ? 4 : 2;
   const egri = `<div class="b-egri">${eg.svg}<div class="lej"><span>${T.seri_tum?.length ? f.zaman(T.seri_tum[0][0]).split(" ").slice(0, 2).join(" ") : ""}</span>
     <span>en düşük ${n2(eg.min, od)} (${eg.yzMin || "—"}) · en yüksek ${n2(eg.max, od)}${bir} (${eg.yzMax || "—"}) · kesikli: yatırılan</span><span>şimdi</span></div></div>`;
   const B = T.bugun || {}, uz = T.acik.filter((a) => a.yon === "long").length, kis = T.acik.filter((a) => a.yon === "short").length;
@@ -150,7 +189,7 @@ function tarafBlok(d, t) {
     ${L.length ? `<div class="b-sat top ${kol}"><span style="font-family:var(--t-ui);font-size:13px">Toplam</span><span class="r">${n2(sm("yatirilan_usd"))}</span><span class="r">${n2(sm("geri_usd"))}</span>
       <span class="r">${n2(sm("ic_usd"))}</span><span class="r ${rk(kz)}">${ns(kz)}</span><span style="font-size:11px;color:var(--t-tx3);font-weight:400">${topNot}</span><span></span></div>` : ""}`;
   // kapananlar: kapanış · yatırılan · geri alınan · K/Z · neden
-  const C = (T.kapali || []).slice(0, 6), bugunBas = (d.bas || 0);
+  const C = (T.kapali || []).slice(0, 10), bugunBas = (d.bas || 0);   // 17 Kas (kullanıcı): panelde son 10 kapanan
   const cnet = C.reduce((s, a) => s + (a.pnl_usd || 0), 0), cw = C.filter((a) => (a.pnl_usd || 0) > 0).length;
   const kap = C.map((a) => {
     const h = a.h || {};
@@ -168,10 +207,10 @@ function tarafBlok(d, t) {
     <div class="b-bas"><span class="kare" style="background:${renk}"></span><h2>${spot ? "Spot" : "Kaldıraç"}</h2><span class="alt">${spot ? "Solana · büyük alım kopyası" : "Hyperliquid · seçimli kopya"}</span>
       ${T.mod === "gercek" ? `<span class="cip amb">GERÇEK</span>` : ""}${T.durdur ? `<span class="cip kotu">girişler durdu</span>` : ""}
       <button class="t-btn kucuk" data-durdur="${t}" data-deger="${T.durdur ? 0 : 1}" title="Yalnız yeni girişleri keser; açık işlemler kurallarla kapanır">${T.durdur ? "Girişleri aç" : "Yeni girişleri durdur"}</button></div>
-    ${cips}
     <div class="b-kasa"><div><small>Kasa</small><div class="buyuk">${n2(k.toplam_usd)}<i>$</i></div>
       <div class="alti">${solKasa ? `${n2(k.toplam, 4)} SOL · <span class="${rk(k.kar_zarar_pct)}">${f.pct(k.kar_zarar_pct, 2)} SOL</span>` : `USDC · <span class="${rk(k.kar_zarar_pct)}">${f.pct(k.kar_zarar_pct, 2)}</span>`}</div></div>${bilanco}</div>
-    ${egri}${olcuH}${acikTab}${kapTab}</section>`;
+    ${egri}${olcuH}${acikTab}${kapTab}
+    ${cips.replace('class="b-kural"', 'class="b-kural alt"')}</section>`;   // 28 Kas (kullanıcı): kurallar bölümün ALTINDA; önce grafik ve işlemler
 }
 function genelSonra() { /* 11 Kas: eğri artık satır içi SVG; ek çizim yok */ }
 function istSatiri(t) {
@@ -189,11 +228,11 @@ function acikTablo(L) {
   if (!L.length) return `<div class="bos-satir">Açık pozisyon yok</div>`;
   const satir = (a) => {
     const spot = a.taraf === "spot", yat = spot ? a.maliyet_usd : a.teminat, yas = a.yas || 0, sinir = 48 * 3600;
-    const risk = spot ? (a.x != null ? `stopa ${sayi(Math.max(0, (a.x - 0.7) / (a.x || 1)) * 100, 0)}%` : "—") : (a.liq_uzak != null ? `lik. ${sayi(a.liq_uzak * 100, 0)}%` : "—");
+    const risk = spot ? (a.x != null ? `stopa ${sayi(Math.max(0, (a.x - spotOlcek()[0]) / (a.x || 1)) * 100, 0)}%` : "—") : (a.liq_uzak != null ? `lik. ${sayi(a.liq_uzak * 100, 0)}%` : "—");
     const oran = Math.min(1, yas / sinir);
     return `<tr tabindex="0" data-poz="${a.id}"><td class="s">${cipTaraf(a.taraf)}</td>
       <td class="s sembol"><b>${E(a.sembol)}</b><small>${E(a.trader || "")}</small></td><td class="s">${spot ? "" : cipYon(a.yon)}</td>
-      <td>${f.sure(yas)}</td><td>${f.fiyat(a.giris)}</td><td>${f.fiyat(a.son)}</td><td class="${f.rk(a.fiyat_deg)}">${f.pct(a.fiyat_deg, 2)}</td>
+      <td>${f.sure(yas)}</td><td>${f.fiyat(a.giris)}</td><td>${f.fiyat(a.son)}</td><td class="${f.rk(a.yon === "short" ? -a.fiyat_deg : a.fiyat_deg)}">${f.pct(a.fiyat_deg, 2)}</td>
       <td>${f.usd(yat)}</td><td class="${f.rk(a.pnl_usd)}">${f.usd(a.pnl_usd, true)}</td><td class="${f.rk(a.sonuc)}">${f.pct(a.sonuc)}</td>
       <td class="mut2">${risk}</td><td><span class="ilerleme ${oran > 0.85 ? "kotu" : oran > 0.6 ? "uyari" : ""}" title="48 saat süre sınırına ${f.sure(sinir - yas)}"><i style="width:${oran * 100}%"></i></span></td></tr>`;
   };
@@ -217,7 +256,7 @@ function tarafCiz(t) {
   const T = d[t], spot = t === "spot", A = T.ayrim || {};
   const solKasa = spot && (T.kasa.birim || "SOL") === "SOL";   // spot kasası SOL tutuluyor (birim veriden); USDC'de tutarlar $
   const kural = spot && T.kopya ? `Kural: trader'ın 24 saatteki ilk alımı ≥ ${sayi(T.kopya.min_usd, 0)} $, likidite ≥ ${sayi(T.kopya.min_lik / 1000, 0)} bin $${T.kopya.min_puan ? ` · trader puanı ≥ ${sayi(T.kopya.min_puan, 0)}` : ""}${T.kopya.trend ? ` · token ${sayi(T.kopya.trend_saat || 12, 0)} saattir düşmüyor` : ""} · işlem başı kasanın %${sayi(T.kopya.kasa_pct, 0)}'i`
-    : "Kural: son 14 günde kopya getirisi > %0,5 olan trader'ların altcoin açılışları · 2x · teminat kasa/10 · trader kapatınca ya da 48 sa dolunca çıkış";
+    : "Kural: son 14 günde kopya getirisi > %1 olan trader'ların altcoin açılışları · 2x · fiyat stopu · trader kapatınca ya da süre dolunca çıkış";
   const kpi = `<div class="kpi">
     <div><small>Kasa</small><b class="amb">${solKasa ? f.sol(T.kasa.toplam) : f.usd(T.kasa.toplam_usd)}</b><span>${solKasa ? f.usd(T.kasa.toplam_usd) : `nakit ${f.usd(T.kasa.nakit)}`}</span></div>
     <div><small>Başlangıçtan</small><b class="${f.rk(T.kasa.kar_zarar_pct)}">${f.pct(T.kasa.kar_zarar_pct, 2)}</b><span>${solKasa ? f.sol(T.kasa.kar_zarar, true) : f.usd(T.kasa.kar_zarar, true)}</span></div>
@@ -350,7 +389,7 @@ function bekciCiz() {
             <div><small>Toplam</small><b class="${f.rk(S.toplam_usd ?? S.pnl_usd)}">${f.usd(S.toplam_usd ?? S.pnl_usd, true)}</b></div></div>
           <div style="margin-top:10px">${satir("Long", S.yon?.long?.n ? S.yon.long : null, S.yon?.long?.n ? f.usd(S.yon.long.pnl_usd, true) : "")}${satir("Short", S.yon?.short?.n ? S.yon.short : null, S.yon?.short?.n ? f.usd(S.yon.short.pnl_usd, true) : "")}</div>
           ${S.piyasasiz ? `<p class="mut2" style="margin:10px 0 0">Piyasasız: yön dengeli <b class="num ${f.rk(S.piyasasiz.denge)}">${f.pct(S.piyasasiz.denge, 2)}</b> · BTC'den arındırılmış − 1 std. hata <b class="num ${f.rk(S.piyasasiz.btc_alt)}">${f.pct(S.piyasasiz.btc_alt, 2)}</b> —
-            ${S.piyasasiz.gecti ? "<b>geçti</b>: gerçek para kapısı açık" : "geçmedi: " + (S.piyasasiz.sorun || []).join("; ")}</p>` : ""}
+            ${S.piyasasiz.gecti ? "<b>geçti</b> (yalnız ölçüm; gerçeğe geçişi engellemez)" : "geçmedi (yalnız ölçüm; gerçeğe geçişi engellemez): " + (S.piyasasiz.sorun || []).join("; ")}</p>` : ""}
           <p class="mut" style="margin:10px 0 0;font-size:12px">Bitiş ölçütü: 7 gün ya da 60 kapanış dolduktan sonra toplam (kapanan + açık) ≤ 0 ise bekçi yeni girişi kendiliğinden kapatır.
             Şu an ${sayi(S.bitis?.gun ?? 0, 1)} gün · ${S.n} kapanış${S.bitis?.dolu ? " · ölçüt doldu" : ""}.</p>` : `<div class="mut">Veri yok</div>`)}
         ${tKart("Giriş kaybı · teklif − lab", ky.n ? `<p class="mut2" style="margin:0 0 8px">Aynı gölgede teklif fiyatı ile lab fiyatı farkı: <b class="num ${f.rk(ky.kural_fiyat)}">${f.pct(ky.kural_fiyat, 2)}</b> (kural işlemleri).
@@ -367,6 +406,7 @@ async function islemAc(id) {
   let v; try { v = await API.al(`/api/islem/${id}`); } catch (e) { ic.innerHTML = `<div class="yukleniyor neg">Yüklenemedi: ${E(e.message)}</div>`; return; }
   const spot = v.taraf === "spot", o = v.ozet || {}, h = o.h || {}, kapali = v.durum === "kapali";
   const hb = spot ? (h.birim || v.birim || "SOL") : "USD", solB = hb === "SOL";   // spot hesap birimi: işlemin kendi kaydından
+  const olcek = Array.isArray(v.olcek) && v.olcek.length === 2 ? v.olcek : spotOlcek();   // 28 Kas: işlemin kendi seviyeleri (cep)
   const pnl = o.pnl_usd, son = kapali ? (v.islemler.filter((i) => i.fiyat).slice(-1)[0]?.fiyat || v.son) : v.son;
   const cells = spot ? [
     ["Giriş fiyatı", f.fiyat(v.giris)], ["Trader fiyatı", f.fiyat(v.trader_fiyat)], [kapali ? "Son satış" : "Şu an", f.fiyat(son)], ["Zirve / dip", `x${sayi(v.zirve || 1, 2)} / x${sayi(v.dip || 1, 2)}`],
@@ -376,7 +416,7 @@ async function islemAc(id) {
     ["Teminat", f.usd(h.yatirilan_usd ?? o.teminat)], ["Likidasyon", v.likidasyon ? f.fiyat(v.likidasyon) : "—"], ["Ücret + fonlama", f.usd((v.ucret || 0) + (v.funding || 0), false, 3)], ["Zirve getirisi", f.pct(v.durum_json?.z, 1)],
   ];
   const zc = [];
-  if (v.sinyal) zc.push(["sinyal", v.sinyal.ts, `${E(v.trader.ad)} ${spot ? "aldı" : `${v.yon} açtı`}`, `${v.sinyal.kaynak || ""}${v.sinyal.karar_neden ? " · " + v.sinyal.karar_neden : ""}`, f.usd(v.sinyal.usd, false, 0)]);
+  if (v.sinyal) zc.push(["sinyal", v.sinyal.ts, `${E(v.trader.ad)} ${spot ? "aldı" : `${v.yon} açtı`}`, `${v.sinyal.kaynak || ""}${v.kural_tr ? " · " + E(v.kural_tr) : ""}`, f.usd(v.sinyal.usd, false, 0)]);
   for (const i of v.islemler) zc.push([GIRIS_TUR.has(i.tur) ? "giris" : "satis", i.ts, `${i.tur_tr[0].toUpperCase() + i.tur_tr.slice(1)}${i.neden_tr ? " · " + E(i.neden_tr) : ""}`,
     i.trader_satis ? `trader pozisyonunun %${sayi((i.trader_satis.oran || 0) * 100, 0)}'ını sattı (${f.usd(i.trader_satis.usd, false, 0)})` : (i.x ? `x${sayi(i.x, 3)}` : ""), i.fiyat ? f.fiyat(i.fiyat) : ""]);
   if (kapali) zc.push(["kapanis", v.kapanis_ts, `Kapandı · ${E(v.neden || "")}`, f.sure(v.kapanis_ts - v.acilis_ts), `<span class="${f.rk(pnl)}">${f.usd(pnl, true)}</span>`]);
@@ -388,9 +428,10 @@ async function islemAc(id) {
       <div class="sonuc"><b class="${f.rk(pnl)}">${f.usd(pnl, true)}</b><span class="${f.rk(o.sonuc)}">${f.pct(o.sonuc, 2)}</span> <button class="t-btn kucuk" id="ck-kapat" style="margin-left:8px">Kapat · Esc</button></div></div>
     <div class="ck-govde">
       <div class="ck-ozet">${cells.map(([a, b]) => `<div><small>${a}</small><b>${b}</b></div>`).join("")}</div>
-      ${tKart("Fiyat yolu", `<div class="grafik uzun" id="ck-grafik"></div><div class="lejant" style="padding:8px 12px">
+      ${tKart("Fiyat yolu", `<div class="grafik ck-g" id="ck-grafik"></div><div class="lejant">
         <span><i style="background:var(--t-tx2)"></i>trader</span><span><i style="background:var(--t-amb)"></i>giriş</span><span><i style="background:var(--t-pos)"></i>satış</span>
-        ${spot ? `<span><i style="background:var(--t-neg)"></i>stop (−%30)</span><span><i style="background:var(--t-pos)"></i>ana para hedefi (1,5x)</span>` : `<span><i style="background:var(--t-neg)"></i>likidasyon</span>`}</div>`, { sifir: true })}
+        ${spot ? `<span><i style="background:var(--t-neg)"></i>stop −%${sayi(100 * (1 - olcek[0]), 0)}</span><span><i style="background:var(--t-pos)"></i>ana para ${sayi(olcek[1], 1)}x</span>` : `<span><i style="background:var(--t-neg)"></i>likidasyon</span>`}
+        <span class="sag">sağ eksen: girişe göre %</span></div>`, { sifir: true })}
       <div class="izgara iz-2">
         ${tKart("Hikâye", `<div class="zaman-cizgi">${zc.map(([s, ts, m, alt, d2]) => `<div class="z ${s}"><time>${f.zaman(ts)}</time><span class="nok"></span><div class="metin">${m}<small>${alt || ""}</small></div><div class="deger">${d2 || ""}</div></div>`).join("")}</div>`)}
         ${tKart("Açıklama", `<div class="ck-aciklama">${v.aciklama.map((p) => `<p>${E(p)}</p>`).join("")}</div>`)}
@@ -404,10 +445,12 @@ async function islemAc(id) {
   if (v.sinyal && v.sinyal.fiyat_usd) isaret.push({ ts: v.sinyal.ts, fiyat: v.sinyal.fiyat_usd, tur: "sinyal", et: "Trader" });
   isaret.push({ ts: v.acilis_ts, fiyat: v.giris, tur: "giris", et: "Giriş" });
   for (const i of v.islemler) if (i.fiyat && !GIRIS_TUR.has(i.tur)) isaret.push({ ts: i.ts, fiyat: i.fiyat, tur: "satis", et: "Satış" });
-  const sev = spot ? [{ fiyat: v.giris, renk: c("--t-amb"), et: "giriş", kesik: true }, { fiyat: v.giris * 0.7, renk: c("--t-neg"), et: "stop", kesik: true, goster: false },
-    { fiyat: v.giris * 1.5, renk: c("--t-pos"), et: "1,5x", kesik: true, goster: false }]
+  // 19 Kas (dış inceleme): stop 0,7 / 1,5x sabit kodluydu (canlı kural −%40); canlı kuraldan (durum.kural_ozet olcek)
+  const [stopX, anaX] = olcek;
+  const sev = spot ? [{ fiyat: v.giris, renk: c("--t-amb"), et: "giriş", kesik: true }, { fiyat: v.giris * stopX, renk: c("--t-neg"), et: "stop", kesik: true, goster: false },
+    { fiyat: v.giris * anaX, renk: c("--t-pos"), et: `${sayi(anaX, 1)}x`, kesik: true, goster: false }]
     : [{ fiyat: v.giris, renk: c("--t-amb"), et: "giriş", kesik: true }].concat(v.likidasyon ? [{ fiyat: v.likidasyon, renk: c("--t-neg"), et: "likidasyon", kesik: true, goster: false }] : []);
-  TG.mum($("#ck-grafik"), v.mum || [], isaret, sev, { giris: v.giris, cizgi: spot });
+  TG.mum($("#ck-grafik"), v.mum || [], isaret, sev, { giris: v.giris, cizgi: true, yuzde: true, yon: spot || v.yon !== "short" ? 1 : -1 });   // 19 Kas (kullanıcı): iki masa da çizgi
 }
 function islemKapat() { $("#t-cekmece").hidden = true; $("#t-cekmece .ic").innerHTML = ""; }
 
@@ -421,6 +464,62 @@ function akisCiz() {
       <span class="tur">${AKIS_TUR[o.tur] || o.tur}${o.taraf ? " · " + (o.taraf === "spot" ? "spot" : "kaldıraç") : ""}</span></div>`;
   }).join("") : `<div class="bos-satir">Akış boş</div>`;
 }
+// ------------------------------------------------------------------ ölçüm sayfası (15 Kas): süren ölçümler tek yerde, /api/olcum
+const OLC_RK = { arti: "iyi", eksi: "kotu", kirilgan: "uyari", belirsiz: "amb", az: "amb", hazir: "iyi" };
+const olcCip = (h) => (h ? `<span class="cip ${OLC_RK[h.kod] || "amb"}">${E(h.metin)}</span>` : "");
+const olcAralik = (ga) => (ga ? `${f.pct(ga[0])} … ${f.pct(ga[1])}` : "—");
+function olcTablo(S, puan = false) {
+  // puan: eşli fark satırları (yüzde değil puan farkı; kazanma oranı anlamsız)
+  const satir = (o) => `<tr style="cursor:default"><td class="s">${E(o.ad)}${o.acik ? `<br><small class="mut2">${E(o.acik)}</small>` : ""}</td>` + (!o.n
+    ? `<td>0</td><td class="mut" colspan="${puan ? 4 : 6}" style="text-align:left">henüz veri yok</td>`
+    : `<td>${o.n}</td><td class="${f.rk(o.ort)}"><b>${f.pct(o.ort)}</b></td><td>${olcAralik(o.ga)}</td>` + (puan ? "" : `<td class="${f.rk(o.med)}">${f.pct(o.med)}</td><td>%${Math.round(o.w * 100)}</td>`)
+      + `<td><span class="${f.rk(o.y1)}">${f.pct(o.y1)}</span> / <span class="${f.rk(o.y2)}">${f.pct(o.y2)}</span></td><td class="${f.rk(o.h3)}">${f.pct(o.h3)}</td>`) + "</tr>";
+  return `<div class="tablo-kap"><table class="t"><thead><tr><th class="s">${puan ? "Eşli fark (aynı gölgede)" : "Kol"}</th><th>n</th><th>${puan ? "Fark" : "Ort."}</th><th>%95 aralık</th>${puan ? "" : "<th>Medyan</th><th>Kârlı</th>"}
+    <th>1. / 2. yarı</th><th>En iyi 3 hariç</th></tr></thead><tbody>${S.map(satir).join("")}</tbody></table></div>`;
+}
+function olcumCiz() {
+  const O = ST.olcum;
+  const ust = `<div class="t-baslik"><h1>Ölçüm</h1><p>Süren ölçümlerin son hâli. Yalnız ölçer: kural değiştirmez, para açmaz. Kural büyüklüğündeki lab gölgeleri (alım ≥ 3.000 $, likidite ≥ 30 bin $);
+    aralıklar token kümelidir. Bir farkın kurala dönüşmesi için en az 60 eşli gölge, sıfırı dışlayan aralık, iki yarıda ve en iyi 3 hariç aynı yön gerekir.</p>
+    <div class="sag">${O ? `<span class="mut2">${f.zaman(O.ts)} · ${sayi(O.sure, 0)} sn</span>` : ""}<button class="t-btn" id="olcum-yenile">Yeniden hesapla</button></div></div>`;
+  if (!O) return `<div class="t-bolum">${ust}<div class="yukleniyor">Hesaplanıyor (yaklaşık 30 sn)…</div></div>`;
+  const hata = (b) => `<div class="bos-satir">Bu bölüm hesaplanamadı: ${E(b.hata)}</div>`;
+  const not = (m) => `<p class="mut2" style="margin:12px 0 0;max-width:110ch">${m}</p>`;
+  // kanıt kapısı
+  const R = O.risk || {}, DZ = { pilot: "Pilot", zayif: "Zayıf", aday: "Aday", kanit: "Kanıtlı", kanitli: "Kanıtlı" };
+  const kanit = ["spot", "kaldirac"].map((t) => { const d = R[t]; if (!d) return "";
+    return `<div class="olcu-satir"><span>${t === "spot" ? "Spot" : "Kaldıraç"}<br><small class="mut">${d.n} kapanan kopya işlem</small></span>
+      <span><span class="cip ${(d.duzey === "kanit" || d.duzey === "kanitli") ? "iyi" : d.duzey === "zayif" ? "kotu" : "amb"}">${DZ[d.duzey] || E(d.duzey)}</span> <span class="mut2">aralık ${olcAralik(d.ga)}${d.dusus_etkin ? " · düşüş freni devrede" : ""}</span></span>
+      <b class="num ${f.rk(d.ort)}">${f.pct(d.ort)}</b><span class="num">boy ×${sayi(d.carpan, 2)}</span></div>`; }).join("");
+  // dip
+  const D = O.dip || {}, K = O.kontrol || {}, Q = O.kadro || {}, S = O.stop || {};
+  const dipIc = D.hata ? hata(D) : olcTablo(D.esli, true) + `<div style="height:20px"></div>` + olcTablo(D.kollar)
+    + not(`${D.golge} gölge, ${D.token} token (${f.zaman(D.bas)} – ${f.zaman(D.son)}): ${D.cekilen} tanesi 5 dk içinde %3 geri çekildi, ${D.cekilmeyen} tanesi çekilmedi.`
+      + (D.dqf ? ` Dipte alınan gerçek teklif, okunan dip fiyatından medyan <b class="${D.dqf.med > 0.02 ? "neg" : "pos"}">${f.pct(D.dqf.med)}</b> pahalı (n${D.dqf.n}); ölçüt: %2'yi aşarsa okunan fiyatlı dip3 sonucu satın alınamaz sayılır.` : " Henüz dipte gerçek teklif yok.")
+      + (Object.keys(D.karar || {}).length ? ` dipq kararları: ${Object.entries(D.karar).map(([k, v]) => `${E(k)} ${v}`).join(", ")}.` : ""));
+  // kontrol
+  const hucre = (o) => (o && o.n ? `<td class="${f.rk(o.ort)}"><b>${f.pct(o.ort)}</b> <span class="mut2">n${o.n}</span></td><td>${olcAralik(o.ga)}</td>` : `<td class="mut">—</td><td></td>`);
+  const kontrolIc = K.hata ? hata(K) : `<div class="tablo-kap"><table class="t"><thead><tr><th class="s">Girişten sonra</th><th>İzlenen trader</th><th>%95 aralık</th><th>Listede olmayan</th><th>%95 aralık</th><th>Fark</th></tr></thead><tbody>
+    ${(K.ufuk || []).map((u) => `<tr style="cursor:default"><td class="s">${E(u.ad)}</td>${hucre(u.izlenen)}${hucre(u.kontrol)}<td>${u.fark ? `<b class="${f.rk(u.fark.ort)}">${f.pct(u.fark.ort)}</b> <span class="mut2">${olcAralik(u.fark.ga)}</span>` : `<span class="mut">veri az</span>`}</td></tr>`).join("")}</tbody></table></div>`
+    + not(`İzlenen ${K.izlenen} gölge / ${K.izlenen_token} token, listede olmayan ${K.kontrol} gölge / ${K.kontrol_token} token${K.bas ? ` (${f.zaman(K.bas)} tarihinden beri)` : ""}. Getiri giriş fiyatına göre, maliyetsiz ve çıkış kuralından bağımsızdır.
+      Fark sıfırdan ayrılmazsa trader seçimi bir üstünlük getirmiyor demektir.`);
+  const kadroIc = Q.hata ? hata(Q) : olcTablo(Q.satir || [])
+    + not(`Trader'ın sinyal anındaki durumu geçiş kayıtlarından kurulur (gelecekten bilgi yok). Şu an: oda ${Q.simdi?.oda ?? 0}, deneme ${Q.simdi?.deneme ?? 0}, aday ${Q.simdi?.aday ?? 0}.
+      Okunan fiyat satırı satın alınamayan fiyattır; karar için gerçek teklif satırlarına bakılır.`);
+  const stopIc = S.hata ? hata(S) : olcTablo(S.esli || [], true)
+    + not(`Ana kural ${f.zaman(S.degisim_ts)} tarihinde stop −%30'dan −%40'a geçti; eski −%30 lab'da ölçülmeye devam ediyor. Artı fark = geniş stop daha iyi. ${S.golge} gölge, ${S.masa} tanesi masanın girdiği kümede.`);
+  return `<div class="t-bolum">${ust}
+    ${tKart("Kanıt kapısı", kanit || `<div class="bos-satir">Kanıt kapısı kapalı</div>`, { ek: `<span class="mut2">işlem boyunu belirler</span>` })}
+    ${tKart("Dip girişi: sinyal anında girmek mi, geri çekilmeyi beklemek mi", dipIc, { ek: olcCip(D.hukum) })}
+    ${tKart("Kontrol grubu: izlediğimiz trader'lar listede olmayanlardan iyi mi", kontrolIc, { ek: olcCip(K.hukum) })}
+    ${tKart("Kadro: oda ve deneme trader'ları ötekilerden iyi mi", kadroIc)}
+    ${tKart("Stop: −%40 mı, −%30 mu", stopIc, { ek: olcCip(S.hukum) })}
+  </div>`;
+}
+async function olcumYukle(yenile = false) {
+  try { ST.olcum = await API.al(`/api/olcum${yenile ? "?yenile=1" : ""}`, 120); if (ST.sekme === "olcum") ciz(true); } catch { /* */ }
+}
+
 function digerCiz() {
   return `<div class="t-bolum"><div class="t-baslik"><h1>Diğer sayfalar</h1></div>${tKart("Sayfalar", DIGER.map(([k, ad, acik]) =>
     `<div style="display:flex;gap:12px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--t-ln)"><button class="t-btn" data-git="${k}" style="min-width:150px">${E(ad)}</button><span class="mut2">${E(acik)}</span></div>`).join(""))}</div>`;
@@ -429,6 +528,9 @@ function digerCiz() {
 // ------------------------------------------------------------------ klasik oda sayfaları
 async function klasikCiz(kod) {
   const ana = $("#t-ana");
+  // 19 Kas (dış inceleme): 10 sn'lik yenileme yazılan cüzdan adresini siliyordu -> sayfada bir girdi odaktayken yenilenmez
+  const odak = document.activeElement;
+  if (odak && ana.contains(odak) && ["INPUT", "TEXTAREA", "SELECT"].includes(odak.tagName)) return;
   try {
     const v = await API.al(`/api/oda/${kod}`); const fn = ODALAR[kod];
     const html = fn ? await fn(v) : `<div class="mut">Bu sayfa yok</div>`;
@@ -453,13 +555,14 @@ function git(k) {
   navCiz(); $("#t-ana").scrollTop = 0; ciz(true);
   if (k === "islemler") islemlerYukle();
   if (k === "bekci" && !ST.bekci) bekciYukle();
+  if (k === "olcum") olcumYukle();
 }
 function ciz(zorla = false) {
   const ana = $("#t-ana"), k = ST.sekme;
   if (KLASIK.has(k)) return klasikCiz(k);
   const aktif = document.activeElement, odak = aktif && aktif.id;
   const sc = ana.scrollTop;
-  const html = k === "genel" ? genelCiz() : k === "spot" ? tarafCiz("spot") : k === "kaldirac" ? tarafCiz("kaldirac") : k === "islemler" ? islemlerCiz() : k === "bekci" ? bekciCiz() : k === "diger" ? digerCiz() : genelCiz();
+  const html = k === "genel" ? genelCiz() : k === "spot" ? tarafCiz("spot") : k === "kaldirac" ? tarafCiz("kaldirac") : k === "islemler" ? islemlerCiz() : k === "bekci" ? bekciCiz() : k === "olcum" ? olcumCiz() : k === "diger" ? digerCiz() : genelCiz();
   if (!zorla && ana.dataset.son === html) return;
   ana.dataset.son = html; ana.innerHTML = html; ana.scrollTop = sc;
   if (odak === "f-ara") { const i = $("#f-ara"); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
@@ -468,7 +571,15 @@ function ciz(zorla = false) {
 async function durumYukle() {
   const t0 = performance.now();
   try {
-    const v = await API.al("/api/durum"); ST.durum = v; Canli.son = v;
+    // 19 Kas (dış inceleme): sunucunun desteklediği seri deltası kullanılmıyordu (4 sn'de bir ~70 KB tam seri). Eldeki serinin
+    // son damgası gönderilir; sunucu aynıysa seriyi göndermez, eldeki korunur.
+    const ss = (t) => { const s = ST.durum?.[t]?.seri_tum; return s?.length ? s[s.length - 1][0] : 0; };
+    const gs = ST.durum?.genel?.seri, gts = gs?.length ? gs[gs.length - 1][0] : 0;
+    const v = await API.al(`/api/durum?seri=${ss("spot")},${ss("kaldirac")},${gts}`);
+    for (const t of ["spot", "kaldirac"]) if (v[t] && !v[t].seri_tum && ST.durum?.[t]?.seri_tum) v[t].seri_tum = ST.durum[t].seri_tum;
+    if (v.genel && !v.genel.seri && gs) v.genel.seri = gs;          // 20 Kas: toplam kasa serisi değişmediyse eldeki
+    ST.durum = v; Canli.son = v;
+    modDugmesi(v);
     const ms = Math.round(performance.now() - t0), su = v.sol_usd || 0;
     $("#g-sol").textContent = su ? `${sayi(su, 2)} $` : "—";
     // spot bugün K/Z hesap birimindedir: SOL kasada SOL fiyatıyla, USDC kasada 1 ile $'a çevrilir (birim veriden)
@@ -504,6 +615,12 @@ async function yedekBaslat(taraf) {
   const onay = prompt(`${taraf === "spot" ? "Spot" : "Kaldıraç"} cüzdanının ÖZEL ANAHTARI ekranda gösterilecek. Bu anahtar cüzdandaki bütün paraya erişim verir.\nYanında kimse yokken devam et. Göstermek için ONAYLIYORUM yaz:`) || "";
   if (!onay) return;
   let v; try { v = await API.gonder("/api/yedek/goster", { taraf, onay }); } catch (err) { return tost("Gösterilemedi: " + err.message); }
+  // 19 Kas: Telegram açıksa anahtar yalnız Telegram'a gelen 6 haneli kodla gösterilir
+  if (v && v.kod_gerekli) {
+    const kod = (prompt("Telegram'a gönderilen 6 haneli kodu girin (5 dk geçerli):") || "").trim();
+    if (!kod) return;
+    try { v = await API.gonder("/api/yedek/goster", { taraf, onay, kod }); } catch (err) { return tost("Gösterilemedi: " + err.message); }
+  }
   if (!v || !v.ok) return tost((v && v.hata) || "Gösterilemedi");
   YEDEK = { taraf, jeton: v.jeton, sorular: v.sorular };
   Uygulama.modal(`<h2 style="margin:0 0 4px;font:600 20px var(--t-ui);letter-spacing:-.02em">Anahtar yedeği · ${taraf === "spot" ? "Spot" : "Kaldıraç"}</h2>
@@ -531,16 +648,29 @@ function yedekDogrula(taraf) {
     tost((r && r.hata) || "Doğrulanamadı"); Uygulama.modalKapat();
   };
 }
+// 19 Kas (kullanıcı): gerçek moddayken üst çubukta hâlâ "Gerçeğe geç" yazıyordu -> canlı moda göre metin
+function modDugmesi(d) {
+  const b = $("#b-gercek"); if (!b || !d) return;
+  const sg = d.spot?.mod === "gercek", kg = d.kaldirac?.mod === "gercek";
+  const metin = sg && kg ? "● Gerçek para" : sg ? "● Spot gerçek · kaldıraç sim" : kg ? "● Kaldıraç gerçek · spot sim" : "Gerçeğe geç";
+  if (b.textContent !== metin) b.textContent = metin;
+  b.classList.toggle("ana", !(sg || kg));
+  b.title = sg || kg ? "Mod yönetimi: anahtar yedeği, simülasyona dönüş" : "Gerçeğe geçiş sihirbazı";
+}
 async function gercekSihirbaz() {
   const d = await API.gonder("/api/gercek/durum", {});
   const blok = (ad, t, x) => `<section class="t-kart" style="margin-bottom:12px"><header><h2>${ad} · şu an ${x.mod === "gercek" ? "GERÇEK" : "SİM"}</h2></header><div class="ic">
     <p class="mut2">Cüzdan <span class="num">${E(x.cuzdan || "—")}</span></p>
     ${x.kontroller.map((k) => `<div><span class="${k.ok ? "pos" : "neg"}">${k.ok ? "✓" : "✗"}</span> ${E(k.ad)} ${k.deger != null && typeof k.deger !== "object" ? `<span class="mut">(${E(typeof k.deger === "number" ? sayi(k.deger, 4) : k.deger)})</span>` : ""}</div>`).join("")}
     ${x.yatirma_notu ? `<p class="mut">${E(x.yatirma_notu)}</p>` : ""}
-    <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button class="t-btn" data-yedek="${t}">Anahtarı yedekle</button><button class="t-btn" data-gadim="${t}_deneme">Deneme alım-satımı (gerçek, küçük)</button>
-      <button class="t-btn ana" data-gadim="${t}_gec" ${x.hazir ? "" : "disabled"}>Gerçeğe geç</button>
+    <div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button class="t-btn" data-yedek="${t}">Anahtarı yedekle</button>${t === "kaldirac" && (x.spot_usdc || 0) >= 0.01 ? `<button class="t-btn" data-gadim="kaldirac_aktar">Spot USDC'yi vadeliye aktar (${sayi(x.spot_usdc, 2)} USDC)</button>` : ""}<button class="t-btn" data-gadim="${t}_deneme">Deneme alım-satımı (gerçek, küçük)</button>
+      ${x.mod === "gercek" ? `<span class="cip amb" style="align-self:center">✓ Gerçek parada</span>`
+        : `<button class="t-btn ana" data-gadim="${t}_gec" ${x.hazir ? "" : "disabled"}>Gerçeğe geç</button>`}
       ${x.mod === "gercek" ? `<button class="t-btn" data-gadim="sim_don" data-taraf="${t}">Simülasyona dön</button>` : ""}</div></div></section>`;
-  Uygulama.modal(`<h2 style="margin:0 0 6px;font:600 18px var(--t-ui)">Gerçeğe geçiş</h2><p class="mut2">Her taraf ayrı geçer. Önce cüzdana para yatır, küçük deneme alım-satımı yap; kontroller yeşilse "Gerçeğe geç".
+  const ikisi = d.spot.mod === "gercek" && d.kaldirac.mod === "gercek";
+  Uygulama.modal(`<h2 style="margin:0 0 6px;font:600 18px var(--t-ui)">${ikisi ? "Mod yönetimi · iki masa gerçek parada" : "Gerçeğe geçiş"}</h2><p class="mut2">${ikisi
+    ? "İki masa da gerçek parayla çalışıyor. Buradan anahtar yedeği alabilir ya da bir masayı simülasyona döndürebilirsin."
+    : 'Her taraf ayrı geçer. Önce cüzdana para yatır, küçük deneme alım-satımı yap; kontroller yeşilse "Gerçeğe geç".'}
     Gerçek para adımlarında onay sorulur.</p>${blok("Spot", "spot", d.spot)}${blok("Kaldıraç", "kaldirac", d.kaldirac)}<button class="t-btn" onclick="Uygulama.modalKapat()">Kapat</button>`);
 }
 
@@ -554,6 +684,7 @@ async function baslat() {
   await durumYukle(); ciz(true);
   detayYukle(); bekciYukle(); akisYukle();
   if (ST.sekme === "islemler") islemlerYukle();
+  if (ST.sekme === "olcum") olcumYukle();
   dongu(durumYukle, 4000); dongu(detayYukle, 20000); dongu(akisYukle, 6000); dongu(surumKontrol, 3000);
   dongu(() => (KLASIK.has(ST.sekme) ? klasikCiz(ST.sekme) : ST.sekme === "islemler" ? islemlerYukle() : null), 10000);
   dongu(bekciYukle, 300000);
@@ -573,6 +704,7 @@ async function baslat() {
     }
     const so = e.target.closest("th[data-sirala]");
     if (so) { const k = so.dataset.sirala; ST.sirala = { k, artan: ST.sirala.k === k ? !ST.sirala.artan : false }; return ciz(true); }
+    if (e.target.id === "olcum-yenile") { e.target.textContent = "Hesaplanıyor…"; await olcumYukle(true); return; }
     if (e.target.id === "bekci-yenile") { e.target.textContent = "Hesaplanıyor…"; await bekciYukle(true); return; }
     if (e.target.closest("#t-cekmece .perde")) return islemKapat();
     // klasik sayfaların form düğmeleri (eski panelden)
@@ -590,6 +722,7 @@ async function baslat() {
       return gercekSihirbaz();
     }
     if (e.target.id === "f-ana-kaydet") { try { const r = await API.gonder("/api/ana_cuzdan", { adres: $("#f-ana").value }); tost(r.bekleme_saat ? `Ana cüzdan değişti · gerçek çekimler ${r.bekleme_saat} saat bekletilecek` : "Ana cüzdan kaydedildi"); ciz(true); } catch (err) { tost(err.message); } }
+    if (e.target.id === "f-evm-kaydet") { try { const r = await API.gonder("/api/ana_cuzdan_evm", { adres: $("#f-evm").value }); tost(r.bekleme_saat ? `Kaldıraç çekim adresi değişti · gerçek çekimler ${r.bekleme_saat} saat bekletilecek` : "Kaldıraç çekim adresi kaydedildi"); ciz(true); } catch (err) { tost(err.message); } }
     if (e.target.id === "f-cek") { try { const r = await API.gonder("/api/cek", { taraf: $("#f-taraf").value, sol: $("#f-sol").value }); tost(`Çekim talebi #${r.id} alındı`); ciz(true); } catch (err) { tost(err.message); } }
     if (e.target.id === "f-fazla") { try { const r = await API.gonder("/api/cek", { taraf: $("#f-taraf").value, fazla: true }); tost(`Fazla para talebi #${r.id}`); ciz(true); } catch (err) { tost(err.message); } }
     if (e.target.id === "rpc3-gir") {

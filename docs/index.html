@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ETRE v3 · açık kaynak kopya işlem botu</title>
-<meta name="description" content="Trader'ları izleyen, küçük tutarla kopyalayan ve her kararı ölçen açık kaynak bot. Solana spot (USDC kasa) + Hyperliquid kaldıraç. Kanıtlanmış kâr yok; ölçümler açık.">
-<meta property="og:title" content="ETRE v3 · açık kaynak kopya işlem botu">
-<meta property="og:description" content="Solana spot (USDC kasa) + Hyperliquid kaldıraç. Her kararı ölçer, işlem boyunu kanıta bağlar. Simülasyon varsayılan. GPL-3.0.">
-<meta property="og:image" content="https://ismailkaraabc.github.io/etre-trading-office/img/panel_v3.jpg">
+<title>etre · açık kaynak kopya işlem botu</title>
+<meta name="description" content="Trader'ları izleyen, küçük tutarla kopyalayan ve her kararı ölçen açık kaynak bot. Solana spot + Hyperliquid kaldıraç. 15 Kasım'dan beri gerçek parayla; kanıtlanmış kâr yok, ölçümler açık.">
+<meta property="og:title" content="etre · açık kaynak kopya işlem botu">
+<meta property="og:description" content="Solana spot + Hyperliquid kaldıraç. Her strateji ayrı bir cep: kendi süzgeci, boyu, çıkışı, bütçesi ve dönem anahtarı. GPL-3.0.">
+<meta property="og:image" content="https://ismailkaraabc.github.io/etre-trading-office/img/panel_v4.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@yavruetre_tr">
 <link rel="icon" href="img/simge.png">
@@ -86,7 +86,7 @@ ul.duz{margin:0;padding:0;list-style:none}
 ul.duz li{padding:11px 0;border-bottom:1px solid var(--cizgi);color:var(--grafit)}
 ul.duz li b{color:var(--murekkep);font-weight:600}
 
-.zaman{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--cizgi);border:1px solid var(--cizgi);border-radius:12px;overflow:hidden}
+.zaman{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--cizgi);border:1px solid var(--cizgi);border-radius:12px;overflow:hidden}
 .zaman div{background:var(--kagit);padding:16px}
 .zaman div:last-child{background:var(--zemin)}
 .zaman b{display:block;font-weight:600;font-size:15px}
@@ -111,17 +111,37 @@ footer .kap{display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-cont
   .kahraman{padding-top:44px}
   table.olcum td.s{white-space:normal}
 }
+
+.sayilar{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--cizgi);border:1px solid var(--cizgi);border-radius:12px;overflow:hidden;margin:0 0 28px}
+.sayilar div{background:var(--kagit);padding:16px 18px}
+.sayilar small{display:block;color:var(--kursun);font-size:12.5px}
+.sayilar b{display:block;font:600 clamp(22px,3vw,30px)/1.15 Geist,system-ui,sans-serif;letter-spacing:-.03em}
+.sayilar span{font-size:13px;color:var(--grafit)}
+table.cep{width:100%;border-collapse:collapse;font-size:14.5px;min-width:720px}
+table.cep th{text-align:left;font-weight:500;color:var(--kursun);font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding:0 12px 8px 0;border-bottom:1px solid var(--murekkep)}
+table.cep td{padding:11px 12px 11px 0;border-bottom:1px solid var(--cizgi);vertical-align:top;color:var(--grafit)}
+table.cep td:first-child{color:var(--murekkep);font-weight:600}
+table.cep td i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:7px}
+.kaydir{overflow-x:auto}
+.durum{display:block;width:max-content;font-size:11.5px;padding:1px 7px;border:1px solid var(--cizgi);border-radius:999px;color:var(--kursun);font-weight:400;margin-top:4px}
+.akis{display:flex;flex-wrap:wrap;border:1px solid var(--cizgi);border-radius:12px;overflow:hidden;margin:0 0 28px;gap:1px;background:var(--cizgi)}
+.akis div{flex:1 1 150px;padding:14px 16px;font-size:14px;color:var(--grafit);background:var(--kagit)}
+.akis b{display:block;color:var(--murekkep);font-size:15px}
+.akis small{color:var(--kursun);font-size:12px}
+.yan .tg{max-height:none}
+.yan .tg::after{display:none}
+@media (max-width:820px){.sayilar{grid-template-columns:1fr 1fr}.zaman{grid-template-columns:1fr 1fr}}
 </style>
 </head>
 <body>
 
 <header class="cubuk">
   <div class="kap">
-    <a class="logo" href="#"><img src="img/simge.png" alt="">etre <small>v3</small></a>
+    <a class="logo" href="#"><img src="img/simge.png" alt="">etre</a>
     <nav>
-      <a href="#ne">Ne yapar</a>
       <a href="#olcum">Ölçümler</a>
-      <a href="#v3">v3</a>
+      <a href="#cepler">Cepler</a>
+      <a href="#nasil">Nasıl çalışır</a>
       <a href="#tarihce">Tarihçe</a>
       <a href="#kurulum">Kurulum</a>
       <a class="x" href="https://github.com/ismailkaraabc/etre-trading-office">GitHub</a>
@@ -132,13 +152,13 @@ footer .kap{display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-cont
 <div class="kahraman">
   <div class="kap">
     <h1>Kopyalar, ölçer ve ölçtüğünü olduğu gibi yayımlar.</h1>
-    <p class="alt">ETRE, zincirdeki trader'ları izleyen ve küçük tutarla kopyalayan açık kaynak bir bottur. Bir aylık ölçümün
-      sonucu: kopya işlemde kanıtlanmış kâr yok. v3 bu yüzden sermayeyi korumaya ve kanıt biriktirmeye göre kuruldu.</p>
+    <p class="alt">etre, zincirdeki trader'ları izleyen ve küçük tutarla kopyalayan açık kaynak bir bottur. 15 Kasım'dan beri
+      gerçek parayla çalışıyor. Sonuç şimdilik başa baş; kanıtlanmış kâr yok. Sistem bu yüzden küçük, ayrı ölçülen bahislerle kurulu.</p>
     <div class="rozetler">
-      <span class="rozet"><i style="background:var(--spot)"></i>Spot · Solana · USDC kasa</span>
+      <span class="rozet"><i style="background:var(--spot)"></i>Spot · Solana</span>
       <span class="rozet"><i style="background:var(--kal)"></i>Kaldıraç · Hyperliquid</span>
-      <span class="rozet">Telegram</span>
-      <span class="rozet">1190 test</span>
+      <span class="rozet">Gerçek para · 15 Kas 2026</span>
+      <span class="rozet">1924 test</span>
       <span class="rozet">GPL-3.0</span>
     </div>
     <div class="dugmeler">
@@ -146,81 +166,103 @@ footer .kap{display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-cont
       <a class="dugme" href="#kurulum">Kurulum</a>
       <a class="dugme" href="https://x.com/yavruetre_tr">𝕏 @yavruetre_tr</a>
     </div>
-    <img class="vitrin" src="img/panel_v3.jpg" alt="ETRE paneli: toplam varlık, işlem sonucu, nakit ve spot kasası (USDC)" width="800" height="600">
+    <img class="vitrin" src="img/panel_v4.jpg" alt="etre paneli, 28 Kasım 2026: toplam varlık, spot ve kaldıraç kasaları, açık işlemler, olay akışı" width="1440" height="1110">
   </div>
 </div>
 
-<section id="ne" class="ilk">
+<section id="olcum" class="ilk">
   <div class="kap">
-    <p class="etiket">01 · Ne yapar</p>
-    <h2>İki masa, tek motor. Her kararın bir ölçümü var.</h2>
-    <p class="uyari"><b>Finansal tavsiye değildir.</b> Varsayılan mod simülasyondur. Şu ana kadar hiçbir kopya kuralının kâr
-      ettiği kanıtlanmadı. Bu sayfadaki görseller ve rakamlar gerçek, düzenlenmemiş simülasyon sonuçlarıdır. Meme token ve
-      kaldıraç, paranın tamamını kaybettirebilir.</p>
-    <div class="izgara">
-      <div class="kart"><h3><i style="background:var(--spot)"></i>Spot</h3><p>Solana meme token'ları, Jupiter üzerinden. İzlenen trader'ın 3000 $ ve üstü ilk alımı; likidite, trader puanı, trend ve fiyat bandı süzgeçleri. Kasa USDC tutulur.</p></div>
-      <div class="kart"><h3><i style="background:var(--kal)"></i>Kaldıraç</h3><p>Hyperliquid perps. Son 14 günde kopya getirisi artıda olan trader'ların altcoin açılışları; 2x, en çok 10 pozisyon, fiyat %10 aleyhe stop, trader kapatınca çıkış.</p></div>
-      <div class="kart"><h3>Kanıta bağlı boy</h3><p>İşlem boyu masanın kendi kapanmış işlemlerine bağlıdır: kanıt yokken yarım boy, anlamlı zararda çeyrek, kanıt oluştukça tam boy. Bot kendini durdurmaz, yalnız boyu ayarlar.</p></div>
-      <div class="kart"><h3>Gölge testler</h3><p>Her sinyal ana masadan bağımsız olarak kâğıt üzerinde birkaç çıkış kuralıyla izlenir: 150 binden fazla spot, 16 binden fazla kaldıraç gölgesi.</p></div>
-      <div class="kart"><h3>Gerçekçi simülasyon</h3><p>Gerçek Jupiter teklifleri, ölçülmüş kayma ve ücretler, hesap kirası, fonlama ve likidasyon. Sim ve gerçek aynı kuralla çalışır.</p></div>
-      <div class="kart"><h3>Motor durmaz</h3><p>Ayarlar 2 saniyede uygulanır. Kod değişince gözetmen önce içe aktarma testi yapar; geçerse yeniden başlatır, geçmezse eski motor çalışmaya devam eder.</p></div>
+    <p class="etiket">01 · Ölçümler ne diyor</p>
+    <h2>İki haftada 235 işlem, sonuç başa baş.</h2>
+    <p class="uyari"><b>Finansal tavsiye değildir.</b> Varsayılan mod simülasyondur. Hiçbir kopya kuralının kâr ettiği henüz
+      kanıtlanmadı. Bu sayfadaki rakamlar ve görseller gerçek ve düzenlenmemiştir. Meme token ve kaldıraç, paranın tamamını kaybettirebilir.</p>
+    <div class="sayilar m">
+      <div><small>Yatırılan</small><b>472,90 $</b><span>iki masa, gerçek para</span></div>
+      <div><small>28 Kasım</small><b>474,40 $</b><span class="arti">+1,51 $ · +%0,3</span></div>
+      <div><small>Spot · 69 kapanış</small><b class="eksi">−10,82 $</b><span>26 kârlı</span></div>
+      <div><small>Kaldıraç · 166 kapanış</small><b class="arti">+11,43 $</b><span>94 kârlı</span></div>
     </div>
-  </div>
-</section>
-
-<section id="olcum">
-  <div class="kap">
-    <p class="etiket">02 · Ölçümler ne diyor</p>
-    <h2>Toplu kopyanın getirisi sıfır ya da eksi.</h2>
-    <p class="giris">14 Kasım 2026 itibarıyla. Araçlar ve günlük depoda; her rakam yeniden üretilebilir.</p>
     <table class="olcum">
-      <thead><tr><th>Ölçüm</th><th class="s">Sonuç</th></tr></thead>
+      <thead><tr><th>Daha geniş ölçümler</th><th class="s">Sonuç</th></tr></thead>
       <tbody>
+        <tr><td>Hyperliquid ileri dönük pozisyonlar; BTC hareketi çıkarılmış, maliyet dahil <span class="m" style="color:var(--kursun)">n 12.053</span></td><td class="s m">−%0,02 ± 0,05</td></tr>
         <tr><td>Spot gerçek teklifli gölge işlemler <span class="m" style="color:var(--kursun)">n 14.267</span></td><td class="s m eksi">ortalama −%7,3</td></tr>
         <tr><td>Aynı ölçüm, yalnız 3000 $ ve üstü alımlar <span class="m" style="color:var(--kursun)">n 444</span></td><td class="s m eksi">yaklaşık −%1</td></tr>
-        <tr><td>Hyperliquid ileri dönük pozisyonlar; BTC hareketi çıkarılmış, maliyet dahil <span class="m" style="color:var(--kursun)">n 12.053</span></td><td class="s m">−%0,02 ± 0,05</td></tr>
-        <tr><td>Spot ana masa, 5–13 Kasım <span class="m" style="color:var(--kursun)">56 kapanış</span></td><td class="s m">+0,17 SOL · en iyi 3 hariç <span class="eksi">−0,31</span></td></tr>
-        <tr><td>Kaldıraç ana masa, 5–13 Kasım <span class="m" style="color:var(--kursun)">115 kapanış</span></td><td class="s m eksi">−4,13 $</td></tr>
-        <tr><td>Trader puanı 45'in altındaki spot girişleri <span class="m" style="color:var(--kursun)">n 90</span></td><td class="s m eksi">ortalama −%6,3 (eleniyor)</td></tr>
+        <tr><td>Kaldıraç çekirdeği, son 7 gün gölge; yön dengeli ortalama</td><td class="s m">+%0,10 · en iyi 3 coin hariç <span class="eksi">−%0,19</span></td></tr>
       </tbody>
     </table>
     <div class="dersler">
       <div><b>Geriye dönük veri yanıltır.</b><p>Trader'lar izlemeye alınmadan önceki pozisyonlarında +%0,34 görünüyor, alındıktan sonrakilerde −%0,02. Hayatta kalma yanlılığı.</p></div>
-      <div><b>Güzel sonuçtan şüphe et.</b><p>Hyperliquid arşivindeki tahmin piyasaları (0–1 fiyatlı sözleşmeler) ayıklanmadan aynı analiz +%1–18 "kazanç" gösteriyordu.</p></div>
-      <div><b>Hesap birimi önemli.</b><p>Spot kasa SOL cinsinden %9,5 arttı; SOL 104 $'dan 80 $'a düştüğü için dolar karşılığı %16 eridi.</p></div>
+      <div><b>Kazanç birkaç işlemden gelir.</b><p>Her ölçüme en iyi 3 token ya da coin çıkarılarak yeniden bakılır. Onlarsız eksiye dönen sonuç kanıt sayılmaz.</p></div>
+      <div><b>Ölçümün kendisi de yanılır.</b><p>28 Kasım'da gölge katmanında dört sapma düzeltildi: fiyat sıçraması, satılamayan token'ın kâr yazılması, eski makas, sayılmayan açık kollar.</p></div>
     </div>
   </div>
 </section>
 
-<section id="v3">
-  <div class="kap yan">
-    <div>
-      <p class="etiket">03 · v3'te ne değişti</p>
-      <h2>Yeni kâr kuralı yok. Daha az risk, daha çok ölçüm.</h2>
-      <ul class="duz">
-        <li><b>USDC kasa.</b> Spot alım USDC ile yapılır, satış USDC'ye döner; boşta duran para dolar kalır. Gerçek yürütme yolu da USDC'ye taşındı (zincirde henüz denenmedi).</li>
-        <li><b>Kanıta bağlı boyutlama.</b> Pilot ×0,5 · zayıf ×0,25 · aday ×0,75 · kanıtlı ×1,0; kasa zirveden %10 gerideyse ayrıca ×0,5.</li>
-        <li><b>Hızlı görme.</b> Kaldıraçta trader'ın işlemi herkese açık işlem akışından yaklaşık 1 saniyede görülür (önce 60 saniye).</li>
-        <li><b>Düzeltmeler.</b> Kaldıraç kapanışı pozisyon başına kilitlendi; ana masa artık ölçüm katmanını beklemeden karar verir.</li>
-        <li><b>Sade panel.</b> Her işlem üç sayıyla okunur: yatırılan, geri alınan, içeride. İzometrik piksel ofis emekli oldu; kodu ve görselleri arşivde.</li>
-        <li><b>Telegram.</b> 5 dakikada bir durum kartı, her alım ve satışın teknik ayrıntısı, gün sonu özeti; <code>/durum</code> <code>/kasa</code> <code>/bekci</code> <code>/dur</code> <code>/devam</code>.</li>
-      </ul>
+<section id="cepler">
+  <div class="kap">
+    <p class="etiket">02 · 28 Kasım güncellemesi</p>
+    <h2>Tek kural yerine cepler: küçük, ayrı ölçülen bahisler.</h2>
+    <p class="giris">Her strateji bir ceptir. Kendi giriş süzgeci, boyu, çıkış kuralı, zarar bütçesi ve bir <b>dönem anahtarı</b> vardır.
+      Anahtar gölge verisinden hesaplanır: son 7 günün ortalaması artıda ve en iyi 3 token ya da coin çıkarılınca hâlâ artıdaysa açılır.
+      Piyasa kötüyken cep küçülür ya da yalnız kâğıtta ölçülür; dönünce kendiliğinden büyür.</p>
+    <div class="kaydir">
+    <table class="cep">
+      <thead><tr><th>Cep</th><th>Giriş</th><th>Boy ve sınır</th><th>Çıkış</th></tr></thead>
+      <tbody>
+        <tr><td><i style="background:var(--spot)"></i>Spot çekirdek<span class="durum">anahtar kapalı · yarım boy</span></td><td>Trader'ın 3000 $ ve üstü ilk alımı · likidite 30 bin–1 M $ · puan ≥ 45 · trend yukarı · havuz ≥ 7 gün</td><td>kasanın %4'ü × kanıt × anahtar</td><td>stop −%40 · ana para 1,5x · kademe 3·6·12x · zirveden −%30 · 48 sa</td></tr>
+        <tr><td><i style="background:var(--spot)"></i>Spot koşucu<span class="durum">tohum boy</span></td><td>Çekirdeğin elediklerinden: piyasa değeri 150–500 bin $ · puan ≥ 60 · alım ≥ 100 $</td><td>%0,7 · en çok 3 açık · günde 3 · zarar bütçesi</td><td>ana para 2x'te yarım · kademe 4·8·16x · süreli kâr yok</td></tr>
+        <tr><td><i style="background:var(--kal)"></i>Kaldıraç çekirdek<span class="durum">anahtar kapalı · net yön ≤ 4</span></td><td>14 günde kopya getirisi %1'in üstünde olan trader'ların altcoin açılışları · 2x izole</td><td>en çok 15 pozisyon · net yön ≤ 8</td><td>trader kapatınca · azaltınca orantılı · fiyat −%15 stop · 48 sa</td></tr>
+        <tr><td><i style="background:var(--kal)"></i>Kaldıraç bant<span class="durum">yalnız gölgede</span></td><td>Getirisi eşiğin hemen altında (%0,5–1) kalan trader'lar</td><td>en çok 3 pozisyon · zarar bütçesi</td><td>çekirdekle aynı</td></tr>
+      </tbody>
+    </table>
     </div>
-    <div class="tg"><img src="img/telegram_kart_v3.png" alt="Telegram durum kartı: spot ve kaldıraç kasaları, açık ve kapanan işlemler" loading="lazy" width="1280" height="3036"></div>
+    <div class="dersler">
+      <div><b>Neden koşucu cebi?</b><p>Büyük alım kuralının evreninde 3x gören işlem neredeyse yok. Kazanç birkaç koşucudan gelmek zorunda; cep onları küçük boyla, bütçeli olarak dener.</p></div>
+      <div><b>Kanıta bağlı boy.</b><p>Pilot ×0,5 · zayıf ×0,25 · aday ×0,75 · kanıtlı ×1,0. Bot kendini durdurmaz, yalnız boyu ayarlar. Düşüş ölçümü para yatırma ve çekmeden etkilenmez.</p></div>
+      <div><b>Kâr kilidi ölçülüyor.</b><p>Kaldıraçta kârdaki pozisyonu kilitlemenin üç biçimi gölgede yan yana koşuyor. Sonuç gelmeden kurala dönüşmez.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="nasil">
+  <div class="kap">
+    <p class="etiket">03 · Nasıl çalışır</p>
+    <h2>İki masa, tek motor. Her kararın bir ölçümü var.</h2>
+    <div class="akis">
+      <div><small>1</small><b>Trader akışı</b>Solana zinciri ve Hyperliquid işlem akışı, yaklaşık 1 saniye</div>
+      <div><small>2</small><b>Süzgeç</b>İşlemin hangi cebe düştüğü ya da neden elendiği kaydedilir</div>
+      <div><small>3</small><b>Boy</b>Kasa payı × kanıt çarpanı × dönem anahtarı</div>
+      <div><small>4</small><b>Yürütme</b>Jupiter takası ya da Hyperliquid emri; sim ve gerçek aynı kural</div>
+      <div><small>5</small><b>Çıkış</b>Stop, ana para, kademe, ayna satış, süre</div>
+      <div><small>6</small><b>Ölçüm</b>Her sinyal gölgede birkaç kuralla ayrıca izlenir</div>
+    </div>
+    <div class="yan">
+      <ul class="duz">
+        <li><b>Panel.</b> Kasa eğrileri, açık ve kapanan işlemler; her işlemin fiyat yolu, giriş nedeni ve kendi çıkış kuralı.</li>
+        <li><b>Telegram.</b> Telefon ekranına göre çizilen durum kartı, her alım ve satışın teknik bülteni, gün sonu özeti, komutlar.</li>
+        <li><b>Gerçekçi simülasyon.</b> Gerçek Jupiter teklifleri, ölçülmüş kayma ve ücretler, hesap kirası, fonlama, likidasyon.</li>
+        <li><b>Motor durmaz.</b> Ayarlar saniyeler içinde uygulanır. Kod değişince gözetmen içe aktarma testi yapar; geçmezse eski motor çalışmaya devam eder.</li>
+        <li><b>Akşam kontrolü.</b> Tek betik iki masayı, kanıt kapısını, cepleri ve günlükteki uyarıları denetler.</li>
+        <li><b>Açık günlük.</b> 19 Ekim'den bugüne her değişiklik, yanlış teşhisler ve geri alınan kararlar dahil, <a href="https://github.com/ismailkaraabc/etre-trading-office/blob/main/docs/GELISIM_GUNLUGU.md">geliştirme günlüğünde</a>.</li>
+      </ul>
+      <div class="tg"><img src="img/telegram_kart_v4.png" alt="Telegram durum kartı: toplam, masalar, açık işlemler, son kapananlar" loading="lazy" width="920" height="1994"></div>
+    </div>
   </div>
 </section>
 
 <section id="tarihce">
   <div class="kap">
     <p class="etiket">04 · Tarihçe</p>
-    <h2>Beş kuşak. Her biri bir öncekinin hatasından doğdu.</h2>
-    <p class="giris">Eski sürümler depoda, <code>arsiv/</code> klasöründe duruyor. Günlük notlar: <a href="https://github.com/ismailkaraabc/etre-trading-office/blob/main/docs/GELISIM_GUNLUGU.md">geliştirme günlüğü</a>.</p>
+    <h2>Altı kuşak. Her biri bir öncekinin hatasından doğdu.</h2>
+    <p class="giris">Eski sürümler depoda, <code>arsiv/</code> klasöründe duruyor.</p>
     <div class="zaman">
-      <div><b>0 · fomo-bot</b><small>Ekim başı</small><p>Kâğıt üzerinde kopya simülatörü. "Kopyalasaydım ne olurdu?" sorusunu ölçmeyi öğrendik.</p></div>
-      <div><b>1 · FomoKiller</b><small>9–17 Ekim</small><p>Gerçek cüzdan, kadro, lab, Telegram. Gecikme ve kayma kâğıttaki kârı eritiyor.</p></div>
-      <div><b>2 · Etre v1</b><small>15–19 Ekim</small><p>Ayrı süreç olarak piksel ofis ve ajanlar. Ofis ve motor tek tasarımda olmalı.</p></div>
-      <div><b>3 · ETRE v2</b><small>19 Ekim – 13 Kasım</small><p>Sıfırdan yeniden yazım: spot ve kaldıraç tek motorda, izometrik ofis, ileri testler.</p></div>
-      <div><b>4 · ETRE v3</b><small>14 Kasım →</small><p>USDC kasa, kanıta bağlı boy, sade panel. Kâr kanıtı yokken küçük kal ve ölç.</p></div>
+      <div><b>0 · fomo-bot</b><small>Ekim başı</small><p>Kâğıt üzerinde kopya simülatörü. Ölçmeyi öğrendik.</p></div>
+      <div><b>1 · FomoKiller</b><small>9–17 Ekim</small><p>Gerçek cüzdan, kadro, lab. Gecikme ve kayma kâğıttaki kârı eritiyor.</p></div>
+      <div><b>2 · Etre v1</b><small>15–19 Ekim</small><p>Piksel ofis ve ajanlar. Ofis ve motor tek tasarımda olmalı.</p></div>
+      <div><b>3 · ETRE v2</b><small>19 Ekim – 13 Kasım</small><p>Sıfırdan yazım: spot ve kaldıraç tek motorda, ileri testler.</p></div>
+      <div><b>4 · ETRE v3</b><small>14 Kasım</small><p>Sade panel, kanıta bağlı boy. 15 Kasım'da gerçek para.</p></div>
+      <div><b>5 · Cepler</b><small>28 Kasım →</small><p>Strateji başına süzgeç, boy, çıkış, bütçe ve dönem anahtarı.</p></div>
     </div>
   </div>
 </section>
@@ -233,7 +275,7 @@ footer .kap{display:flex;gap:16px;flex-wrap:wrap;align-items:center;justify-cont
       <ol>
         <li>Windows 10/11 ve Python 3.12+ gerekir.</li>
         <li>Depoyu indir, sanal ortamı kur ve paketleri yükle.</li>
-        <li><code>settings.example.json</code> dosyasını <code>settings.json</code> olarak kopyala. Bütün API anahtarları isteğe bağlıdır; iki masa 200 $ simülasyon kasasıyla başlar.</li>
+        <li><code>settings.example.json</code> dosyasını <code>settings.json</code> olarak kopyala. Bütün API anahtarları isteğe bağlıdır; iki masa simülasyonda başlar.</li>
         <li>Testleri çalıştır, sonra uygulamayı aç. Panel <code>127.0.0.1:8800</code> adresinde açılır.</li>
       </ol>
       <p style="color:var(--kursun);font-size:14px">Cüzdan anahtarları Windows DPAPI ile şifrelenir, bu yüzden bot şimdilik yalnızca Windows'ta çalışır.
@@ -256,7 +298,7 @@ copy settings.example.json settings.json
 
 <footer>
   <div class="kap">
-    <span>etre v3 · GPL-3.0 · Finansal tavsiye değildir</span>
+    <span>etre · GPL-3.0 · Finansal tavsiye değildir · rakamlar 28 Kasım 2026</span>
     <span><a href="https://x.com/yavruetre_tr">𝕏 @yavruetre_tr</a> · <a href="https://github.com/ismailkaraabc/etre-trading-office">GitHub</a></span>
   </div>
 </footer>

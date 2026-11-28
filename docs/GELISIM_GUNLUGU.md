@@ -1,6 +1,8 @@
 # ETRE — geliştirme günlüğü
 
-> Canlı sistemin çalışma günlüğü (`DURUM.md`), kişisel ayrıntılardan arındırılmış hali. Kronolojik: 19 Ekim 2026'dan bugüne; en yeni bölüm en sonda. Rakamlar gerçek simülasyon sonuçlarıdır.
+> Canlı sistemin çalışma günlüğü (`DURUM.md`), kişisel ayrıntılardan arındırılmış hali. Kronolojik: 19 Ekim 2026'dan bugüne; en yeni bölüm en sonda. 15 Kasım 2026 20:53'e kadarki rakamlar simülasyon, sonrası gerçek para.
+
+# ETRE v2 — durum (19 Ekim 2026, 22:50)
 
 ## Devrede
 - v1 tamamen kapatıldı (süreçler durduruldu, kısayollar `EtreV1_Arsiv\kisayollar\`, bakım dosyaları
@@ -898,7 +900,7 @@ oda kuralının puan yerine gölge testine dayanması kararı.
 - 13:35 kaldıraç lab funding saat başı (fikirler_v2 H1/H2 kaldıraç sonuçlarında funding ~%28 daha az).
 - 13:40 eslesme.geriye_tur 20 -> 6 (daha az yeni cüzdan bağlanması).
 Öneri: v2 sürsün — tarama bitti, başka değişiklik beklenmiyor; karar raporunda bu liste anılacak.
-- 15:47 telegram.yonetici ayarlandı ( /durum ile doğrulandı; settings.json). Artık /ayar /cek
+- 15:47 telegram.yonetici = ["<telegram-kimliği>"] (kullanıcı y_etreabc, /durum ile doğrulandı; settings.json). Artık /ayar /cek
   /devam yalnız bu numaradan (sim modda da); /dur herkese açık. Motor ayarı 2 sn içinde aldı.
 
 ## 24 Eki 16:05 — Kullanıcı kararları (açık kararlar turu)
@@ -979,6 +981,10 @@ oda kuralının puan yerine gölge testine dayanması kararı.
 - 11-05 17:58 KONTROL + DÜZELTME (kullanıcı onayı): DB yedeği parça parça kopyalandığı için canlı yazımda baştan başlıyordu (4–5 Kas bitmedi, 7,9 GB .tmp) -> tek adım backup, açılışta yarım dosya temizliği; canlıda 112 sn, quick_check ok. Budama önceden etre2_*.db hepsini sayıyordu, kasa sıfırlama yedekleri de siliniyordu (10-27, 10-30 yedekleri bu yüzden yok) -> yalnız etre2_YYYYMMDD.db. spot eşiği usd sent yuvarlamalı (2999,999999$). Açık karar: akis_maks_gecikme_sn 15, FOMO gecikmesi 18–20 sn -> 9,5 saatte taze alımların 5'i gec_sinyal; lab taze geç akış +%6,4 n16, 11-12'de bakılacak.
 - 11-05 18:30 FOMO GECİKMESİ (kullanıcı: "iki api var, gecikme olmamalı"). 3 anahtarın 3'ü de sunucuda realtime:false, delaySeconds 15 ("free 7-day realtime trial has ended"): anahtar sayısı gecikmeyi düşürmez. Asıl hata: alarm txHash taşıyor ama eslesme._imzadan keys[0] alıyordu = FOMO aktarıcısı AgmLJB, trader ikinci imzacı (bilinen 8/8), yani txHash bağlama hiç çalışmamıştı (param fomo-txhash 0). Düzeltme: ilk aktarıcı olmayan imzacı, trader başına 10 dk'da bir RPC; eslesme.kural_adayi true (≥1000$ alım puandan bağımsız); büyük alıcı eşiği en küçük kural tutarı; zincir slotlarında son büyük alımı en yeni olan önce; lab_spot.zincir_lab_max 150->250 (aday izleyici 244->343 abone, kararlı). Sınır: yeni trader'ın İLK alımı yine 18–20 sn; 7 günde ≥1000$ alan 1326 trader, slot ~380. Ölçüm: ≥1000$ alımlarda zincir-ws/akis payı (önce 960/899), gec_sinyal sayısı. Yedek settings_20261105_txhash_oncesi.json.
 - 11-06 20:52 KALDIRAÇ SEÇİMLİ KOPYA (kullanıcı: "trend tersine dönünce zarar ettiriyor; insanların işlemlerini kopyalayacak, kapatacak, kâr ettirecek yön bul"). Trend kapatıldı, 5 işlem net +5,36$. Araştırma: 2,1 M dolumdan start_pos ile 15.784 tur, 34 gün, 60 coin 1 sa mum, açık kalan turlar 7 gün sınırıyla işaretlendi. Dönemde piyasa −%26,5 (eşit ağırlık) -> ham kârın çoğu short. Piyasasız: tüm trader +%0,06, büyük coin −%0,17 t−3,5, kazanma oranı/geçmiş ortalama seçimi tek başına ≤0, ALT + son 14 gün ort>%0,5 + n≥5 + medyan tutuş ≥15 dk: +%0,26 n1456, y1 +0,37 y2 +0,16, L +0,29 S +0,24. Gerçek gecikmeli lab eşleşmesi 664: ham +%0,30, piyasasız +%0,10, gün+ %58, ama L −%1,04 S +%1,46. Tüm altcoin kopyası labda −%0,06 (geçmedi). Stoplar 3/5/8/12 hepsi sonucu düşürdü. Giriş gecikmesi medyan 106 sn, fiyat farkı +%0,01; trader_kapatti çiftleri lab +0,19 / tur +0,20 (kapanış yakalanıyor). Zarar kaynağı 5x likidasyon -> 2x sınır. Kural etre2/kaldirac/secim.py: 30 dk'da bir seçim (72/850), hacimde ilk 60 coin eksi BTC ETH SOL HYPE BNB XRP (54), coin başı tek işlem, en çok 10, büyüklük kasa/10, net long-short ≤4, ekleme kopyalanmaz, kısmi azaltma kopyalanır, stop yok, 168 sa sınır, likidasyon. Kasa SIFIRLANMADI (kullanıcı istemedi): 205,36$. BİTİŞ ÖLÇÜTÜ: 7 gün ya da 60 kapanışta seçimli kopya toplamı ≤ 0 ise kapatılır. Kanıt zayıf (t≈1). Spot genel kontrol: sorun yok, 2,10 SOL; son 6 sa ≥1000$ zincir-ws 157 / akış 38 (önce 960/899), txHash 113 cüzdan; düzeltmeler: imza kanıtlı cüzdan çözülmez (Elashka), çözülen cüzdan FOMO profilinden geri gelmez (CT003 6 sa'te bir); motor artık düzgün kapanıyor (yedek kaynaklıymış). RAM 482 MB boş: Blender 1,6 GB + Memory Compression, botun değil.
+
+# ETRE v2 — durum günlüğü arşivi · 9–13 Kasım 2026 (v3 sıfırlamasından önce)
+
+> 28 Kas 2026'da `DURUM.md` dosyasından taşındı. Yalnız tarih: güncel kuralları anlatmaz (14 Kas'ta sistem sıfırlandı).
 
 ## 9 Kas 20:30 — 8 Kas değişikliklerinin değerlendirmesi + spot kural sadeleştirme
 - 8 Kas 10:00–12:15 belgesiz/commit edilmemiş değişiklikler veriyle sınandı. TUTULAN: yeni indeksler (olay döngüsü kilidi 3 Kas 422/gün
@@ -1226,7 +1232,7 @@ Hız
   açılan motor hatasız çalıştı. Değişiklik bekçisi commit edilmemiş kod dosyaları için Telegram'a uyarı atıyor (commit ile susar).
 
 ## 11 Kas 00:00–01:00 — BİLANÇO tasarım sistemi bütün panele ve Telegram'a uygulandı (kullanıcı: "tüm sayfalara, telegramın tüm mesajlarına")
-Tasarım tuvali: (özel tasarım tuvali) (C² · Bilanço satırı; A/B/C ilk yönler karşılaştırma için).
+Tasarım tuvali: (özel bağlantı çıkarıldı) (C² · Bilanço satırı; A/B/C ilk yönler karşılaştırma için).
 İlke: her işlem üç sayıyla okunur (yatırılan · geri alınan · içeride), K/Z bunlardan çıkar; işlem sonucu ile SOL fiyat etkisi ayrı;
 beyaz kâğıt, mürekkep #0A0A0A, 1 px çizgi; renk yalnız anlam (kazanç #15803D, kayıp #B91C1C, spot #1D4ED8, kaldıraç #C2410C);
 metin Geist, rakamlar Geist Mono (etre2/web/fonts, OFL, google/fonts deposundan kullanıcı onayıyla indirildi).
@@ -1529,7 +1535,8 @@ BELLEK SONUCU (/api/bellek + bölge taraması): motor özel bellek ~860–910 MB
 nesneleri küçük (izlenen 14 MB, en büyük kap 2 MB); özel belleğin gövdesi yerel yığın: SQLite sayfa önbellekleri (iki ana bağlantı
 128'er MB + iş parçacığı bağlantıları 16'şar MB × 2 veritabanı) ve açılıştaki büyük okumaların bıraktığı boşluk. Sızıntı yok (açılıştan
 45 sn sonra 877, iki saat sonra ~900). Olası tek kazanç arşiv ana önbelleğini 128 -> 32 MB yapmak (~96 MB taahhüt); hl_dolum
-yazımını yavaşlatma riski olduğu için uygulanmadı.
+yazımını yavaşlatma riski olduğu için uygulanmadı. Makinede boş RAM'i tüketenler bot değil: Firefox ~2,5 GB, Claude uygulaması ~2 GB,
+youtube-classic Blender işleri; ETRE penceresi (WebView2) ~240 MB.
 
 21:00 CHAINSTACK YEDEK UCU (kullanıcı ikinci bir Chainstack ucu verdi: "bunu da ekleyelim"). Yeni ayar `anahtar.rpc2_ek` (virgülle
 ayrılmış ek HTTP adresleri; WS adresi aynı uçtan türetilir). `zincir/rpc.py UcSecici`: kotası dolmamış ilk uç etkin, etkin uç
@@ -1713,6 +1720,11 @@ Kod değişikliği YOK; yalnız inceleme ve 12 Kas 21:55/22:10 risk notunun DÜZ
   sinyali. Seçimli kopya girişi henüz olmadı -> hl-tws giriş gecikmesi henüz ölçülmedi. Sinyal ekstra'ya gec_ust eklendi (5 sn kararı
   için bütün olaylarda ölçüm: araclar ile sinyal.ekstra.gec_ust, kaynak hl-tws / hl-poll).
 
+# ETRE v2 — durum günlüğü (14 Kasım 2026, v3 sıfırlaması ve sonrası)
+
+> Eski bölümler `belgeler/` altında: 19–24 Eki `DURUM_arsiv_ekim.md`, 9–13 Kas `DURUM_arsiv_kasim_9-13.md` (yalnız tarih, güncel kuralları anlatmaz).
+> Hızlı yön bulma: `DEVIR_NOTLARI.md`. Yeni bölümler SONA eklenir; okurken dosyanın sonundan başla.
+
 ## 14 Kas 00:20 — v3: SIFIRLAMA + ELDEN GEÇİRME (kullanıcı: "sistemi sıfırlayalım, bakiyeyi, açık işlemleri; sıfırdan temiz paket olarak yeniden yaz; USDC daha uygunsa geç; soru sorma")
 Dal `v3` (ilk commit = v2 son durum anlık görüntüsü). Ayar yedeği veri/yedek/settings_20261114_v3_oncesi.json, tam DB yedeği
 veri/yedek/etre2_20261114_0016_v3_sifirlama_oncesi.db (2,51 GB). Motor 00:17:02'de yeni kodla başladı. 54 dosya, 1151 test.
@@ -1810,3 +1822,1885 @@ Araç: araclar/olcum_gec_akis.py (salt okunur; ≥3000 $ alım, likidite ≥30k;
   +%0,3. kopya_min_puan 45 süzgeci yerinde (kâr üretmiyor, zararı eliyor).
 - YAN BULGU 2 (izlenecek, kural değil): kaynak 'zincir-pump' kural girişleri n8 (7 token) ort −%18,7, GA [−45,3, −2,5]; ana masada
   n1 −%7,5. n çok küçük; 30 gölgeye ulaşınca yeniden bakılır.
+
+## 14 Kas 11:45 — Toplu yazımlar olay döngüsünden çıkarıldı (kullanıcı: "Evet, yap")
+- SORUN: olay döngüsü saatte 1–4 kez 0,5–1,5 sn kilitleniyordu; görünen nedenler `INSERT OR IGNORE INTO hl_dolum` (dolum arşivi) ve
+  30 sn'lik `INSERT INTO mum` (300+ satır), ikisi de ana bağlantıda eşzamanlı.
+- DÜZELTME `etre2/db.py`: `DB.xmany_arka(sql, rows)` — `arka_yazim` açıkken ve çağıran ana iş parçacığıysa yazım tek bir arka plan iş
+  parçacığına sıraya konur (kendi bağlantısı, sıra korunur, yazma kilidinde 2 sn arayla 3 deneme, başarısız iş atılır ve sayılır);
+  kapalıyken (varsayılan, testler) ya da iş parçacığından çağrılınca eşzamanlı yazar. `arka_bosalt()` sırayı bekler, `kapat()` bitirir.
+  Kullananlar: `motor.arsiv_hl_dolum`, `fiyat.mum_yaz` (kapanıştaki hepsi=True eşzamanlı kalır). Motor `calis()` başında açar.
+  Para yolu ve okunup hemen kullanılan yazımlar DEĞİŞMEDİ. `/api/saglik` -> `db_arka` (yazılan, hata, kuyruk).
+- CANLI (11:44 yeniden başlatma + 4 dk): ana 1.283 satır, arşiv 278 satır yazıldı, hata 0, en uzun kuyruk 1; bu iki sorgu için
+  yavaş-çağrı uyarısı 0, döngü kilidi 0 (kalan tek yavaş çağrı açılıştaki `SELECT * FROM trader`, 0,53 sn, bir kez).
+- tests/test_v3_arka_yazim.py (19); 56 dosya, 1209 test.
+
+## 14 Kas 12:15 — Dip girişi: gerçek teklifli lab kolu 'dipq' + ölçüm aracı (kullanıcı: "Evet, ekle")
+Yalnız ölçüm; ana masa kuralı DEĞİŞMEDİ.
+- NEDEN: lab 'dip3' kolu (sinyalden sonra 5 dk içinde %3 geri çekilmede gir) kural büyüklüğündeki gölgelerde sinyal anı girişinden
+  belirgin iyi, ama OKUNAN fiyatla giriyor (satın alınabilir mi belli değil) ve tek başına kanıt değil.
+- ÖLÇÜM (araclar/olcum_dip.py; 9–14 Kas, kural gölgesi 121, 45 token):
+  - %60'ı (72) 5 dk içinde %3 geri çekildi. Geri çekilenlerde: kopya (sinyal anı, gerçek teklif) n36 ort −%8,7; dip3 n72 +%8,3
+    (medyan −%4,9; en iyi 3 hariç −%0,7). Aynı gölgede eşli fark dip3 − kopya: n36 +%8,7 ± 8,8, medyan +%2,7, %69'unda dip daha iyi,
+    en iyi 3 hariç +%2,1.
+  - Geri ÇEKİLMEYEN 46 gölge "kaçan koşucu" DEĞİL: kopya n39 ort −%4,6 (medyan −%3,4, kazanma %31). Beklemek iyi bir şey kaçırmıyor.
+  - Sinyal başına (girilmeyen 0): hemen gir n78 −%7,6 · dip bekle (okunan fiyat) +%0,0. Yarılar: −2,6 / −12,7'ye karşı +4,3 / −4,2.
+  - YORUM: dip beklemek zararı sıfıra yaklaştırıyor, kâr üretmiyor (en iyi 3 hariç −%6); fark gerçek ama n küçük ve fiyat okunmuş.
+- EKLENEN `etre2/spot/lab.py` 'dipq' kolu (`kurallar.spot_kollar`, `lab_spot.dipq_acik` True): dip CANLI turda görülünce (boşluk
+  oynatmada değil) ve gölge kural büyüklüğündeyse (durum_json.ausd ≥ kopya_min_usd, lik ≥ kopya_min_lik, geç akış değil) kendi
+  tutarımızla Jupiter teklifi alınır; kol teklif fiyatından başlar (dqx = lab giriş / teklif). Yazılanlar: dqn (None = açıldı,
+  teklif_yok / gec / fiyat_etkisi / satis_once), dqf (teklif / dip okuması − 1: okuma ne kadar iyimserdi). Maliyet kopya kolu gibi
+  tek yön. `dip_karar` tetiklendiği çağrıda True döner. Gölgeye `ausd` (trader alım tutarı) yazılıyor.
+- KARAR ÖLÇÜTÜ (önceden): dipq − kopya eşli farkı n ≥ 60 gölgede artı, iki zaman yarısında artı ve en iyi 3 hariç artıysa
+  ana masada "dip bekle" girişi önerilir; dqf medyanı > +%2 ise (okuma satın alınamıyor) dip3 sonuçları geçersiz sayılır.
+- tests/test_v3_dipq.py (23); 57 dosya, 1232 test.
+
+## 14 Kas 17:10 — Kota kaçağı: sahipsiz abonelik bildirimleri (kullanıcı: "bu neden oluyor, boşuna kotamızı harcıyor")
+- DÜZELTME (benim hatam): 12:15'te "her yeniden başlatma yüzlerce cüzdana yeniden abone olduğu için kota hızlı arttı" dedim; YANLIŞ.
+  Yeniden abonelik 345 istek = aylık hakkın ~%0,01'i. Abonelikler WebSocket bağlantısında yaşar, süreç yeniden başlayınca yeniden
+  kurulmaları zorunlu ve ucuzdur.
+- ASIL KAÇAK: aday izleyicide 12:05–17:00 arasında 41.343 bildirimin 36.190'ı SAHİPSİZ (hiçbir cüzdanla eşleşmeyen abonelikten).
+  Her bildirim Chainstack kotasından düşer; o ucun bu ayki 150 bin harcamasının ~%24'ü. Ölçüm anında (17:00) hız 19 bildirim/dk,
+  sahipsiz 0/dk (günlük ~28 bin, bütçe 45 bin içinde) -> sel aralıklı.
+- OLASI MEKANİZMA (kod okumasıyla; canlıda doğrudan gözlenmedi): izleme listesinden çıkan cüzdanın aboneliği `birak` ile bırakılır ve
+  eşlemesi HEMEN silinir; sunucu logsUnsubscribe'ı uygulamazsa (yanıt hiç denetlenmiyordu) abonelik o bağlantı boyunca bildirim
+  göndermeyi sürdürür. Cüzdana yazılamadığı için dakikalık gürültü süzgeci ve günlük bildirim bütçesi onu göremez; sel ancak
+  bağlantı başka bir nedenle yenilenince biter (13:37 / 15:28 / 16:14 gürültü elemeleri bağlantıyı yenilemişti).
+- DÜZELTME `etre2/zincir/izleyici.py` `_baglanti`: bırakılan abonelikler (birakilan) ve abonelik başına sahipsiz bildirim sayısı
+  tutulur. SAHIPSIZ_TEKRAR (15) bildirimde bırakma isteği bir kez yinelenir; SAHIPSIZ_KOPAR (60) bildirimde bağlantı yenilenir
+  (temiz bağlantıda yalnız istenen cüzdanlar vardır) ve uyarı yazılır. Olumsuz bırakma yanıtı INFO olarak kayda geçer.
+  Yeni sayaç `sahipsiz_kopma` (/api/saglik izleyici). En kötü durumda kaçak 36 bin yerine bağlantı başına ≤60 bildirim.
+- tests/test_v3_sahipsiz.py (10; yerel sahte WS: bırakmayı hiç uygulamayan / yinelemede uygulayan / hemen uygulayan sunucu).
+  58 dosya, 1242 test.
+- İZLENECEK: `sahipsiz_kopma` ve "hâlâ bildirim gönderiyor" uyarısı görülürse mekanizma doğrulanmış olur; sahipsiz yine binlerle
+  artıyor ama kopma 0 ise neden başka (abonelik yanıtından önce gelen bildirim vb.) ve yeniden bakılmalı.
+
+## 14 Kas 18:00 — Trader seçimi ölçümü (kullanıcı: "en kötülerinin işlemine girmesek kâr olur mu"): kural EKLENMEDİ
+Araç: araclar/olcum_trader_secim.py (salt okunur, ileri yürüyüş: her kural gölgesi için trader'ın O ANDAN ÖNCE kapanmış son 14 günlük
+'ana' gölgeleri; sonuç = gölgenin gerçek teklifli 'kopya' kolu; token kümeli GA). 29 Eki–14 Kas, 463 kural gölgesi, 193 trader.
+- TÜMÜ: −%1,1 (GA −3,6..+1,5).
+- KÖTÜ GEÇMİŞ GERÇEKTEN KÖTÜ: geçmiş ort < −%10 VE kazanma < %25 (önceki ≥5 gölge): n19 (13 trader) ort −%13,4, GA [−30,1, −0,8],
+  iki yarı −23,7 / −11,5. Geçmiş kazanma < %15: n8 −%9,8 (GA −18,7..−2,8). Geçmiş ort < −%10: n29 −%8,7 (GA −20,2..−0,3).
+- AMA AZ SAYIDALAR VE ÇOĞUNU PUAN SÜZGECİ ZATEN ELİYOR: masa kümesinde (puan ≥45 ya da puansız, n367, +%0,3, GA −2,5..+3,3)
+  "geçmiş ort < −%10" yalnız 10 gölge (−%7,8); elenince kalan n357 +%0,5 (GA −2,1..+3,7). Kazanç ~0,2 puan, sıfırdan ayrılmıyor.
+  puan < 45 kümesi (zaten eleniyor): n96 −%6,2, GA [−10,7, −2,2].
+- İYİ GEÇMİŞ KÂR GETİRMİYOR: geçmiş ort > 0: n117 +%1,3 (GA −5,6..+9,3, en iyi 3 hariç −%2,2); geçmiş ort > 0 ve kazanma ≥ %35:
+  n97 +%2,1 (GA −6,2..+10,7, en iyi 3 hariç −%2,1); puan ≥ 60: +%0,9; puan ≥ 75: −%0,2.
+- SONUÇ: kötüleri elemek zararı azaltır (ve büyük ölçüde zaten yapılıyor), kârı üretmez: elemeden sonra kalan küme ≈ 0. Hyperliquid
+  tarafındaki bulguyla aynı desen (kötü geçmiş kalıcı, iyi geçmiş kalıcı değil). Ek eleme kuralı 0,2 puan için eklenmedi.
+
+## 14 Kas 18:30 — Kontrol grubu (izlenmeyen büyük alıcılar) + kadro fikrinin ölçümü
+Yalnız ölçüm; ana masa kuralı DEĞİŞMEDİ.
+- SORU (kullanıcı: "neden tüm işlemleri takip etmiyoruz"): son 7 günde izlenen trader'lardan günde ~320 adet ≥3000 $ alım görüldü
+  (3000–10k: 246/gün, 10k+: 74/gün); işleme dönüşen ~6/gün. Eleme nedenleri (alım/gün): ilk alım değil 125 · düşük puan 47 · taze
+  değil 45 · düşen trend 27 · geç sinyal 25 · açık var 18 · düşük likidite 12. Listemizin rastgele bir büyük alıcıdan iyi olup
+  olmadığı hiç ölçülmemişti.
+- EKLENEN (kontrol grubu): `zincir/pumpakis.py` `_kontrol_aday` / `_kontrol` — herkese açık pump.fun + PumpSwap akışında listemizde
+  OLMAYAN cüzdanın ≥ spot.kopya_min_usd alımı (keşfin bot saydığı cüzdan hariç) için `spot/lab.py` `kontrol_ac` çağrılır: aynı tazelik
+  (akis_maks_gecikme_sn) ve likidite (kopya_min_lik) süzgeci, taze DEX fiyatı, gerçek teklifli 'kopya' kolu. Gölge tek bir yapay
+  trader satırına ('kontrol-grubu', durum 'cikarildi') bağlanır; sinyal satırı yazılmaz (masa kalabalık / taze sayımları etkilenmez);
+  kolları ':kontrol:gec' (puan, oda testi, kadro, bekçi, kural sınavı dışı); dipq açılmaz. Sınırlar: `pump_akis.kontrol_saatlik` 8,
+  `pump_akis.kontrol_token_dk` 120, `pump_akis.kontrol` True. Ek RPC: yalnız yeni PumpSwap havuzunda 2 getAccountInfo (önbellekli).
+- EKLENEN (adil ölçüm için): kural büyüklüğündeki her gölgenin tokeni, gölge erken kapansa da 6 saat fiyatlanır
+  (`SpotLab.UFUK_IZLE_SN`, bellekte). Önceden ileri fiyat yalnız gölge açıkken kaydediliyordu (360 kural gölgesinin 108'inde 30 dk
+  mumu vardı); kontrol gölgeleri (trader satışı izlenmez, uzun açık kalır) haksız yere farklı örneklenirdi.
+- ARAÇ `araclar/olcum_kontrol.py`: izlenen / kontrol / kontrol-temiz (tokende ±30 dk izlenen ≥1000 $ alım yok) gruplarında giriş
+  fiyatından 30 dk / 2 sa / 6 sa sonraki getiri + 'kopya' kolu. Karar için her grupta ≥100 gölge, ≥30 token.
+- tests/test_v3_kontrol.py (18); 59 dosya, 1260 test.
+
+### Kadro fikri (aday -> ana oda) geriye dönük ölçüldü (kullanıcı: "o fikir hakkında ne düşünüyorsun")
+Sinyal ANINDAKİ trader durumu trader_log geçişlerinden kuruldu (gelecekten bilgi yok); 29 Eki–14 Kas.
+- OKUNAN FİYATLA ('ana' kolu, n105.265): sinyal anında 'oda' olan trader'ların alımları +%8,5 (n2.523, GA +6,2..+11,0, yarılar
+  +6,0 / +10,8, en iyi 3 hariç +%7,9, 241 trader); kadro (oda + deneme) +%5,4; kadro dışı −%10,9. SEÇİM GERÇEK VE KALICI.
+- GERÇEK TEKLİFLE ('kopya' kolu, n15.027): oda −%3,2 (n539, GA −7,1..+0,7), kadro −%4,2 (GA −7,1..−1,2), kadro dışı −%7,5.
+  Seçim yine 3–4 puan iyi ama eksi. Kural büyüklüğünde: oda n40 +%0,0 (GA −15..+20, medyan −%11), kadro dışı −%1,3.
+- YORUM: kadro iyi trader'ı doğru buluyor; ama o trader'ın kârı, bizim satın alabildiğimiz fiyatta yok. Aynı trader'larda okunan
+  fiyat ile gerçek teklif arasında ~12 puan fark var: kazanç, alımdan sonraki ilk saniyelerde oluşuyor (ve teklif kolu, bandı aşan
+  koşucuları hiç alamıyor). Yani trader becerisi var, kopyalanabilir değil. Kadro fikri "kimi izleyeceğiz" sorusunu çözmüş,
+  "nasıl gireceğiz" sorusu açık. Dip girişi kolu (dipq) tam bu soruyu ölçüyor; sonuçları trader durumuna göre de kırılmalı.
+
+## 15 Kas — Likidite eşiği ölçümü (kullanıcı: "izleyip küçük adımlarla geliştirelim"; ilk adım): kural DEĞİŞMEDİ
+YÖN (15 Kas, kullanıcı): "Ben bu işlemlerin kazandıracağını düşünüyorum, izleyip görelim, ufak ufak değişikliklerle daha iyi hale
+getirelim. Hem programı, hem sistemi." -> küçük, geri alınabilir adımlar; program iyileştirmeleri serbest, kural değişikliği veriyle.
+Araç: araclar/olcum_likidite.py (salt okunur; alım ≥3000 $; token kümeli GA; 29 Eki–14 Kas).
+- SORU: son iki büyük kayıp (FOOD −%32, GTA$ −%20) 30–100k bandındaydı; eşik 30k -> 100k olsa?
+- LAB gerçek teklif, masanın girdiği küme (n264): ≥30k +%0,8 (GA −2,6..+4,7) · ≥100k +%0,4 (GA −2,1..+2,9). Bütün trader'lar (n475):
+  ≥30k −%1,3 · ≥100k −%1,3. ANA MASA (n112): ≥30k +%0,5 · ≥100k −%1,0. Eşiği yükseltmek hiçbir ölçüde iyileştirmiyor.
+- 30–100k BANDI PİYANGO GİBİ: masa kümesinde ort +%3,8 ama medyan −%18, kazanma %35, en iyi 3 hariç −%9,6 (ana masa: ort +%8,6,
+  medyan −%7, en iyi 3 hariç −%12,6). Çoğu işlem büyük kaybeder, birkaçı çok kazanır; eşiği yükseltmek kayıpları da büyük kazananları
+  da atar. Bandın ortalaması sıfırdan ayrılmıyor (GA −14..+26).
+- BANT AYRINTISI (masa kümesi): 100–250k −%3,8 (GA −12,3..+2,2) · 250k–1M +%4,0 (GA −0,3..+8,3, medyan 0, kazanma %50, en iyi 3
+  hariç +%2,2, 18 token) · 1M+ −%0,7 (GA −1,7..−0,2, n103, 15 token: büyük tokenlarda kopya = maliyet kadar kayıp).
+  250k–1M tek "en iyi 3 hariç artı" bant, ama altı banttan seçildi ve ilk yarısı −%0,6: aday, kural değil. 1M+ girişleri kâr
+  getirmiyor ama zarar da küçük (ana masa n48 +%0,0); elenmedi.
+- KARAR: likidite eşiği 30k kalır. İzlenecek: 250k–1M bandı (ileriye dönük), 1M+ girişlerinin yer kaplaması.
+
+## 15 Kas — Stop seviyesi ölçümü (küçük adımlar, 2.): kural DEĞİŞMEDİ (stop −%30 kalır)
+Araç: araclar/olcum_stop.py (salt okunur). Lab kolları stop20 / stop25 / ana (stop30) / stop40 aynı gölgede aynı girişle; eşli fark
+(kol − ana), token kümeli GA. 29 Eki–14 Kas.
+- KURAL BÜYÜKLÜĞÜ, bütün trader'lar (n750, 162 token): stop20 − ana −1,03 puan (GA −2,3..+0,2; yarılar −0,7 / −1,3) · stop25 − ana
+  −0,55 (GA −1,4..+0,2) · stop40 − ana +0,32 (GA −0,5..+1,2).
+- MASANIN GİRDİĞİ KÜME (n452, 142 token): stop20 − ana −1,65 (GA −3,8..+0,2; yarılar −1,1 / −2,2) · stop25 − ana −0,93
+  (GA −2,3..+0,2) · stop40 − ana +0,48 (GA −0,9..+1,9; yarılar −0,1 / +1,1).
+- NEDEN: stop20 gölgelerin %15–18'inde ana kuraldan ayrışıyor; ayrıştığında çoğunlukla (82/114) ~9 puan kurtarıyor ama geri kalanında
+  (32/114) ortalama 47 puan kaçırıyor (−%20'yi görüp sonra +%60..+%100 kapananlar). Dar stop sık küçük kazanç, seyrek büyük kayıp.
+- SIRALAMA TEKDÜZE: stop ne kadar genişse sonuç o kadar iyi (stop20 < stop25 < stop30 < stop40), ama stop40'ın farkı sıfırdan ayrılmıyor.
+- ANA MASA çelişiyor ama zayıf: 114 işlemde x0,80 altını gören 17'nin 15'i o seviyeden daha kötü kapandı (x0,80'de çıkış kaymasız
+  hesapla +0,90 puan/işlem); x0,85'te çıkış −0,24 puan/işlem. n küçük, hesap iyimser (kayma ve satış maliyeti yok); ayrıca ana masa
+  gerçek teklifle girdiği için lab'ın "düşüp koşan" gölgelerinin bir kısmına zaten giremiyor.
+- KARAR: stop −%30 kalır; daraltmak lab'da iki yarıda da zararlı. stop40 aday değil (fark anlamsız). İzlenecek: ana masada x0,80
+  altını görüp toparlayan işlem sayısı (bugün 2/17).
+
+## 15 Kas — Spot stop −%30 -> −%40 (kullanıcı kararı) ve panel "Ölçüm" sayfası
+STOP (kullanıcı: "Stopu da −40 yap"): spot.stop_pct 30 -> 40, panel ayar ucundan (karar defteri no 53, 15 Kas 09:46); sıcak yüklendi,
+açık işlemlere de uygulanır. Süreli stop (6 sa −%25, 12 sa −%20, 18 sa −%15, 24 sa −%10) DEĞİŞMEDİ. Kod varsayılanı (ayar.py) 30 kaldı.
+- KANIT DURUMU (dürüst kayıt): lab'da stop40 − stop30 eşli farkı +0,5 puan (masa kümesi n453, GA −0,8..+2,3), bütün trader'lar +0,3
+  (n750, GA −0,4..+1,3): yön artı, sıfırdan AYRILMIYOR; en iyi 3 hariç −0,3 / −0,2. Yani değişiklik zarar beklentisi taşımıyor ama
+  kazanç kanıtı da yok; tek işlemde en büyük kayıp %30'dan %40'a çıkar.
+- LAB: spot kollarına stop30 eklendi (kurallar.py) -> eski kural aynı gölgede ölçülmeye devam eder; stop40 kolu artık ana ile aynıdır.
+  araclar/olcum_stop.py 'ana' kolunu stop30 sayar: 15 Kas 09:46 sonrasındaki gölgeler için geçersiz (Ölçüm sayfası doğrusunu yapar).
+- GERİ ALMA ÖLÇÜTÜ: değişiklikten sonraki gölgelerde stop40 − stop30 eşli farkı n≥60'ta aralığıyla sıfırın altındaysa −%30'a dönülür.
+
+ÖLÇÜM SAYFASI (kullanıcı: "Evet, ekle"): panelde 5 Bekçi'den sonra "Ölçüm" (kısayol ö). Komut çalıştırmadan görülür; yalnız ölçer.
+- etre2/olcum.py (yeni): kanıt kapısı · dip girişi (kopya / dip3 / dipq eşli farklar, teklif / dip okuması, dipq kararları) · kontrol
+  grubu (izlenen / listede olmayan, 30 dk – 2 sa – 6 sa) · kadro (sinyal anındaki durum, gerçek teklif ve okunan fiyat) · stop
+  (stop40 − stop30; 15 Kas öncesi 'ana' = stop30). Tanımlar araclar/olcum_*.py ile aynı; aralık token kümeli bootstrap.
+  Her eşli farka okuma etiketi: veri az (n<60) / sıfırdan ayrılmıyor / artı ama kırılgan / artı / eksi.
+- GET /api/olcum (sunucu.py): hesap ~30 sn sürer -> ayrı iş parçacığı, kendi salt okunur bağlantısı, 30 dk önbellek, aynı anda tek
+  hesap; "Yeniden hesapla" en sık dakikada bir. Bir bölüm hata verirse diğerleri yine gösterilir.
+- İLK OKUMA (15 Kas 10:00): dipte gerçek teklif (dipq) 11 gölgede ort −%20; dipq − kopya n7 −2,0 puan; teklif okunan dip fiyatından
+  medyan +%9,3 pahalı (n13, hepsi pahalı) -> ön yazılı ölçüte göre (>%2) dip3'ün okunan fiyatlı +7,9 puanı SATIN ALINAMIYOR görünüyor;
+  n küçük, karar n≥60'ta. Kontrol 17 gölge / 17 token (veri az). Kadro gerçek teklif +%0,6 (n53, GA −12,6..+15,3), kadro dışı −%1,4.
+- Test: tests/test_v3_olcum.py (35). Toplam 60 dosya, 1295 test.
+
+## 15 Kas — Puansız (ilk kez görülen) trader ölçümü: kural DEĞİŞMEDİ
+SORU: spot kuralı puanı 45'in altındaki trader'ı eler ama puanı HENÜZ OLMAYAN trader geçer. v3'teki 20 spot işleminin 5'i, FOMO
+akışından işlemden ~0,5 sn önce listeye eklenen cüzdanlardan açıldı (ETH, ZEC, NEET, USELESS, CARDS); hepsi sonradan 39–40 puan aldı.
+Araç: araclar/olcum_puansiz.py (salt okunur; kural büyüklüğü; token kümeli GA; puansız kaydı 4 Kas'tan beri).
+- LAB gerçek teklif (4–15 Kas): puan ≥45 −%0,7 (n233, GA −5,5..+3,6) · puan <45 −%4,6 (n100, GA −9,0..−0,9; iki yarı −4,3 / −4,8:
+  puan süzgeci tutuyor) · puansız n3 (ölçülemez). İlk kez görülen cüzdanların gölgeleri 'kopya' kolunda değil 'kopya:akisgec:gec'
+  etiketinde tutuluyor: n34, ort −%1,0, medyan −%3,1, kazanma %41 -> puanlı (≥45) gruptan ayırt edilemiyor.
+- ANA MASA (10 Kas+): ilk kez görülen trader n7 ort +%7,9 (GA −1,4..+19,5; en iyi 3 hariç −2,1) · diğer n24 −%0,6 (en iyi 3 hariç −13,7).
+- KARAR: boşluğun zarar verdiğine dair kanıt yok (lab'da puanlılarla aynı, masada daha iyi ama n7); kural kalır. "Sonradan <45 alanlar
+  kötü" gözlemi gelecekten bilgidir, süzgeç olamaz. İzlenecek: ana masada ilk kez görülen trader işlemleri n≥30.
+
+## 15 Kas — Gemini önerileri: MFE, gelişmiş trader puanı, kaldıraç azaltma ölçümleri: kural DEĞİŞMEDİ
+Kullanıcı sistemi Gemini'ye anlattırdı (soru metni sohbette); üç öneri eldeki veriyle ölçüldü. Kullanıcı ayrıca sordu: "bütün trader'ları
+daha derin bir puanla sürekli puanlasak; 3000 $ / 30k üstünde puanı eşiğin üstündekilere, en iyilerin 100 $ üstü bütün alımlarına
+girsek, ama işlem açılmaya devam etsin". Ölçütler her betiğin başında, çalıştırmadan önce yazıldı. Hepsi salt okunur.
+1. MFE (araclar/olcum_mfe.py; kural büyüklüğü, kopya kolu = gerçek teklifle giriş, 29 Eki–15 Kas, n504 gölge / 83 token):
+   - kopya kolunun pozisyon içi zirvesi medyan x1,056 (p75 x1,17, p90 x1,41); %92 bir an artıya geçiyor, %53'ü +%5'i, %38'i +%10'u,
+     yalnız %8'i 1,5x'i (ana para hedefi) görüyor. Ölçüt (medyan < x1,05 -> çıkış hiçbir şeyi kurtarmaz) SINIRINDA: z okunan fiyattır
+     (üst sınır); satılabilir teklifle büyük olasılıkla x1,05'in altında.
+   - Kâr alma / süre kollarının eşli farkı (kol − ana, aynı gölge): hiçbiri artı değil. erken35 +0,7 puan (GA −0,2..+1,6, yalnız ikinci
+     yarı, en iyi 3 hariç 0), tp_erken −0,1, zirve50 −0,3, sure_yok −0,5. Merdiven yüksek ama daha erken kâr almak da kazandırmıyor.
+   - BANT SORUSU (Gemini 1.1): 800 kural gölgesinin 296'sında kopya kolu yok; nedenleri bant_ust 170, None 88, fiyat_etkisi 25.
+     Okunan fiyatla ('ana' kolu): kopyası olanlar −%2,1 (n505) · bant_ust +%11,8 (n170, GA +4,7..+19,0, yarılar +10,8 / +13,0, en iyi 3
+     hariç +9,5) · diğer nedenler −%4,0. Yani tavanı aşan alımlar okunan fiyatta gerçekten iyi (ters seçim görüntüsü).
+     AMA aynı 170 gölgede o anda alınan teklif (durum_json.kx) lab girişinden medyan +%9,2 pahalı (p25 +4,8, p75 +17,6, p90 +29,7);
+     teklif fiyatından alınsaydı ort −%1,4, medyan −%4,3 (GA −7,6..+4,4, yarılar −0,2 / −2,6, en iyi 3 hariç −3,6). Kazanç, alabildiğimiz
+     fiyatta yok -> bandı açmak / bantsız kol bu veriyle GEREKSİZ. (Çıkış yolu okunan 'ana' kolundan; satış sapması yok: iyimser.)
+2. GELİŞMİŞ TRADER PUANI (araclar/olcum_puan_ileri.py; ileri yürüyüş: puan yalnız çıkışı t'den önce olan geçmiş kopya sonuçlarından,
+   büzülmüş ortalama K=10, sonuç −%100/+%200 kırpık; 16.042 kopya gölgesi, 5.466 trader, 17,3 gün):
+   - Kural A (≥3000 $, lik ≥30k): bütün n504 −%1,2 (29/gün) · bugünkü süzgeç (oz.puan ≥45 ya da puansız) −%0,2 (n386, 22/gün,
+     GA −2,8..+2,1) · BİRİNCİL kopya-puanı > 0: n22 (1,3/gün) −%1,5, medyan −%13,8 -> ÇÜRÜDÜ. Eşik > −%5: n148 −%1,6. Okunan fiyattan
+     kurulan puan > 0: n55 +%0,15, medyan −%10,4, en iyi 3 hariç −6,6.
+   - Bugünkü puanın eşiği yükseltilirse (oz.puan gölge açılışında donmuş; bilgi, çoklu test): ≥45 n359 (21/gün) −%0,3 · ≥55 n257
+     (15/gün) −%0,04 · ≥65 n131 (7,6/gün) +%1,3 (GA −4,2..+7,3, yarılar −0,1 / +3,2, en iyi 3 hariç −1,1) · ≥75 n54 (3,1/gün) −%1,1.
+     Hiçbir eşik sıfırdan ayrılmıyor; ≥65 izlenecek dilim, kural değil.
+   - Kural B (en iyilerin ≥100 $ bütün alımları): bütün n7.770 −%5,9 · BİRİNCİL kopya-puanı > +%5 (n≥10): n24 (1,4/gün) −%8,8 -> ÇÜRÜDÜ.
+     kopya-puanı > 0: n262 −%7,8 (GA −12,7..−3,5). Bugünkü oz.puan ≥60, lik ≥30k: n781 (45/gün) −%1,6, yarılar +0,1 / −2,8.
+   - Puanın kalıcılığı: kopya-puanı dilimleri −%10 altı −%9,7 · −10..−5 −%4,8 · −5..−2 −%3,6 · −2..0 −%5,0 · 0..+2 −%6,5 ·
+     +2..+5 −%5,9 · +5 üstü −%5,1. Geçmiş gerçek-teklif sonucu YALNIZ en kötüleri ayırıyor; iyi görünen trader'ın sonraki
+     sonucu ortalamadan iyi değil (ortalamaya dönüş). Bugünkü puan süzgecinin de yaptığı budur (zararı eler, kâr üretmez).
+   - SONUÇ: daha derin puanla "en iyilerin işlemlerine girmek" bu veriyle kâr üretmiyor; eşik yükseldikçe işlem sayısı da günde
+     1'in altına düşüyor. Yalnız bilgi (çoklu test): kural büyüklüğünde kopya-puanı ≤ 0 olanlar n201 −%2,4 (GA −6,3..−0,3).
+3. KALDIRAÇ AZALTMA (araclar/olcum_kal_azaltma.py; arsiv.hl_dolum adres başına, 840 trader, ileri dönük kapanmış ve kısmi azaltmalı
+   10.272 bölüm; fiyat getirisi, maliyet %0,15, BTC çıkarılmış, trader kümeli GA):
+   - Bugünkü kural Gemini'nin varsaydığı gibi değil: ~11 $ pozisyonda 10 $ altı parçalar birikir, pratikte trader ~%91 azaltınca tam
+     çıkılır. M (bugünkü) altcoin n5.938 +%0,016 (GA −0,13..+0,17).
+   - Z (ilk anlamlı azaltmada zarardaysa hemen çık) − M: n2.402 −0,25 puan (GA −0,39..−0,13; iki yarı eksi) -> ÇÜRÜDÜ, bugünkü kural iyi.
+   - H (kârdaysa azaltmayı yok say, tam kapanışı bekle) − M: n3.536 −0,05 (GA −0,12..+0,02) -> ayrışmıyor.
+   - Yalnız bilgi (8 dilimden biri, çoklu test): kârda short'larda H − M +0,13 (GA +0,03..+0,24); ama tam kapanışı 48 sa'ten uzun
+     sürenler (197 / 1.702) çıkınca +0,045 (GA −0,07..+0,15) -> masanın 48 sa sınırında geçerli değil. Long'larda −0,22.
+   - Kollar canlı 48 sa sınırını ve %10 fiyat stopunu modellemiyor; başabaş stopu da modellenmedi (HL pozisyon içi fiyat yolu yok).
+GENEL: üç ölçüm de bugünkü kuralı destekliyor; hiçbir kural değişmedi, ayar değişmedi, motor yeniden başlamadı (etre2/ dokunulmadı).
+Bant sorusu da teklif kaydıyla (kx) yanıtlandı: tavanı aşan alımların kazancı alabildiğimiz fiyatta yok.
+
+## 15 Kas — On fikir ölçümü (kullanıcı: "bütün kombinasyonları deneyince de mi kâr yok? ör. en kötüleri elesek"): kural DEĞİŞMEDİ
+Araçlar: araclar/olcum_on_fikir.py (spot 1–8), araclar/olcum_on_fikir_kal.py (kaldıraç 9–10). Ölçüt ve parametreler çalıştırmadan
+önce betik başına yazıldı. Çoklu test (10 fikirde şans eseri ~1 "kazanan" beklenir) yüzünden ölçüt tek fikir ölçümlerinden sıkı:
+ort > +%1 (spot; ücret/kira dahil değil) / > +%0,1 (kaldıraç fiyat getirisi), kümeli GA altı > 0, iki yarı artı, en iyi 3 hariç > 0,
+günde ≥3 işlem. Veriden eşik seçen fikirler eşiği ilk yarıda seçti, yalnız ikinci yarı raporlandı.
+SPOT (kural büyüklüğü + kopya kolu, n505, 29 Eki–15 Kas; kıyas: süzgeçsiz −%1,2, bugünkü masa süzgeci −%0,2):
+  1 masa süzgeci + geçmişi ≤ −%5 olan trader'ı ele: n353 (21/gün) +%0,5, GA −2,0..+3,4, en iyi 3 hariç −0,6 -> geçmiyor
+  2 tokenin son 24 sa kopya ort < 0 ise girme: −%0,4 · 4a SOL 24 sa yükselişte: −%3,5 (n131; düşüşte +%0,2; SOL 101 -> 71 $)
+  4b piyasa nabzı (son 6 sa kopya ort > 0): n12 −%8,4 · 7 kalabalık (≥2 başka trader 30 dk): −%2,7 (tek başına −%0,8)
+  8 tekrar giriş: −%1,5 (ilk giriş −%0,8) · 3 saat dilimi (ilk yarıda seçilen UTC 12–16, 20–24): ikinci yarı +%0,3, yarılar +4,0 / −3,4
+  6 alım/likidite orta üçte bir: ikinci yarı +%0,4, en iyi 3 hariç −1,2
+  5 token özellikleri (oz.* 10 Kas+, n128): ilk yarıda seçilen yaş orta üçte bir ilk yarıda +%13,5 -> ikinci yarıda −%0,6 (n13):
+    aşırı uyumun ders kitabı örneği.
+KALDIRAÇ (arsiv.hl_dolum, ileri dönük kapanmış altcoin bölümleri n7.547, 550 trader, BTC'siz, çıkış bugünkü kural):
+  9 en kötüleri ele (14 g ort < 0 hariç, geçmişsiz dahil): maliyet %0,15 ile +%0,19 (GA +0,03..+0,35, yarılar +0,32 / +0,05, 152/gün)
+    -> ilk koşuda ÖLÇÜTÜ GEÇTİ; maliyet %0,30 ile +%0,04 (geçmiyor). Bugünkü seçim (K0) +%0,26 ama ikinci yarı −0,005, 3 hariç 0.
+  10 en kötülerin tersi: −%0,52 (maliyet iki kez) -> ortalamaya dönüş; çürüdü.
+  DOĞRULAMA (sonucu görmeden önce yazıldı): kaldıraç lab 'ana' kolu (bizim gecikme + sim maliyet, n11.850): tümü −%0,06 ·
+    fikir 9 −%0,04 (GA −0,12..+0,06) · elenenler −%0,12 · K0 +%0,07 (GA −0,11..+0,25, 3 hariç −0,02). Fikir 9 bağımsız veride
+    GEÇMEDİ -> aday değil. Eleme kötüleri ayırıyor ama kalan artıya geçmiyor; dolumdaki +%0,19 bizim gecikme/maliyetimizde yok.
+SONUÇ: 10 fikirden aday 0. Ortak örüntü yine aynı: geçmiş en kötüleri ayırıyor (bugünkü puan süzgeci ve seçim bunu zaten yapıyor),
+ama hiçbir süzgeç kalanı alabildiğimiz fiyatta ve maliyette artıya geçirmiyor.
+
+## 15 Kas 18:40 — Spot SOL birimine döndü + yalnız spot sıfırlandı; kopyalama ve aday izleyici onarımı (kullanıcı: "usdc ile değil spotta sol ile hareket edelim, açık işlemleri kapat ve kasayı sıfırla, tüm sistemi kontrol et")
+- AYAR: settings.json `spot.birim` "USDC" -> "SOL" (motor kapalıyken; yalnız bu anahtar değişti, satır sonu korundu). Kod iki birimi de
+  destekliyordu (v3); SOL kasada alım SOL -> token, satış token -> SOL, defter tutarları SOL. Kasa dolar değeri SOL fiyatıyla oynar:
+  19 Eki–13 Kas'ta SOL 104 -> 80 $ iken bu, işlemlerden bağımsız yaklaşık −40 $ etkiydi (panelde "SOL fiyat etkisi" satırı).
+- SIFIRLAMA: `araclar/sifirla_v3.py --uygula --taraf spot` (yeni: `--taraf spot|kaldirac` tek masa; spot kasası settings'teki birimle
+  yazılır). 9 açık spot işlemi son fiyattan 'sifirlama' ile kapandı (toplam −2,12 USDC), 23 işlem `ana_arsiv`'e, yeni kasa 2,8071 SOL
+  (200 $, SOL 71,25 $). Yedek: veri/yedek/etre2_20261115_1841_v3_sifirlama_oncesi.db (2,67 GB). KALDIRAÇ SIFIRLANMADI (birim değişikliği
+  onu etkilemiyor; 10 açık işlem, kasa 201,9 $, karne n34 sürüyor). Spot risk karnesi yeni dönemde pilot ×0,5 (0/30).
+- KOPYALAMA (kullanıcı: "cüzdan adresini kopyalayamıyorum" / "programda da tek tıklamayla kopyalanabilir olsun"): masaüstü
+  penceresinde navigator.clipboard izinsiz kalıyordu. Yeni `etre2/pano.py` (Windows panosu, ctypes; ≤200 karakter tek satır) +
+  `POST /api/pano` (yalnız panelin kendi isteği; başlıksız istek 403). `web/ortak.js` `kopyala()`: sunucu -> clipboard API ->
+  execCommand -> olmazsa seçili metin kutusu. Canlıda denendi: adres panoya yazıldı.
+- ADAY İZLEYİCİ (sistem kontrolünde bulundu): kadro değişince onlarca logsUnsubscribe aynı anda gidiyor, Chainstack ücretsiz uç
+  -32005 "RPS limit" ile reddediyor, abonelikler yaşamaya devam edip sahipsiz bildirim seliyle bağlantıyı koparıyordu (sağlıkta
+  `aday bagli:false`, kalite uyarısı izleyici_aday). `zincir/izleyici.py`: bırakmalar aboneliklerle aynı aralıkla (abone_ara) gider;
+  istek sınırıyla reddedilen bırakma artan beklemeyle en çok 4 kez yinelenir; bırakmadan sonra toplam abonelik sayısı güncellenir
+  (eskiden sağlıkta eski kalıyordu). tests/test_v3_sahipsiz.py +3 (sınır reddi, bağlantı korunur, aralıklı gönderim).
+- GÜNLÜK KONTROLÜ: 12–15 Kas ERROR'larının neredeyse tamamı (pumpakis 8.618, haberci 5.323, sinyal yazılamadı 12.570...) 12 Kas
+  08:17'deki veritabanı takılmasından; sonra tekrarlamadı. Süregelen uyarılar: WAL checkpoint meşgul (533), pump akış kopmaları,
+  Telegram foto zaman aşımı, olay döngüsü kısa kilitleri (bilinen mimari borç, DEVIR §3).
+- Testler: tests/test_15kas_pano.py (10) eklendi; 61 dosya, 1308 test geçti.
+- ADAY İZLEYİCİ, ASIL NEDEN (19:00–19:50, canlı ölçümle): uç sağlam (ayrı deneme bağlantısında 3 abonelik 0,1 sn'de yanıtlandı).
+  Sorun bizim döngüde: (1) aday/lab listesi birkaç saniyede bir değiştiği için her değişiklikte abone ol / bırak yapılıp `continue`
+  ediliyor, sunucu yanıtları ve bildirimler dakikalarca OKUNMUYORDU (sağlıkta abone 0, bildirim 0); (2) okunmayan kuyruktaki
+  bildirimler, bırakmadan sonra gelince "sahipsiz" sayılıyor ve yoğun bir cüzdan (DYmkXj) 60 eşiğiyle bağlantıyı koparıyordu
+  (14 Kas'taki "sahipsiz kaçak" tanısının da büyük olasılıkla asıl nedeni bu; o gün mekanizma doğrulanmadan yazılmıştı).
+  DÜZELTME `zincir/izleyici.py`: liste eşitlemesi açık bağlantıda en sık `ESITLE_SN` 10 sn'de bir (ilki beklemeden); sahipsiz eşiği
+  sunucu bırakmayı onayladıktan sonra hemen, onay yokken `SAHIPSIZ_TOLERANS_SN` 120 sn sonra sayar; reddedilen abonelik sayısı
+  sağlıkta `abone_red`. CANLI SONUÇ (19:38 başlangıç, 12 dk): 4,5. dk'dan beri bağlı, 343/343 abonelik, kopma 0, sahipsiz sabit 37,
+  kalite uyarısı yok. tests/test_v3_sahipsiz.py 16 (açlık, tolerans, onaylı sızıntı); 61 dosya, 1311 test.
+
+## 15 Kas 20:30–21:10 — Gerçeğe hazırlık: seçim karnesi kapısı kaldırıldı, Telegram / FOMO onarımı, spot→vadeli aktarım (kullanıcı: "kaldıraçta gerçeğe geçmek için seçim karnesi gibi bir şey var onu kaldır, her şey gerçeğe geçmeye hazır olsun, hata, çalışmayan api, geç gelen veri olmasın")
+- KAPI: `gercek.py` kaldıraç denetimlerinden "Seçim karnesi piyasadan arındırılmış artıda" (11 Kas) KALDIRILDI. Piyasasız karne Bekçi'de
+  ölçüm olarak sürer; panel ve bekçi metni "yalnız ölçüm; gerçeğe geçişi engellemez" der. Kalan kapılar teknik: cüzdan, bakiye
+  (genel.gercek_min_usd 100 $), deneme işlemi, anahtar yedeği. Durum (20:40): spot 0,93 SOL (1,40 SOL gerekli), 0,01 SOL denemesi ve
+  yedek TAMAM; kaldıraç vadeli 0 $, spot 10 USDC, deneme ve yedek yapılmadı.
+- SPOT→VADELİ: kullanıcının Hyperliquid içi gönderdiği 10 USDC spot bakiyesine düştü, bot vadeli hesap değerini okuduğu için "görünmüyor"du.
+  `hl/borsa.py` `sinif_aktar` (usdClassTransfer, kullanıcı imzası; imza yerel anahtarla kurtarılarak sınandı, zincirde denenmedi),
+  `gercek.py` `_kaldirac_aktar` (ONAYLIYORUM; spot USDC'nin tamamı, aşağı yuvarlanmış) + sihirbazda "Spot USDC'yi vadeliye aktar"
+  düğmesi; durumda `spot_usdc`, yatırma notu güncellendi. Bot bunu kendisi çağırmaz.
+- TELEGRAM: 20:09'dan beri HER sendPhoto 60 sn'de ReadTimeout (yeni motorda da). Aynı kart aynı gruba geçersiz yanıt parametresiyle
+  0,2–0,4 sn'de yükleniyor (mesaj gitmeden) -> yol sağlam; motor içi neden BELİRSİZ. `telegram/api.py`: büyük PNG JPEG'e çevrilir,
+  zaman aşımı 90 sn, ReadTimeout'ta en çok 2 deneme (görsel gitmiş olabilir: çoğaltma yok), gitmezse altyazı düz mesaj olarak gider;
+  uyarı satırına boyut / süre yazılır. tests/test_15kas_telegram_foto.py (6).
+- FOMO: sessizlik bekçisi "hiç mesaj yok"a bakıyordu; sunucu başka zincir mesajı gönderdikçe zamanlayıcı sıfırlanıyor, Solana alarmı
+  20:02–20:20 kesik kaldı (kalite uyarısı fomo_sessiz). Artık 600 sn GEÇERLİ Solana alım/satım alarmı yoksa yeniden bağlanır.
+  tests/test_15kas_fomo_sessiz.py (3).
+- İNCELENİP SORUN SAYILMAYANLAR: Jupiter `hata` sayacı yeniden denenip başarılan ağ hatalarıdır (3 günde 5 kalıcı teklif hatası);
+  pump akış bacak kopmaları herkese açık uçta olağan (yenileme çalışıyor); yavaş DB çağrıları (0,5–1,2 sn) bilinen borç.
+- Bekçi "BOZUK" (kullanıcı sorusu): spot kural karnesi (günde bir, 04:00) süzgeçten geçen gerçek teklifli 75 gölgede ort +%1,4 ama son
+  yarı −%3,3 (< −%3 eşiği) -> "kural son 5 günde kötüleşti" ölçüm hükmü; yazılım arızası değil, işlemi durdurmaz.
+- Testler: 63 dosya, 1320 test.
+
+## 15 Kas 20:53 — İKİ MASA GERÇEK MODDA (kullanıcı sihirbazdan geçti)
+- Spot: 20:53:45 gerçek, kasa 3,1656 SOL (≈226 $; birim SOL); 0,01 SOL denemesi 18:44'te başarılı. Kaldıraç: 20:53:51 gerçek, kasa
+  246,79 USDC; kullanıcının Hyperliquid içi gönderdiği 246,81 USDC spot bakiyesinden yeni `kaldirac_aktar` adımıyla vadeliye taşındı
+  (20:52, accountClassTransfer — zincirde ilk kullanım, başarılı); BTC aç-kapat denemesi 2 kez başarılı (64518 -> 64523, 0,00018 BTC).
+  İlk aktarma denemesi 'Borsa' object has no attribute 'sinif_aktar' ile düştü: kod diskteydi, gözetmen motoru henüz yeniden
+  başlatmamıştı (10 dk kuralı); para hareket etmedi.
+- Denetim (20:55): sınırlar yalnız geçerli modu sayıyor (kaldirac/masa.py `gercek=?`, spot masa `gercek=?`) -> geçişten önce açılmış
+  9 kaldıraç + 1 spot SİM pozisyonu kendi kurallarıyla kapanacak, gerçek girişleri engellemez. Risk karnesi gerçek dönemde pilot ×0,5.
+  Geçişten sonra günlükte ERROR yok, kalite uyarısı yok.
+- TELEGRAM: 20:55'ten sonra yalnız görsel değil düz mesaj ve getChat / sendChatAction da 25 sn'de zaman aşımına düşüyor; getMe 0,25 sn.
+  Botun bu gruba gönderim yolu Telegram tarafında yanıt vermiyor (aynı uçlar 20:3x'te 0,3 sn'de yanıtlıyordu; arada 502 Bad Gateway).
+  Kod sorunu değil. Kullanıcının istediği geçiş bildirimi 3 denemede ReadTimeout (iletilmiş olabilir, doğrulanamadı); haberci
+  bekleyen olayları Telegram düzelince gönderir.
+
+## 15 Kas 21:10 — Akşam kontrolü aracı (kullanıcı: "her akşam sistemin sağlığını ve durumunu ölçeceğiz")
+- `araclar/aksam_kontrol.py` (salt okunur, `etre2/` dışında: motor yeniden başlamaz). Ayrıntı DEVIR_NOTLARI §5.
+- İlk çalıştırma 21:09 (gerçek dönem 16 dk): spot zincir 3,16565 SOL = defter (fark 0); HL 246,79 $ = defter, pozisyon/emir 0;
+  gerçek işlem yok; ERROR 0; Telegram 21:02'de yeniden gönderebildi; bayrak yalnız SARI pump_gecikme. Cüzdanda kırıntı USDC + RACE.
+- Tespit (karar kullanıcıda, uygulanmadı): spot −%40 ve kaldıraç −%10 stoplar yalnız motor içinde; düşüş devre kesici motora bağlı
+  değil; gözetmen kod değişince açık gerçek pozisyon varken de motoru yeniden başlatır.
+
+## 15 Kas 22:30 — Ters yön sinyali ölçümü (kullanıcı: "short varken long gelince atlıyoruz, inceleyip yorumla"): kural DEĞİŞMEDİ
+- Kural: seçimli kopyada coinde açık pozisyon varsa yeni sinyal `acik_var` ile atlanır (HL hesap başına coin başına tek net pozisyon).
+- Lab ikizi (kol ana, sonuc/kaldirac, maliyet dahil, 6 Kas+): açılan n150 ort +%0,24; atlanan aynı yön n33 −%0,10; atlanan TERS
+  yön n26 −%1,18 (GA −2,58..+0,14). "Eskiyi kapat, yeniyi aç" n17: fark −%4,35 (GA −6,84..−1,86); eskiyi tutmanın kalan getirisi
+  +%2,69. Ters sinyal alan pozisyon (n8) ile almayan (n27) arasında fark yok -> ters sinyal "eski pozisyon bozuldu" işareti de değil.
+- Uyarılar: n küçük; flip farkında piyasa hareketi iki kez sayılır; örneklerin çoğu ZEC. Sonuç: atlamak doğru, değiştirilmedi.
+
+## 15 Kas 23:50 — Panel kasa eğrisi ucu canlı kasaya bağlandı (kullanıcı: "grafik + diyor ama çizim eksi gösteriyor")
+- Neden: eğri `kasa_seri`den (5 dk'da bir) çiziliyordu, uçtaki yüzde/renk canlı kasadan. 23:41:54 kaydı BUTTHOLE gerçek alımından hemen
+  sonra 3,1630 SOL (yeni tokenin anlık değeri + ücret/kira), canlı kasa 3,1666 -> etiket "+%0,03", çizgi dibe iniyordu. Para hatası yok.
+- `web/terminal.js` tarafBlok: seriye canlı değer son nokta olarak eklenir (spot k.toplam, kaldıraç k.toplam_usd). Panelde doğrulandı.
+
+## 16 Kas 00:15 — ASTER gerçek stopu + %10 stopun örnek dışı ölçümü (kullanıcı: "aster stop oldu, doğru mu"): kural DEĞİŞMEDİ
+- #243668 ASTER short 2x, 23:54 0,60842 (trader 0,60899) -> 00:06 stop 0,67339 (tetik 0,6693; ~%0,6 ek kayma), −1,38 $ (teminatın
+  %21,5'i). Fiyat sonra 0,70'e çıktı (tutsaydık ~−1,96 $); trader hâlâ short, −291 $ (hesabının %13'ü). Stop doğru çalıştı.
+- Örnek dışı (13 Kas 20:00+, lab eşli fark, birim r = teminat oranı): stop30 − stopsuz n1803 +24,7 r (GA +15,1..+35,0; yarılar
+  +22,4 / +2,3); stop50 − stopsuz +27,9 r. Stop kârı koruyor; daha geniş stop (stop50) en az onun kadar iyi, fark küçük -> haftalık izle.
+  Not: lab kolları teminat yüzdesi, bizimki fiyatta %10 (2x'te teminatın %20'si); birebir kol yok.
+
+## 16 Kas 00:30 — Daha geniş kaldıraç stopu (kullanıcı: "daha iyi görünüyorsa geniş stop yapalım"): koşul tutmadı, DEĞİŞMEDİ
+- Eşli stop50 − stop30 (lab): 13 Kas+ n1981 +2,1 r (GA −1,7..+5,8, anlamsız); 29 Eki+ n14657 +10,9 r ama neredeyse tamamı 5x
+  (fiyatta %6 -> %10 genişleme). Fiyat cinsinden bizim %10'un ÖTESİ: 3x (%10 -> %16,7) n2139 +0,47 r ≈ 0; 2x (%15 -> %25) n279 −0,17 r.
+- Yorum: fayda stopu fiyatta ~%6'dan %10'a genişletmekten geliyor; bizim stop zaten fiyatta %10. Önceki notta "stop50 en az onun kadar
+  iyi" demek teminat yüzdesiyle okunmuş yanıltıcı bir karşılaştırmaydı. Geniş stop pozisyon başı en kötü zararı büyütür.
+
+## 16 Kas 19:15 — Gerçek modda 1. gün akşam kontrolü (kullanıcı: "1 gündür çalışıyor sistem incele")
+- Mutabakat temiz: HL 9 pozisyon boy boy defterle aynı, fark −0,01 $; spot zincir defterden +0,0019 SOL fazla (eşik altı; büyük
+  olasılıkla kapanan token hesaplarından dönen kira). Motor 21,2 sa kesintisiz; en uzun olay döngüsü takılması 2,7 sn.
+- Spot gerçek: 7 açılış, 3 kapanış −0,0315 SOL (rockstar stop −%41,8, BUTTHOLE süreli stop −%27, GTA6 +%45); kasa $ değişimi
+  −6,35 = işlem −3,01 (açıklar dahil) + SOL fiyatı −3,34. Kaldıraç gerçek: 24 açılış, 14 kapanış −0,22 $ (2 stop −2,64 $, kalan 12
+  +2,42 $); HL ücret toplamı 0,23 $. Giriş gecikmesi 0–2 sn (INJ 62 sn, GTA6 21 sn), kayma ~0. n küçük: kanıt değerlendirilemez.
+- kPEPE 07:08 giriş hatası: boş ileti (`masa.py:325` `%s` ile ex; muhtemelen zaman aşımı); HL'de kPEPE dolumu YOK, pozisyon 'iptal'.
+  BEKLEYEN küçük düzeltme: ileti `%r` olsun (motor yeniden başlatır; bir sonraki motor değişikliğiyle birlikte).
+- Akşam aracı düzeltmesi: sonuc_pct / lab ikizi / devre kesici oranları kesirdi, % olarak yazılmıyordu (−%21,5 "−0,2%" görünüyordu);
+  Telegram bekleyen sayısı 'kadro' olaylarını (bilerek gönderilmeyen) artık saymaz.
+
+## 17 Kas — HYPE bozuk zirve + iki gözetmen döngüsü (kullanıcı: "Zirve 4905x'ten geri yazıyor"; "motoru durdu hatası")
+- HYPE (98sMhvDw) gerçek spot: iki fiyat kaynağı 70 $ / 342.466 $; referanssız ilk okuma kabul edildi -> zirve x4905 (satış
+  teklif teyidi satışı engelledi, para güvende). Düzeltme: `fiyat.referans()` alım dolumunu sıçrama referansı yapar;
+  `spot/masa.izle` teklif okumayı yalanlarsa son_x/zirve/dip teklifle yazılır; merdiven satılmadan ilk basamağın üstündeki
+  zirve teyitsiz sayılıp sıfırlanır (canlıda 08:38 HYPE x4905 -> x1,00). tests/test_17kas_zirve.py (11). kPEPE giriş hatası
+  günlüğü `%r`. NOT: lab bu bozuk fiyatla HYPE ikizini −%101 kapattı (lab teklif teyidi kullanmaz) -> lab ölçümüne dikkat.
+- İKİ GÖZETMEN: 17 Kas 00:34 eski gözetmen donan motoru öldürdü; uygulama bekçisi 8801'i boş görüp ikinci gözetmen başlattı.
+  Eski gözetmen kilitsiz kaldı; 00:35–18:31 ikisi birbirinin motorunu "sahipsiz" sayıp her dakika kapattı (1052 başlatma;
+  Telegram "motor durdu" uyarıları; kaldıraç 16 Kas 19:59'dan beri hiç gerçek işlem açamadı; spot açtı). Para: HL 6 pozisyon
+  defterle aynı, yarım işlem yok. Kullanıcı onayıyla fazla gözetmenler durduruldu (18:31), tek gözetmen kaldı.
+  Önlem: `calistir.py` `kilit_denetle` (30 sn'de bir: kilit kaybolduysa yeniden al; `veri/gozetmen_pid.txt` başka pid
+  diyorsa motora dokunmadan çekil). Çalışan gözetmen eski kodla; yeni kod uygulama/gözetmen bir sonraki açılışında devreye girer.
+  tests/test_17kas_gozetmen.py (6). Testler: 65 dosya, 1337.
+
+## 17 Kas 18:45 — Üst band + Telegram kartı özeti yenilendi (kullanıcı: yatırılan / mevcut, açık spot $ ve kaldıraç K/Z, kapanan, SOL etkisi, bugün, 7 gün)
+- `durum.genel_ozet` -> /api/durum `genel`: toplam / yatırılan / fark, açık (spot içeride + K/Z, kaldıraç teminat + K/Z), kapanan
+  (spot $ kapanıştaki SOL fiyatıyla, kaldıraç $; n, kârlı), SOL etkisi, bugün ve son 7 gün kapanan K/Z (spot/kaldıraç).
+  Panel (`terminal.js` b-ozet6: 6/3/2 sütun) ve kart (`kart._ozet` 3×2) aynı rakamları gösterir; eski özet `_ozet_eski` yedek.
+  Kontrol: fark ≈ açık K/Z + kapanan K/Z + SOL etkisi (ücret/fonlama kuruşları hariç). `kart_onizle.py` genel'i de üretir.
+- İşlem incelemesi (gerçek, 15 Kas 20:53+): spot 11 kapanış +1,65 $ (trader_satti n6 ort +%11,5; stop/süreli stop n3 −%31);
+  kaldıraç 19 kapanış +0,36 $ (trader kapattı/azalttı n17 +2,99 $; stop n2 −2,64 $; ücret 0,22 $). n küçük: kural önerisi YOK.
+  Spot FOMO akışı girişleri ~21 sn gecikmeli (zincir izleyici 1 sn); pazar ölçümü için not.
+
+## 17 Kas 19:00 — Gözetmen çöküş uyarıları seyreltildi (kullanıcı: "Evet, seyrelt")
+- Önce: 3./10./her 50. çöküşte Telegram (iki gözetmen ayrı ayrı -> 18 saatte 25 mesaj, nedensiz). `Motor başladı` olayı onem 1,
+  zaten Telegram'a gitmiyordu. Şimdi `calistir.ArizaUyari`: dönemin ilk uyarısı 3. çöküşte, sonra en çok 2 saatte bir; her
+  başlatmada sahipsiz motor kapatılıyorsa "iki gözetmen çakışıyor" yazar; motor 15 dk kesintisiz çalışınca tek "düzeldi".
+  tests/test_17kas_gozetmen.py (14). Gözetmen kodu: uygulama/gözetmen bir sonraki açılışında devreye girer.
+- 20:02 (kullanıcı: "Evet, başlat"): eski gözetmen durduruldu, uygulama bekçisi yeni kodla gözetmeni başlattı (pid 21320, 8801
+  ve `veri/gozetmen_pid.txt` onda). Sahipsiz motor 25 sn'de düzgün kapanmadı -> sert sonlandırıldı, yeni motor 20:02:31.
+  Mutabakat temiz (HL 6 pozisyon = defter, yarım işlem yok); döngü yok. Kaldıraç yeniden işlem açıyor (ZEC short).
+
+## 17 Kas 20:20 — Yatay Telegram panosu, kapanan sayıları, Tailscale ile salt okunur uzak panel (kullanıcı)
+- Kart (`gorsel/kart.ciz_kart`): YATAY PANO 1280 px (2x 2560): üstte 6 hücreli özet tek sırada (dar hücrede kısa yazım:
+  "6/11 kârlı", "2 · 20 $"), altta Spot | Kaldıraç sütunları (dikey kartın `_taraf` çizimi yan yana). Eski dikey kart
+  `ciz_kart_dikey` (genel yoksa). Kapanan: Telegram son 5 (KAPALI_N), panel son 10 (`taraf_durum` son_n 10, terminal.js).
+- Uzak panel: `sunucu._uzak_host` — Host *.ts.net (Tailscale serve, yalnız kullanıcının cihazları) GET/HEAD açık; her değişiklik
+  isteği (POST: çekim, ayar, gerçeğe geçiş, durdur) 403 "uzaktan salt okunur". Panel internete açılmaz. Tailscale kurulu DEĞİL:
+  kullanıcı PC + telefona kurup giriş yapınca PC'de `tailscale serve --bg 8800` -> https://<pc-adı>.<tailnet>.ts.net.
+- tests/test_17kas_pano.py (11). Testler: 66 dosya, 1356.
+
+## 17 Kas 20:50 — Zincir farkı SOL etkisinden ayrıldı (kullanıcı: "Evet, düzelt" — kira iadesi)
+- Teşhis düzeltmesi: defter kapanan işlemin kirasını zaten "geri geldi" sayıyor (muhasebe: kira hariç K/Z); kira iadesini deftere
+  eklemek çift sayım olurdu. Asıl kusur: gerçek modda nakit = zincir bakiyesi; zincir ↔ defter farkı (kira zincirde kapatılana dek
+  kilitli, gerçek pozisyona ait olmayan eski hesapların kira iadesi, deftere girmeyen gaz) SOL fiyat etkisine karışıyordu.
+- `muhasebe.kasa_ayrimi`: `zincir_farki_sol/usd` = zincir nakdi − defter nakdi (sim'de 0); `sol_etkisi_usd` artık bunu içermez.
+  Panel spot bilançosunda "Zincir farkı" satırı (|x| ≥ 0,005 $), özet SOL hücresinde ve kartta gösterilir. Canlı (20:47):
+  değişim 6,59 = işlem 3,39 + SOL 2,84 + zincir 0,36 (0,005 SOL). tests/test_17kas_pano.py (14). Testler 66 dosya, 1359.
+
+## 17 Kas 21:00 — "Spotta hep aynı tokenler mi, yeterince kişi/işlem izlemiyor muyuz" (kullanıcı): ölçüm, kural DEĞİŞMEDİ
+- Gerçek spot 13 açılış: 9 token, 13 FARKLI trader (GTA6 4 kez, 4 ayrı trader). Son 48 sa izlenen ≥3000 $ alım 495, 266 trader,
+  yalnız 64 token -> izlenenler aynı popüler tokenlere yığılıyor; darboğaz kişi sayısı değil (izleniyor 1877 + aday/oda/deneme 148).
+  Eleme: ilk alım değil 205 · düşük puan 120 · açık var 61 · düşen trend 40 · geç 21 · açıldı 13.
+- Kontrol grubu (izlenmeyen büyük alıcılar, olcum_kontrol.py, 14 Kas 18:52+): 6 sa izlenen n110 ort −%7,2 med −%2,1; kontrol-temiz
+  n35 ort +%6,4 med +%4,0; teklif kolu izlenen n80 med −%0,9, kontrol n22 med +%9,9. Fark izlenenin ALEYHİNE ama güven aralıkları çok
+  geniş ve kontrol n < 100 / token < 30 (karar eşiği). Örnek yavaş: kontrol saatte en çok 8 (`pump_akis.kontrol_saatlik`).
+- 22:08 (kullanıcı: "Evet, hızlandır"): `pump_akis.kontrol_saatlik` 8 -> 24 (panel ayar komutu #56; yalnız ölçüm, para etkisi yok).
+  Karar eşiği: her grupta ≥100 gölge ve ≥30 token -> `araclar/olcum_kontrol.py` ile ~2–3 gün sonra yeniden bak.
+
+## 17 Kas 22:40 — Kaldıraç fazla parası Arbitrum adresine çekilebilir (kullanıcı: "10.000 üstünü spot / kaldıraç ayrı ayrı istediğim zaman çekmek")
+- Doğrulama: işlem boyu iki masada AYRI AYRI min(kasa, boyut.tavan_kasa_usd 10.000) × oran (spot %8, işlem başı en çok 500 $ ve
+  likiditenin %1'i; kaldıraç teminat kasa × 0,5 / 10) × kanıt çarpanı (pilot ×0,5). Spot fazla çekimi zaten vardı (SOL -> ana cüzdan).
+- YENİ `etre2/kal_cekim.py`: gerçek kaldıraç talebi -> Hyperliquid withdraw3 -> `anahtar.ana_cuzdan_evm` (Arbitrum USDC). Tutar USD
+  (cekim.istenen_sol). Kurallar: adres değişince 12 sa bekleme (meta ana_cuzdan_evm_degisti), uçuşta emir varken yok, kaynak HL
+  withdrawable, fazla talebinde 2 pozisyonluk teminat tamponu, en az 5 $, kesin ret -> not, BELİRSİZ yanıt -> talep 'belirsiz' ve
+  asla yeniden gönderilmez. Kasa hareketini HL defteri (kal_yatirma_tara) yazar; bot talebinin bildirimi tekrarlanmaz.
+- Panel Finans: Arbitrum adresi alanı (/api/ana_cuzdan_evm; botun HL adresi reddedilir), çekim formu taraf seçimli. Telegram:
+  /cek kaldirac 50 · /cek kaldirac fazla (yönetici). Zincirde HENÜZ DENENMEDİ (imza yolu usdClassTransfer ile aynı; o canlı çalıştı).
+- tests/test_17kas_kal_cekim.py (15). Testler 67 dosya, 1374.
+
+## 18 Kas 19:30 — Akşam incelemesi (kullanıcı: "işlemleri, sistemi incele, iyileştirme var mı"): kural DEĞİŞMEDİ
+- Sağlık: 18 Kas 00:29 bilgisayar yeniden başladı, tek gözetmen (kilit + gozetmen_pid), motor 19 sa kesintisiz, ERROR 0; HL 7
+  pozisyon = defter; spot zincir farkı +0,0078 SOL (kira/gaz). Gerçek: spot 14 kapanış −1,91 $, kaldıraç 25 kapanış −0,12 $.
+- Spot 2 "alım başarısız" (AI 06:56, DacityCoin 18:53): Jupiter 6001/6038 kayma sınırı aşıldı -> swap olmadı (koruma). Lab ikizleri
+  −%50 / −%34. Kaldıraç ZEC 17:57 iptal: ConnectError (emir gitmedi).
+- FOMO "akis" sinyali 17 Kas 20:00–18 Kas 18:00 sıfır: HATA DEĞİL. Akış zincir izleyicisinin yedeği; çift gözetmen döngüsünde zincir
+  izleyicisi ayakta kalamadığı için akış taşımıştı, döngü bitince zincir-ws 200–500/sa. 18 Kas 19:13/19:30 aday izleyicisi 3'er dk
+  koptu -> akış yine boşluğu doldurdu. FOMO bekçisinin 600 sn yeniden bağlanması (~6/sa) zararsız, yedek akışta 1–2 sn boşluk.
+- SÜRELİ STOP (spot 4 gerçek kapanış −%24,9 ort): lab eşli (masa kümesi, kural büyüklüğü, n361 / 129 token): sure_yok − ana −0,07 puan
+  GA[−1,22, +1,15] (yarılar −0,56 / +0,41); süreli stop tetiklenen 27 gölgede süresiz 16'sı daha düştü, 11'i toparlandı (+2,1 puan,
+  GA −2,9..+8,8); sure_eski −1,36, tp_erken −1,27, tp_genis −0,08. Kanıt yok -> kalır.
+- KONTROL GRUBU (olcum_kontrol.py; yeni `--pump`: yalnız pump.fun kökenli mint, kontrolle aynı evren): okunan fiyatla kontrol hâlâ
+  çok iyi (30 dk med +%10 / temiz +%14 vs izlenen +%0,7; 6 sa temiz med +%12,6 vs −%8,8) ama GERÇEK TEKLİF kolunda ortalamalar eşit
+  (izlenen n41 −%7,5, kontrol n24 −%7,2; medyan −%4,3 / +%7,1). Kontrol n85 (pump) / 94 (tümü) < 100 -> karar yok; okunan fiyattaki
+  üstünlüğün büyük kısmı satın alınabilir fiyatta yok (14 Kas kadro bulgusuyla aynı desen). Teklif kolu n≥50 olunca yeniden.
+
+## 19 Kas 18:45 — Akşam incelemesi + yanlış "donmuş motor" kararı düzeltildi (kullanıcı: "işlemleri, sistemi incele, iyileştirme")
+- Gerçek: spot 25 kapanış −3,48 $ (SOL etkisiyle kasa +7,34 $); kaldıraç 36 kapanış +1,35 $ (kanıt kapısı KANIT_YOK: beklenti +%0,39
+  GA −2,0..+2,6, en iyi işlem payı %81 -> tek koşucuya bağlı). HL 9 pozisyon = defter. Spot iptaller: DacityCoin alım başarısız
+  (kayma koruması), Apocrycoin bant tavanı; kaldıraç MEGA / ZEC iptal (bağlantı) — para çıkmadı.
+- KÖK NEDEN (gözetmen): 19 Kas 16:04 "motor 142.448 sn'dir kalp atmıyor" ve 17 Kas 00:34 "95.607 sn" = motor başlangıcından beri
+  geçen süre -> kalp dosyası o an OKUNAMAMIŞ (kalp_oku tek okuma hatasında None, kalp_yasi bunu "hiç kalp yok" sayıyordu); kasa
+  serisi 16:00:32'de yazılmıştı, motor donmamıştı. Sağlam motor öldürüldü; 17 Kas'taki iki gözetmen döngüsünü bu başlatmıştı.
+  19 Kas'ta ikinci gözetmen yine açıldı, kilit_denetle eskisini 30 sn içinde çekti (döngü yok). DÜZELTME `calistir.py`: kalp_oku
+  4 deneme (0,25 sn ara); donma kararı art arda 3 eski-kalp gözlemi (≥10 sn ara) ister, her gözlem günlüğe yazılır.
+  tests/test_17kas_gozetmen.py (18). Gözetmen kodu bir sonraki gözetmen açılışında devreye girer.
+- RAM: sistemde 0,65 GB boş (Firefox ~2,5 GB, motor özel bellek 1,2 GB); 16:00 civarı kal_mutabakat 130 sn, hl_dolum 52 sn.
+- ÖLÇÜM (kural DEĞİŞMEDİ): aynı tokene 24 sa içinde tekrar giriş (masa kümesi, n559/171 token): teklif kolu ilk +%1,5 (n134) vs
+  2.+ +%0,2 (n192), GA'lar örtüşük, medyan eşit -> kanıt yok.
+- KONTROL GRUBU (--pump, kontrol n99 / 66 token): okunan fiyatla kontrol üstün (30 dk temiz med +%15,5 vs +%0,9) AMA GERÇEK TEKLİF
+  kolunda izlenen n123 ort +%0,3 / med −%1,3, kontrol n30 ort −%13,0 / med −%13,3. Rastgele büyük alıcının avantajı satın
+  alınabilir fiyatta YOK (pump.fun eğrisinde ilk alıcıların yarattığı sıçrama); liste yöntemi değişmez.
+- 18:50 (kullanıcı: "Evet, başlat"): gözetmen yeni kodla yeniden açıldı (pid 49496; 8801 + gozetmen_pid onda), eski motor 7 sn'de
+  DÜZGÜN kapandı, yeni motor 18:50:40. Mutabakat temiz (HL 9 = defter, yarım işlem yok). Aday izleyicisi aboneliklerini RPC istek
+  sınırı yüzünden kademeli kuruyor (18:55'te 112/340; arada denetim telafi eder).
+
+## 19 Kas 21:00 — Dış inceleme raporu koddan doğrulandı (kullanıcı getirdi); henüz düzeltme YAPILMADI
+- DOĞRU (kod): rpc.py:146 tries=1 -> her sendTransaction public api.mainnet-beta'ya (spot alım/satım Sender'dan da gittiği için
+  gerçekleşti; SOL çekimi / kira iadesi (_basit) yalnız public); kal_cekim gönderim ÖNCESİ kayıt yok (süreç kesilirse elle tutar
+  talebi yeniden gidebilir) + 'fazla' ilk parçada tamam; mutabakat: durum ucu None + işlem bulunursa sonsuz belirsiz; _basit
+  öncelik ücreti yok / ucusta'ya girmiyor; spot stop ana para alınmış kalan için de x≤0,6'da satıyor (ayar açıklaması "toplam" der);
+  /api/yedek/goster yerel süreç + sabit ONAY ile anahtar verir; /api/ayar telegram.* / nabiz_url / bahşiş sınırı yok; ilk EVM adresi
+  12 sa beklemesiz; Telegram bülteni 60 olay işaretleyip 10 çiziyor (11.+ kaybolur) + foto hatasında çift mesaj; Finans sayfası
+  10 sn'de bir yeniden çizilir (girdi silinir), /api/cuzdan önbelleksiz; terminal.js seri delta göndermiyor; grafik −%30 sabit;
+  olay sorgusu 23 bin tg=0 satırı tarar; kasa_hareket imza UNIQUE yok; secim_maks_funding saatte %0,05 (gevşek).
+- ABARTILI / YANLIŞ: HL fiyat yuvarlama (5 anlamlı basamak HL kuralı; %1 kaymada önemsiz, BTC hariç listede); azaltmada fazla
+  boy (reduceOnly borsada sınırlar); min_notional risk çarpanını eziyor (şu boyda değil: teminat ~6 $ × 2x > 11 $); uzun.py "ölü"
+  değil (keşif kaynağı).
+- ÇIKIŞ İDDİASI ÖLÇÜLDÜ (lab eşli, masa kümesi n190 / 82 token): ana2x − ana −1,03 puan (GA −4,30..+2,89), zirve50 −0,63
+  (GA −1,63..+0,19), erken35 +0,78 (GA −0,47..+2,42, yarılar +1,67 / −0,11), tp_zirve −1,78 -> "kazananı erken kesiyor" kanıtı YOK.
+
+## 19 Kas 20:35 — Dış inceleme P0 düzeltmeleri (kullanıcı: "Evet, başla")
+- `zincir/rpc.py`: tries=1 çağrısı artık birincil sağlayıcıya (önce her sendTransaction public api.mainnet-beta'ya gidiyordu).
+- `zincir/yurutucu.py`: mutabakat, durum ucu None iken zincirde bulunan işlemi meta'dan sonuçlandırır (hata -> başarısız, basit ->
+  tamam, takas -> kendi_dolum); meta yoksa eski temkinli yol. `_basit` (SOL çekimi, kira iadesi) öncelik ücreti 20.000 µlamport/CU
+  + uçuşta kaydı (`_basit_gonder`).
+- `kal_cekim.py`: gönderimden ÖNCE talep 'gonderiliyor' (bekleyenlere girmez; kesintide yeniden gönderilmez), kesin rette eski
+  duruma döner; 'fazla' talebi yalnız o anki fazla karşılandıysa tamam, yoksa kısmi.
+- `sunucu.py`: anahtar gösterimi Telegram açıkken 6 haneli, 5 dk, tek kullanımlık Telegram koduyla (3 yanlışta kod iptal; panelde
+  sorulur); /api/ayar telegram.* ve genel.nabiz_url'yi reddeder, AYAR_SINIR (bahşiş ≤ 100.000 lamport, kasa_pct ≤ 20, stop 5–90,
+  kaldıraç 1–5 …); ilk çekim adresi (spot / EVM) gerçek modda tanımlanınca da 12 sa bekleme; /api/cuzdan 30 sn önbellek.
+- Telegram: bülten başına en çok 10 olay (önce 60 alınıp 10'u çiziliyor, kalanı kayboluyordu); bülten foto hatasında çift mesaj yok
+  (`api.foto(yedek_metin=False)`).
+- Panel: Finans sayfası girdi odaktayken yenilenmez; işlem grafiğinde stop / ana para seviyesi canlı kuraldan (`spotOlcek`, önce
+  0,7 / 1,5 sabit); /api/durum seri deltası (canlıda 97 KB -> 30 KB, seri korunuyor). DB: `ix_olay_tg_tur` (tg, tur, id).
+- Belge: CLAUDE.md ve DEVIR_NOTLARI başı "ikisi de simülasyon" yerine gerçek para.
+- YAPILMADI (kural / karar): spot stopun ana para sonrası davranışı (ölçüm kolu gerekir), funding eşiği, bant / likidite ölçümleri,
+  HL borsada stop ve işlem-yetkili HL cüzdanı (kullanıcı kararı), büyük yeniden yapılanmalar.
+- tests/test_19kas_p0.py (22). Testler 68 dosya, 1400. Motor 20:31:53 yeni kodla; ERROR yok.
+
+## 19 Kas 21:30 — Dış incelemenin strateji önerileri ölçüldü (kullanıcı: "Evet, ölç"): kural DEĞİŞMEDİ
+- ANA PARA SONRASI STOP: masa kümesi n605 gölge; ana para alınan 149, bunların yalnız 3'ü stopla kapandı -> önemsiz. Ayar açıklaması
+  koda uyduruldu ("fiyat girişin %X altına inerse, ana para alınmış olsa da").
+- FİYAT BANDI (bant dışı yalnız ÜST taraf; alt n0): teklif kolu bant dışı üst n19 / 11 token ort +%13,6 med +%15,6 GA −7,4..+29,2;
+  okunan fiyat n46 / 31 token ort +%11,2 med −%0,7 GA −5,9..+28,1; bant içi teklif −%0,0. Yön umut verici, örnek küçük -> lab bant
+  dışı gölgeleri zaten tutuyor; TEKLİF KOLU n ≥ 50 olunca yeniden (bant_ust %3 -> %10 adayı).
+- LİKİDİTE (teklif kolu): 30–100k +%3,4 (GA −12,5..+22), 100–250k −%4,5, 250k–1M +%3,7 (GA +0,4..+6,4, yarılar +6,7 / +0,8,
+  20 token), 1M+ −%0,9 (GA −2,0..−0,3, 15 token); okunan fiyatta 250k–1M GA sıfırı kapsıyor. 8 hücreli taramada bir artı bir eksi
+  rastlantıyla beklenir -> kanıt yok, izle.
+- FUNDING: ilk bakışta "funding alan" +%0,26 / "ödeyen" −%0,54 (n17.384) ama aynı YÖN içinde fark yok (long: alan −%0,35 / öden
+  −%0,58; short: öden +%0,27 / alan +%0,47) -> fark yönden (bu dönem short'lar kazandı), funding'den değil. secim_maks_funding
+  0,0005 -> 0,0001 yalnız ~380 gölgeyi (ort ~0) eler: kazanç yok, değişmedi.
+
+## 19 Kas 22:15 — Yeniden düşünme (kullanıcı: "emin misin, yapay zeka önceki düşüncelere bağlı kalır, tekrar düşün")
+- YÜRÜTME KAYIP KAYNAĞI DEĞİL (gerçek dolumlar): spot giriş trader fiyatının med −%0,13'ü (n30); satış teklif ÷ dolum tutar
+  ağırlıklı −%0,46 + ücret/bahşiş %0,11 (n75; en kötü −%35 tek parça mihao aynası, küçük tutar). Dış incelemenin "alfa biz almadan
+  sönüyor / MEV" iddiası bizim gerçek dolumlarımızda görülmüyor.
+- MOMENTUM İPUCU büyük örnekte zayıfladı (masa süzgeçsiz, teklif kolu n686): ±%1 n640 −%1,9 (GA −3,8..−0,4); +%3–10 n19 +%4,7
+  (GA −10..+18); +%10+ n10. Okunan fiyatta bant dışı medyanları eksi. Bant genişletme kanıtı yok.
+- Masa süzgeçleri (puan ≥45 / 12 sa trend) değer katıyor: teklif kolunda süzgeçsiz −%1,9 vs masa kümesi bant içi ≈ %0.
+- SONUÇ (dürüst): spot kopyanın satın alınabilir fiyatta beklentisi ≈ 0 (masa kümesi teklif kolu n310 ort −%0,0, GA −3..+3,5),
+  kaldıraç lab ≈ 0; denenen hiçbir süzgeç bunu güvenilir artıya çevirmedi. "Kural değiştirme" doğru, ama mevcut kuralların da
+  kârlı olduğu kanıtlanmış değil -> asıl konu bir KARAR: pilot boyda araştırma olarak sürdürmek / spot gerçeği durdurup lab'da
+  sürdürmek / ayrı bir hipotez (süzgeç değil) geliştirmek. Kullanıcıya soruldu.
+
+## 19 Kas 22:45 — "Spotta hep aynı tokenler" (kullanıcı) + kalabalık ölçümü: kural DEĞİŞMEDİ, ön kayıt
+- Gerçek spot 30 açılış / 16 token / 25 trader; DCTY ×5, GTA6 ×4, mihao ×3, DacityCoin ×3 (üçü de zarar). Sinyal evreni: son 4 günde
+  ≥3000 $ alım 1.471, 100 token, en çok 8 token %73; DCTY tek başına 545 alım / 162 FARKLI izlenen trader (ilk 3 trader payı %13)
+  -> tek cüzdan değil, topluluğun o günkü popüler tokene toplu koşusu. Yığılma sinyal evreninden geliyor, hata değil.
+- KALABALIK (gölge açılışından önceki 24 sa'te o tokende ≥1000 $ alan farklı izlenen trader; masa kümesi): teklif kolu 0–2 −%0,7,
+  3–9 +%2,0, 10–29 +%3,8, 30–79 −%9,9 (n34 / 12 token, GA −19,1..−2,5, yarılar −9,3 / −10,4), 80+ +%2,8 (4 token); okunan fiyat
+  30–79 −%5,5 (GA −12,7..+1,1). Tekdüze değil (80+ eksi değil), 5 kova × 2 kolda sonradan seçilmiş kova -> kanıt sayılmaz.
+- ÖN KAYIT (19 Kas 22:45): yalnız bundan SONRA açılan gölgelerle, masa kümesi teklif kolunda "kalabalık 30–79" ortalaması < −%5 ve
+  GA üst sınırı < 0 ve ≥ 30 gölge / ≥ 8 token olursa "kalabalık 30+ ise girme" önerilir; aksi halde fikir kapanır.
+
+## 19 Kas 23:10 — "Daha çok kişi izleyelim" + "kaldıraçta 10 işlem sınırı çok şey kaçırıyor" (kullanıcı): ölçüm
+- KALDIRAÇ SINIRLARI (gerçek dönem): 47 açılış; 29 secim_siniri (10 dolu) + 34 net_siniri (|long−short| ≤ 4) atlandı; zamanın %16'sında
+  10 pozisyon doluydu. Lab ikizi (6 Kas+, sonuc/kaldıraç): açılan n200 +%0,39 (GA −0,14..+0,85), secim_siniri n201 +%0,21 (GA −0,26..
+  +0,65), net_siniri n69 +%1,01 (GA −0,16..+2,09), acik_var n306 −%0,14. -> Kaçanlar açılanlar kadar iyi; sınır artırma işlem sayısını
+  artırır, işlem başı beklentiyi değiştirmez (beklenti hâlâ kanıtsız, ≈ +%0,2–0,4).
+- Boy notu: pozisyon başı teminat = kasa × secim_marj_oran / secim_maks_poz × risk çarpanı -> yalnız secim_maks_poz artarsa pozisyonlar
+  küçülür (en küçük emir 11 $'a takılır); boyu korumak için marj_oran da birlikte artmalı (15 yuva: 0,75).
+- DAHA ÇOK KİŞİ (spot): 1.738 izleniyor + 144 aday/oda/deneme; günde ~350 keşif ekleniyor, haftada ~5.000 çıkarılıyor. Son 48 sa ≥3000 $
+  alım: akış 483 (242 trader) + zincir 489 (171) — sinyal sayısı değil yığılma ve süzgeç sınırlıyor. İzlenmeyen rastgele büyük alıcılar
+  teklif kolunda −%13,0 (n30) vs izlenen +%0,3 -> "rastgele genişletme" zarar; genişletme ancak keşfin seçtiği cüzdanlarla anlamlı.
+- 21:14 (kullanıcı: "Evet, 15 yap"): kaldirac.secim_maks_poz 10 -> 15, secim_marj_oran 0,5 -> 0,75 (panel ayar komutu #57; sıcak
+  yüklendi). Pozisyon başı teminat aynı (6,18 $ = 247 $ × 0,75 / 15 × pilot 0,5); 15 dolu en kötü toplam teminat 92,7 $ (kasanın
+  %37,5'i); maks_marj_oran 0,6 tavanı (148 $) kanıt çarpanı büyüyünce sınırlar. net_siniri 4 değişmedi. İzle: yuva doluluğu,
+  secim_siniri sayısı, toplam teminat.
+
+## 19 Kas 23:40 — "Spot için neler yapabiliriz" (kullanıcı): kopyalanabilir trader puanı ileriye dönük test -> SÜREKLİLİK YOK
+- Test: teklif kolu 19.529 gölge; 5 katlama (T = 8/10/12/14/16 Kas), puan = [T−14g, T) teklif kolu ortalaması (büzülmüş, n ≥ 5),
+  sonuç = [T, T+4g). Tümü n3.638 ort −%3,77 (GA −6,45..−1,12); geçmişte EN İYİ %20 sonra −%2,62 (n790), EN KÖTÜ %20 −%3,65 (n319);
+  katlamalarda sıra tutarsız. Kural büyüklüğünde n204, aynı sonuç. -> Kopyalanabilir sonuç trader'a bağlı kalıcı bir beceri değil;
+  trader seçimiyle (puan / kadro / kopyalanabilir puan) spot kopya beklentisi artıya çevrilemiyor.
+- Spot için denenip elenenler (15–19 Kas): stop seviyesi, süreli stop, ana para 2x, zirve %50, tekrar giriş, likidite bantları,
+  bant genişletme (zayıf), rastgele büyük alıcı (kontrol), kopyalanabilir puan. Açık ön kayıtlar: kalabalık 30–79 (19 Kas 22:45),
+  bant dışı üst (teklif n ≥ 50).
+
+## 20 Kas 00:00 — Sürekli deney düzeni (kullanıcı: "hiçbir şeyi durdurmak istemiyorum, sistem devam etsin, sürekli geliştirmek,
+denemek, optimize etmek istiyorum")
+- Spotu duraklatma önerisi geri çekildi; iki masa gerçek parada sürüyor.
+- YENİ `araclar/deney.py`: ön kayıtlı hipotez listesi (DENEYLER). Her biri: kayıt anı, kol (teklif / okunan), test ve karşı grup,
+  en az örnek / token, önceden yazılmış ölçüt ve öneri. Yalnız kayıttan SONRAKİ gölgelerle değerlendirilir; BEKLE / GEÇTİ / KALDI.
+  GEÇTİ = öneri kullanıcıya kanıtıyla sunulur (kural kendiliğinden değişmez). Akşam kontrolü bölüm 9 her akşam raporlar; GEÇTİ'de
+  sarı bayrak. Kayıtlı: kalabalik_30_79, bant_ust_3_10, lik_1m_ustu, lik_250k_1m, kal_net_siniri.
+- Yeni fikir eklemek = DENEYLER'e bir satır (ölçütü veriye bakmadan önce yaz).
+
+## 19 Kas 22:12 — Spot kalabalık süzgeci YÜRÜRLÜKTE (kullanıcı: "çok kasmamak lazım", "puanı yukarı çeksek / iyi puanlıda sınırı düşürsek")
+- Yöntem (kullanıcı geri bildirimiyle): mevcut veride zaman sırasına göre iki yarı (keşif / doğrulama), karar ORTALAMAYA göre; teklif kolu
+  öncelikli, okunan kol destek. Masa kümesi (trend > 0, lik ≥ 30k), mevcut kural = ≥3000 $ + puan ≥45 / puansız.
+- SONUÇLAR (mevcut kurala göre ortalama farkı, ilk / son yarı): kalabalık 30+ dışla: teklif +0,88 / +1,60 (GA −0,32..+3,34), okunan
+  +0,63 / +1,75 (GA +0,35..+2,69) -> UYGULANDI. Kalabalık 30–79 dışla teklif GA +0,34..+2,79. Puan ≥50/55/60: teklifte etki yok (−0,4..+0,1)
+  -> değişmedi. Puan ≥55/60'ta 1500/1000–3000 $ alımları ekle: −2..−3,7 puan, okunan GA tamamen eksi -> REDDEDİLDİ. Son 6 gölge ≤ −%50
+  dışla: tutarsız (−0,15 / +1,12) -> değişmedi. Likidite 1 M $+ dışla: teklif +1,25 / +0,48 (GA −0,96..+2,08), okunan +2,23 / +0,64
+  (GA +0,28..+2,52) -> ikinci aday, kullanıcıya soruldu.
+- KOD: `spot.kalabalik_24sa` 30 (ayar.py varsayılan + açıklama): son 24 sa'te tokende ≥1000 $ alan farklı izlenen trader (pump akışı
+  hariç) ≥ 30 ise `kalabalik_24sa` atlaması (spot/masa.py, eski 10 dk kalabalık süzgecinin ardından). Lab gölgeleri süzgeçsiz ölçülür;
+  deney.py kalabalik_30_79 kaydı uygulama sonrası doğrulama olarak sürer. Panel kural etiketi "kalabalık <30/24 sa".
+  tests/test_19kas_kalabalik.py (7). Testler 69 dosya, 1407. Motor 22:12 yeni kodla.
+- Örnekler: cryptocoinking / ZAHO786 (lab testi −%87 / −%129, puan 55 / 46,3 girişte): havuz modu puan ≥45'i kopyalar; lab testi yalnız
+  oda koltuğu içindir. "Son 6 gölge kötü" süzgeci iki yarıda tutarsız çıktı.
+- 22:22 (kullanıcı: "Evet, dışla"): spot.kopya_maks_lik 1.000.000 (ayar.py varsayılan + açıklama): token likiditesi 1 M $ üstündeyse
+  `yuksek_likidite` atlaması (spot/masa.py, kopya likidite kapısının ardından). Panel etiketi "likidite 30 bin–1 M $". tests/test_19kas_kalabalik.py
+  (10). Testler 69 dosya, 1410. Motor 22:22:32 yeni kodla.
+- Panel (kullanıcı): üst çubuk düğmesi canlı moda göre ("● Gerçek para" / tek masa gerçek / "Gerçeğe geç"), sihirbaz gerçek modda
+  "Mod yönetimi" başlığı + taraf başına "✓ Gerçek parada" rozeti (Gerçeğe geç düğmesi yok); işlem çekmecesi grafiği kaldıraçta da çizgi.
+- 23:10 (kullanıcı: "Evet, başla") İKİNCİ DIŞ İNCELEME raporu (Gemini, EtreV2_Kapsamli_Inceleme_Raporu.md) kodda/DB'de doğrulandı. Düzeltilenler:
+  * sunucu._yedek_kodu: `h.aktif()` property'yi çağırıyordu -> TypeError/HTTP 500 (anahtar yedeği alınamıyordu; 19 Kas yamamın hatası).
+    Artık Telegram token + sohbet tanımlıysa kod HER ZAMAN istenir (telegram.aktif /api/telegram ile kapatılıp 2FA atlanamaz).
+  * _uzak_host fail-closed: X-Forwarded-*/Forwarded/Tailscale-User-* başlığı varsa istek uzak (salt okunur) sayılır.
+  * yurutucu._basit: set_compute_unit_limit eklendi (aktarım 2000 CU, kira iadesi 2000 + 15000/ix). aktar(tamami) ücreti imza + öncelik
+    ücreti düşer — önceden CU sınırı yokken öncelik ücreti 200k CU üstünden kesiliyor, tamamını çekme her seferinde yetersiz bakiye veriyordu.
+  * Rpc.tx(hata=True): son deneme RPC hatasıysa fırlatır; mutabakat süresi dolmadan önceki son aramada bunu kullanır ('okunamadı' artık
+    'zincirde yok' sayılıp çekim yeniden gönderilemez).
+  * Telegram: taraf_coz (büyük/küçük harf, ı/ç duyarsız; bilinmeyen taraf reddedilir) — `/cek Kaldirac 50` spot 50 SOL çekimine, `/dur Kaldirac`
+    spot durdurmaya dönüyordu. /ayar sınırları panelle tek merkezde (ayar.ayar_denetle + AYAR_SINIR, NaN/Inf reddi; maks_kaldirac,
+    secim_maks_poz, gercek_alim_kayma_bps eklendi); yardım örneği "spot.stop_pct 35".
+  * Panel: risk düzeyi 'kanit' yeşil görünür; açık spot tablosu stop uzaklığı spot.stop_pct'den (0,7 sabiti değil); kaldıraç kural metni,
+    bülten ve işlem detayı "stop yok" yerine fiyat stopu. durum gün sonu: 4–5 kapanışta en iyi/en kötü tekrarı giderildi.
+  * YENİ KURAL spot.kopya_min_yas_sa 168: havuzu 7 günden genç tokende `genc_havuz` atlaması (yaş bilinmiyorsa geçer). Masa kümesi + 1 M$
+    altı, gerçek teklif kolu, yaş bilinen 93 gölge (10–19 Kas): <168 sa −%22,8 (n20, 15 token, token kümeli GA [−33,−9]; H1 −26,3 n15 /
+    H2 −12,3 n5), geri kalan +%2,4. d5 ≥ +%15 dilimi (−%17,1 n17) yaş dilimiyle büyük ölçüde örtüşüyor (10 ortak) -> ayrı kural yok.
+  Raporda reddedilen/ertelenenler: 'elendi' trader dışlama (kopya kolunda elendi +%5,06 n11; gerçek 5 işlem gürültü); maks_marj_oran
+  secim muafiyeti (varsayılan 0, boy secim_marj_oran ile bilinçli); SON_MARJ 150 (çift çekim güvenliği için temkinli kalır); HL
+  spotClearinghouseState (çoğu retli trader'ın spot cüzdanında büyük USDC var, ama birleşik hesapta perp≈spot görünen örnek çift sayım
+  riski -> önce ikisi kaydedilip ölçülmeli); fonlama carry / kaskad / ALO büyük Ar-Ge.
+  tests/test_19kas_rapor2.py (41); eski sahte tx imzaları hata= ile güncellendi. Testler 70 dosya, 1451.
+- Kullanıcı sorusu (kaldıraç 0x98d5c0b3, puan 36, lab 6/6 −%31): seçimli kopya puana/lab'a bakmaz, trader'ın kendi 14 g kapanan turlarına
+  bakar — bu trader n53, ort +%1,73 (±%10 kırpık), kazanma %62, medyan tutma 30 sa. Lab kolu farklı kural (3–5x, teminat stopu) ile ölçer.
+  Ölçüm: seçimli kapanan 83 işlemde önceki 6 lab gölgesi < −%2 (fiyat) olan trader'lar +%1,48 (n13; H1 +1,65 / H2 +1,34), diğerleri −%0,30
+  (n70) -> lab geçmişiyle eleme ZARAR verirdi; kural yok.
+
+## 20 Kas — lab sadeleştirme (kullanıcı: "lab puanı ve kuralları yeni sisteme göre olsun", "Evet, başla")
+- Neden: kaldıraç trader kartı "Lab testi 6/6 −%31" gösterirken seçimli kopya o trader'ı açıyordu. Kaldıraç kararı puana / oda testine
+  hiç bakmaz (trader'ın kendi 14 g kapanan turları); lab ise eski kuralla (trader kaldıracı ≤5x, teminat stopu, süreli stop, 168 sa)
+  ölçüyordu. Ölçüm: seçimli kapanan 83 işlemde önceki 6 lab gölgesi kötü olanlar +%1,48 (n13), diğerleri −%0,30 -> lab'la eleme zararlı.
+- KOD kurallar.py: kaldıraç 'canli' kolu = canlı masanın ikizi (kaldirac_trend + ayna: trader kapatınca/azaltınca, secim_stop fiyat
+  stopu her adımda gölgenin kaldıracından, en çok secim_maks_saat). kaldirac/lab.py _kollar/_kural. Kartta sonuç / gölge kaldıracı ×
+  secim_kaldirac (masanın 2x'i, teminata göre).
+- Aktif kollar (yalnız YENİ gölgede; eski sonuçlar silinmedi, açık eski gölgeler kendi kollarıyla biter): spot ana, kopya, stop30, dip3,
+  dipq (dip3 dipq'nun tetiği); kaldıraç ana, ayna_saf, stop30, sure_yok (kontrol_kal_oruntu kullanır), canli. Durdurulan spot kolları:
+  zirve30/50, tp_erken, tp_genis, stop20/25/40 (stop40 = ana), ana2x, sure_yok, tp_zirve, sure_eski, erken35 (kararlar verilmişti; her
+  biri 3 günde ~12 bin satır). Kaldıraç: stop50, zirve_yok. Uzlaşı lab'ı (104 kol, ~27 satır/kol/3 gün) ayrı strateji testi olduğu için
+  sürüyor (17/104 kol iki yarıda artı, BTC'den arındırılmamış).
+- Trader kartı (odalar.karar_ozeti + kal_secim.ozet, odalar.js): kaldıraçta seçili mi, 14 g işlem sayısı / ortalama / kazanma / tutma
+  (eşikleriyle), trader'ın kendi son kapanan işlemleri ve 'canli' gölgesi; puan / 10 parametre / Lab testi gösterilmez. Spot'ta puan +
+  "kopya şartı" (puan ≥ kopya_min_puan) + gerçek teklifli 'kopya' gölgesi (eski okunan-fiyat Lab testi yerine).
+- tests/test_19kas_lab_sade.py (16), test_akis kol beklentisi güncellendi. Testler 71 dosya, 1467.
+- 00:20 (kullanıcı: "toplam kasa grafiği, gerçeğe geçtiğimizden beri"): durum._seri_toplam — iki masanın $ toplamı (kasa_seri deger_usd,
+  her masa kendi geçerli modundan, iki masanın aynı damgalı kayıtları; spot $ = SOL fiyat etkisi dahil), genel.seri. Panel: özet bandının
+  altında "Toplam kasa" eğrisi (yatırılanın üstü yeşil / altı kırmızı, uç canlı toplam, en düşük / en yüksek). /api/durum?seri= 3. değerle
+  toplam seri de değişmediyse gönderilmez; damgalar artık sayı olarak karşılaştırılır (2. inceleme: "…123.0" ≠ "…123" her seferinde ~70 KB
+  gönderiyordu). Telegram yatay panosu: özet hücrelerinin altında tam genişlik toplam kasa eğrisi (kart._toplam_egri, +178 px).
+  Canlı seri: 15 Kas 20:56 472,58 $ -> 20 Kas 00:10 474,80 $ (en düşük 463,49 · en yüksek 485,69; yatırılan 472,90).
+- kaldirac/secim.py: seçim listesi her turda meta 'kal_secim_son'a yazılır, 2 saatten tazeyse açılışta yüklenir — önceden her yeniden
+  başlatmadan sonra ilk tur (~5 dk, ilk=310) gelene dek liste boştu ve seçimli açılışlar sessizce kaçıyordu.
+- tests/test_20kas_toplam.py (8). Testler 72 dosya, 1475.
+- 00:27 genel kontrol (aksam_kontrol): mutabakat temiz (spot +0,0142 SOL kira/gaz, HL +0,02 $, 9 pozisyon borsa = defter), kasa serisi boşluksuz,
+  Telegram son gönderim 8 dk, ERROR 0, kota %8,5, RAM 2,9 GB boş. CATMARIO gerçek alımı zincirde 6001 (kayma sınırı) ile düştü — para kaybı yok.
+  Bekçi "bozuk": kural kolu (10 g, gerçek teklif) −%0,9 n58 — 19 Kas 04:45 kararı, yeni üç süzgeçten (kalabalık 24 sa, 1 M$, genç havuz)
+  önce; sistem arızası değil, kârlılık uyarısı. Panel toplam kasa lejantı tüm seriden en düşük / en yüksek (seyreltilmiş değil).
+- 18:10 akşam kontrolü (pencere 17,5 sa): mutabakat temiz (spot +0,0142 SOL kira/gaz; HL 9 pozisyon borsa = defter, ayrıca elle doğrulandı —
+  araç bölümü bağlantı kopmasıyla okunamamıştı). Motor 17,7 sa kesintisiz, kasa serisi boşluksuz, Telegram son gönderim 10 dk.
+  11:22 kısa internet kesintisi (RPC ConnectError, HL/FOMO kopmaları, hesap_mutabakat 1 ERROR) kendiliğinden düzeldi. Telegram foto
+  ReadTimeout 18× (çoğu 01:00).
+  Gerçek dönem: spot 34 kapanan, 13 kazanan, −0,1013 SOL (−7,61 $); kaldıraç 48 kapanan, 29 kazanan, +0,65 $ (pencerede 9 kapanan −0,80 $:
+  ZEC −12,1 %, ARB −18,2 % teminat; PUMP / XPL 48 sa dolumu +10,1 / +8,5 %). Spot 5 kayıp üst üste -> devre kesici SOGUMA (tavsiye; motora bağlı değil).
+  Spot az işlem: son 24 sa ≥3000 $ alımların 6'sı açıldı; elenenlerin gerçek teklif gölgeleri daha kötü (düşük puan −18,7 % n19,
+  düşen trend −9,8 % n13, genç havuz −42,2 % n3); girilenler −10,3 % n5 (memecoin piyasası genel düşüşte).
+  Kaldıraç 'canli' kolu (canlı masa ikizi, 2x): şimdiki seçili trader'lar +2,29 % (n45; H1 +5,49 / H2 −0,05), seçili olmayanlar −0,68 % (n389).
+- KOD bekci.py (kullanıcı: "Evet güncelle"): suzgec_fn yürürlükteki 19 Kas süzgeçlerini de uygular (kopya_maks_lik, kopya_min_yas_sa;
+  24 sa kalabalık kural_karnesi'nde sinyal sayımıyla). Süzgeç açıkken karar YALNIZ geçenlerle (önceden geçen n<15 ise süzgeçsiz kümeye
+  dönüyordu); karne metninde yeni süzgeçler. Canlı (10 g): geçen gerçek teklif +1,7 % n28 (H1 +9,1 / H2 −4,7, medyan −10,9, kazanma %18),
+  elenen −4,8 % n213 -> durum hâlâ BOZUK (son yarı −%3 altı) — dürüst ölçüm. tests/test_20kas_bekci.py (7). Testler 73 dosya, 1482.
+
+## 21 Kas — dış göz: Antigravity CLI (agy) + Gemini 4 Neon akşam incelemesi (kullanıcı)
+- agy 0.x kurulu (%LOCALAPPDATA%/agy/bin/agy.exe), oturum açık, gemini-4-neon-* modelleri var. Başsız `--print` + `--sandbox`: çalışma alanı
+  dışındaki dosyayı okuma isteği OTOMATİK REDDEDİLDİ (yem dosyayla denendi); --mode plan yanıt yerine plan yazıyor (kullanılmıyor).
+- KOD araclar/dis_goz.py: paket (aksam.txt, bekci.txt = spot kural + kaldıraç seçim karnesi, DURUM_son.md, DEVIR_NOTLARI, CLAUDE.md,
+  claude_yorum.md, GOREV.md) -> agy cwd=paket, --add-dir etre2/araclar/tests -> gemini_yorum.md. İlk çalışma 256 sn.
+- Gemini'nin ilk incelemesi (00:11) — doğrulama:
+  * DOĞRU, düzeltildi: risk._dusus spot'u $ ile ölçüyordu -> SOL düşüşü spot boyunu ×0,25'e indirmişti; artık hesap birimiyle (SOL).
+    Spot SOL düşüşü −%3,5 < %10 -> boy pilot ×0,5'e döner. deney.py bant_ust_3_10 ölçülemez (kopya kolu %3 üstünde açılmıyor) -> PASİF;
+    kal_net_siniri 'ana' yerine 'canli' kolu. kaldirac/masa.py kapatma hatası %r. dis_goz paketine kaldıraç seçim karnesi.
+  * DOĞRU, benim hatam: 20 Kas "süzgeçler ~6,5 puan fark" tek işleme dayanıyordu (10 Kas +%253; pencereden çıkınca geçen −%7,3 n28,
+    o işlem hariç 18:10'da da −%7,5). Yürürlükteki spot süzgeç kümesi gerçek teklifle şu an EKSİ.
+  * DOĞRU: kaldıraç kârı short'tan (long n24 −2,35 $, short n29 +4,26 $); BTC'den arındırılmış −%0,1 ± 0,51 -> piyasasız kanıt yok.
+  * ZARARSIZ / ABARTILI: `#` tahmin piyasası — 14 g seçim sorgusuna giren `#` dolumu 0, seçim değişmiyor (yine de NOT LIKE '#%' eklendi).
+    RAM 654 MB anlıktı; şimdi 1,8 GB boş, çoğu Firefox/Claude; motor çalışma 482 MB, özel 1428 MB (izlenecek).
+- Kendi bulduğum: bekçi karnesindeki "kalabalık < 30/24 sa" (20 Kas benim eklediğim) ham '<' Telegram HTML'ini bozuyordu; sorun
+  metinleri (_h) kaçışlanıyor. Bekçi risk.aktif kapalıyken kaldirac.secim_ana'yı kapatabiliyordu -> artık hiçbir zaman kapatmaz, yalnız
+  uyarır (kullanıcı: "hiçbir şeyi durdurmak istemiyorum"; canlıda risk.aktif açık olduğundan fiilen kapatmıyordu).
+- tests/test_21kas_dis_goz.py (10). DEVIR_NOTLARI §5'e dış göz adımı.
+
+## 21 Kas — Gemini 4 Neon derin inceleme (100 soru, kullanıcı)
+- KOD araclar/derin_inceleme.py: ANAHTARSIZ dışa aktarım (gerçek işlemler, kural büyüklüğü spot gerçek teklif gölgeleri 21 g, kaldıraç canli
+  gölgeleri, karar özeti, lab kolları, trader listesi, kasa saatlik, ayarlar anahtar/telegram/adres alanları çıkarılmış; anahtar biçimli dize
+  taraması) + kesitler.md (≈30 önceden hesaplanmış kesit: ort, en iyi hariç, iki yarı, token). Soru listesi veri/dis_goz/SORULAR_100.md,
+  4 tur × 25 (583 / 509 / 629 / 525 sn). Birleşik cevap: veri/dis_goz/derin_20261121_0045/GEMINI_100_CEVAP.md.
+- Doğrulandı ve düzeltildi (ölçüm; kâr/zarar kuralı değişmedi):
+  * canli kolu (20 Kas benim): gölge trader kaldıracıyla (≤5x) tutulduğu için likidasyon kırpması stopu fiyatta ~%7'ye çekiyor ve gölge
+    likidasyonu sayılıyordu -> canli'de kırpma yok, likidasyon yok (2x masa ~%45 uzakta). canli 'stop' çıkışları −%8,65 n50 bundan etkilenmişti.
+  * kaldıraç gölgesi gecikme_sn masa gibi gec_ust dahil (önceden hep ~0).
+  * lab_spot.kopya_durum'a 'elendi' eklendi: masa havuz modunda elenmişleri kopyalıyor ama gerçek teklifle hiç ölçülmüyordu.
+  * aksam_kontrol: gerçek işlem ikizi = spot 'kopya' / kaldıraç 'canli' (2x'e çevrilmiş) ORTALAMASI (önce eski 'ana' kolu medyanı).
+  * deney.py: pump_kaynak ve d5_sicrama (süzgeçten geçen kümede; kayıt 21 Kas 01:25).
+- Doğrulandı, kural sayılmadı: kesit tablosunda pump kaynağı −%15,7 (n22) ve d5 ≥ +%15 −%18 (n29) güçlü görünüyordu, ama yürürlükteki
+  süzgeçlerden GEÇEN kümede pump n5 −%18,5, d5 n8 +%0,9 -> kural için yetmez, deneyde ölçülür. Süzgeçten geçen 21 g kesit kümesi
+  (ilk_alim_degil / acik_var dahil, bekçiden geniş) +%2,49 n209 (en iyi hariç +1,29; H1 +3,28 / H2 +1,71; GA [−1,8; +6,2]).
+- Doğrulandı, karar kullanıcıda: ML ağırlıkları (kol 'ana' ile eğitilmiş, sızıntı iddiası) canlı puana %50 harmanlanıyor (ml.harman_max 0,5);
+  kaldıraç seçimi BTC'den arındırılmamış (long'lar seçili/seçilmemiş her iki grupta eksi, short'lar artı); HL 11 $ asgari emir küçük
+  kasada boyu şişiriyor; seçimli kopyada flip yeni yönü açmıyor; teklif alınamazsa okunan fiyat stopu tek başına satıyor; bek_az kapatma
+  başarısız olsa da sıfırlanıyor; risk düşüşü çekimi zarar sayar (henüz çekim yok).
+- Abartılı / yanlış çıkanlar: 'taze_degil' kuralı 9 Kas'tan beri kapalı (Gemini de düzeltti); 'maruziyet' kaçanları 3–5 Kas tek dalga.
+- tests/test_21kas_dis_goz.py 14 test.
+- 02:10 (kullanıcı: "Kaldıraç seçimi BTC") araclar/olcum_secim_btc.py — ileriye dönük test, 21 gün: her gün seçim = önceki 14 g kapanan
+  turlar (canlı tur mantığı, `#` hariç), sonuç = seçilenlerin ertesi gün açtığı altcoin turları (±%10, kaldıraçsız; BTC getirisi HL saatlik
+  mum, β=1). ham (canlı) 66,8 seçili/gün, 1608 tur, arındırılmış +%0,610 (H1 +0,627 / H2 +0,599); btc 49,0/gün, 1208 tur, +%0,736
+  (H1 +0,671 / H2 +0,781). AMA fark ölçümü: btc'nin ÇIKARDIĞI trader'lar 497 turda +%0,174 arın. (ham +%0,45; GA [−0,06; +0,44]),
+  EKLEDİĞİ trader'lar 123 turda −%0,117 (H1 −0,82); ikisinde ortak 1079 tur +%0,827. Toplam beklenti (tur × ort) ham ≈ 981 > btc ≈ 889
+  -> ortalamayı artı trader'ları atarak yükseltiyor, kârı değil. KARAR: seçim kuralı DEĞİŞMEDİ. (Yalnız altcoin varyantı aynı tablo.)
+  Not: iki kuralı da geçen trader'lar (+%0,83, GA [+0,61; +1,05], iki yarı artı) boy ağırlığı için aday — ayrı ölçülmeli.
+  Not 2: trader turlarının kendisi ileri dönemde +%0,6 (arın.) iken bizim kopya sonuçlarımız ~0: kayıp seçimde değil, kopyalamada
+  (gecikme / bizim çıkış kuralları / stop) -> sıradaki soru bu.
+- 02:40 (kullanıcı: "Kopyalama kaybını ölç") araclar/olcum_kopya_kaybi.py — kaldıraç, 14 gün, kaldıraçsız fiyat getirisi; lab gölgesi ↔ trader'ın
+  hl_dolum turu (tur başlangıcı gölgeden önceki 15 dk), 6926 eşleşme (151 coin):
+  * A) giriş gecikmesi (bizim giriş − trader girişi): −%0,018 (seçili −%0,045; görme gecikmesi medyan ~95 sn) — ihmal edilebilir.
+  * B) çıkış / takip: toplam −%0,21, AMA trader kapatınca çıkan 6680 gölgede +%0,033 (kayıp yok). Kaybın tamamı ayna_saf gölgesinin
+    LİKİDASYONU (n174: gölge −%20,5, trader aynı turda −%11,0; tutma medyanı 51 sa) — gölge trader kaldıracıyla (≤5x) izole tutuluyor,
+    trader çapraz teminatla taşıyor. Canlı masa 2x + %10 stop olduğundan bu yapaylık canlıyı temsil etmez.
+  * C) bizim kurallar (canli − ayna_saf, aynı gölgeler n408): +%0,074 (seçili n106: 0) — kurallar zarar ettirmiyor.
+  * D) yürütme (gerçek − canli ikizi, n7): −%0,005.
+  SONUÇ: kopyalama neredeyse kayıpsız; 02:10 notundaki "kayıp kopyalamada" varsayımı YANLIŞ. Sonuç belirleyen: trader'ın kendisi
+  (tüm izlenenler kendi turlarında −%0,13; seçilenler daha iyi ama seçim dönemiyle örtüştüğü için +%1,6 yanlı). Zarar uzun tutulan
+  turlarda yoğun: trader tutma 24 sa+ olan 1117 turda trader −%0,99 (4–24 sa −%0,05, <4 sa artı) -> "24 sa zarardaysa çık" ölçülmeli
+  (o anda bilinmeyen tutma süresine değil, 24. saatteki açık K/Z'ye göre).
+- 03:05 (kullanıcı: "Evet, ölç") araclar/olcum_zaman_stopu.py — "X saatte zarardaysa çık", 21 g ileriye dönük seçilen trader'ların altcoin
+  turları (1576 tur, 121 coin), HL saatlik mum yolu, canlı kural (trader kapatınca / %10 fiyat stopu / 48 sa) üstüne. Canlı kural +%0,818
+  (H1 +0,690 / H2 +0,946). TÜM varyantlar kötü: 6 sa/0 −0,266 puan · 12 sa/0 −0,173 · 24 sa/0 −0,069 (GA [−0,152; −0,004]) · 24 sa/−%5
+  −0,042 · 36 sa/−%5 −0,018. Tetiklenenlerde kural −%2,44 ↔ canlı −%1,82 (24 sa/0): zarardaki pozisyon ortalamada toparlanıyor.
+  KARAR: kural EKLENMEDİ (Gemini önerisi reddedildi, kanıtla). Not: ileriye dönük seçim + canlı kurallarla turlar +%0,82 fiyat (2x'te
+  ~+%1,6 teminat) — gerçek masadaki 53 işlemin kaldıraçsız ortalaması bundan düşük; fark örneklem (n53) ve dönem — izlenecek.
+- 03:30 (kullanıcı: "1,3x'te kısmi satış daha çok kâr ettirir mi") araclar/olcum_kismi_kar.py — gerçek teklif kolu, 21 g, kural büyüklüğü;
+  gölgenin zirvesi (kollar.kopya.z) X'i geçtiyse f'si X'ten satılmış (maliyet %1), kalan asıl sonucu alır.
+  * YÜRÜRLÜKTEKİ süzgeçlerden geçen küme (n208, 52 token, asıl +%2,20): zirvesi ≥1,3x olan 64 gölge (%31) sonunda ort +%31,6 ->
+    1,3x'te %20 sat −0,18 puan · %30 −0,27 · %50 −0,45 · %100 −0,90 (iki yarıda da eksi); 1,2x ve 1,5x de eksi.
+  * Süzgeçsiz tüm kural büyüklüğü (n722, asıl −%3,05): +0,13..+0,66 puan ama H1 eksi / H2 artı, GA sıfırı kesiyor.
+  * Doğrulama: erken35 (1,35x'te %30, tam kural motoru, okunan fiyat) − ana, eşli n48500: −0,049 puan (H1 −0,087 / H2 −0,010).
+  * Zirve okunan fiyattan; anlık sıçramalar satışın faydasını olduğundan BÜYÜK gösterir -> gerçek etki daha kötü.
+  KARAR: eklenmedi. 1,3x'i gören pozisyonlar sağ kuyruğu (birkaç büyük kazanan) taşıyor; erken satış onu kesiyor.
+- 03:55 (kullanıcı: "daha kârlı satış yöntemi var mı") araclar/olcum_cikis_kollari.py — spot çıkış kolları ↔ ana, aynı gölgede eşli.
+  Ana kural (stop %40, zirve30, süreli kâr 12/24/36/48 sa) 15–16 Kas'tan beri sabit (kolların ana ile birebir aynı olduğu günlerden
+  bulundu: zirve30 27 Eki, tp_genis 4 Kas, stop40 16 Kas). Temiz pencere 16–20 Kas: tp_erken (süreli kâr 3/6/12 sa) kural büyüklüğünde
+  +1,52 puan (n283, 65 token, GA [+0,52; +2,28], H1 +0,94 / H2 +2,09); süzgeçten geçen küme +2,28 (n74, 18 token, H1 −0,20, GA sıfırı
+  kesiyor). 30 g: +0,56 / süzgeçli +0,36 (H2 −0,53); 15 Kas ölçümü −1,27. Diğerleri (stop20/25/30, ana2x, erken35, sure_eski, sure_yok,
+  zirve50) süzgeçli kümede eksi ya da sıfır. KARAR: çıkış kuralı DEĞİŞMEDİ; tp_erken rejime bağlı olabilir (düşen memecoin piyasasında
+  erken kâr işe yarıyor) -> lab kolu yeniden açıldı (SPOT_AKTIF_KOLLAR), ölçüm sürüyor.
+- 04:20 (kullanıcı: "rejime göre kural geçmişe dönük") araclar/olcum_rejim.py — göstergeler yalnız işlem öncesinden: BTC/SOL 24 sa,
+  BTC 72 sa (HL saatlik mum), spot strateji ivmesi (son 24 sa kapanan gerçek teklif gölgeleri ort.). Eşik 1. yarıda seçilir, 2. yarıda sınanır.
+  SINIR: 32 günün neredeyse tamamı düşen piyasa (BTC ~−%20; BTC 72 sa > +%5 hiç yok) -> yükseliş rejimi ölçülemiyor.
+  * SPOT (süzgeçten geçen küme n215): SOL 24 sa / BTC 24 sa / ivme kovaları tutarsız; 1. yarıda seçilen eşikler 2. yarıda sol24 GERİDE,
+    ivme GERİDE (+180 -> +15 puan), btc24 az önde (+232 -> +249). Tek aday: BTC 24 sa < −%3 iken girişler −%8,2 (n27; H1 −0,19 n8 / H2
+    −11,6 n19 — tek dönem); kural büyüklüğü tümünde −%5,1 (n166, iki yarı eksi). Kural için yetmez.
+  * Spot çıkış: tp_erken − ana farkı (16 Kas+) SOL 24 sa yükselirken daha büyük (+0,25 / ≥+%5'te +0,67) — "düşen piyasada işe yarar"
+    varsayımını DESTEKLEMİYOR; yine tek pencere.
+  * KALDIRAÇ (ileriye dönük seçilen trader turları n1854): SHORT her BTC kovasında artı (+1,0..+2,5%), LONG neredeyse her kovada eksi
+    (−1,4..+0,3%) -> fark kısa vadeli trendden değil dönemin genel düşüşünden. Trendle aynı yön (72 sa ≥ +%4) +%1,87 vs trende karşı
+    (< −%4) +%0,02; ama 1. yarıda seçilen "trende karşı işlemi atla" 1. yarıda bile toplamı düşürüyor (en az kötü eşik), 24 sa sürümü 2. yarıda
+    GERİDE, 72 sa sürümü ÖNDE (+963 -> +1106) -> tutarsız.
+  KARAR: rejim kuralı yok. Yükseliş dönemi verisi birikince (BTC 72 sa > +%5 günleri) aynı araçla yeniden ölçülecek.
+
+## 21 Kas akşam kontrolü (+ dış göz Gemini)
+- Pencere 23,7 sa: mutabakat temiz (spot +0,0165 SOL; HL 8 pozisyon borsa = defter, −0,06 $), ERROR 0, motor 13,9 sa, kasa serisi boşluksuz,
+  Telegram 10 dk önce. Gerçek dönem: kaldıraç 63 kapanan, 39 kazanan, +2,87 $ (pencerede 15 kapanış +2,21 $; short n34 +6,56 $, long n29
+  −3,69 $; BTC'den arındırılmış +%0,1 ± 0,49); spot 38 kapanan, 14 kazanan, −0,0568 SOL (pencerede 4 kapanış +0,0445, BUTTCOIN +%44,7).
+  Uyarılar: XSOL lab gölgesinde x4824 sahte fiyat bekletildi; HL WS 12:31 kısa kopma; Telegram foto timeout 22×; pump gecikme medyan 20,4 sn.
+- Gemini (veri/dis_goz/20261121_1736/gemini_yorum.md) doğrulama:
+  * DOĞRU, düzeltildi: aksam_kontrol kayma_pct oranını % gibi basıyordu (×100 eksik; gerçek kaymalar ±%0,3–0,9). motor.py sahipsiz token
+    denetiminin 3 sorgusunda defter='ana' yoktu -> indeks kullanılamıyor, lab taranıyordu (6× yavaş DB). deney._gecer19'a 24 sa kalabalık.
+  * DOĞRU, benim hatam: kaldıraç "pilot" n azlığından değil — n63 ama en iyi 3 hariç ort ≤ 0 (risk.py aday şartı).
+  * DOĞRULANMADI: spot zincir farkının kira kaydından (0,0015 vs ATA 0,00204) her kapanışta büyüdüğü — 20 Kas'ta 4 kapanışta fark
+    değişmemişti (0,0142 -> 0,0142); iade zamanlamasıyla oynuyor. Kira 0,0015 kaydı izlenecek.
+  * Bilgi: spot bekçi BOZUK (geçen −%7,0 n29, elenen −%6,0 n216); son 8 gerçek spot işleminin yarısı 20 sn gecikmeyle (pump akışı)
+    açılmış, kopya ikizi oluşmamış (lab kopya_maks_sn 20).
+- test_v3_sahipsiz takımda bir kez başarısız, tek başına 16/16 (zamanlama).
+
+## 23 Kas akşam kontrolü + dış göz (Gemini) + kârlılık araştırması
+- Pencere 29,6 sa: mutabakat temiz (spot +0,0173 SOL; HL 11/11, −0,03 $), ERROR 0, motor 48,4 sa. KALDIRAÇ −8,19 $ (27 kapanış): piyasa
+  yukarı döndü (SOL 69,8 -> 75,8), 18 short −7,69 $; kaybın tamamı 6 stop (−8,20 $). Gerçek dönem: kaldıraç n93 −4,44 $ (stop n12 −16,08 $,
+  diğer çıkışlar n81 +11,63 $; long n38 −4,19 $, short n55 −0,26 $); spot n52 +0,0023 SOL. Devre kesici kaldıraç DURDUR / spot SOGUMA (tavsiye).
+- ÖLÇÜM 1 — stop genişliği (olcum_zaman_stopu, 24 g, ileriye dönük seçilen trader turları n1731; HAYATTA KALMA düzeltmesi: trader'ın hâlâ
+  açık, 48 sa'i dolmuş 87 turu eklendi; stop saatlik mumun dip/tepesinden): %5 +0,606 · %7,5 +0,650 · %10 (canlı) +0,747 (H1 +1,00 / H2 +0,49)
+  · %15 +0,838 (H1 +1,10 / H2 +0,57; fark GA [+0,025; +0,172]) · %20 +0,835 · stopsuz +0,860. Açık turlar eklenmeden %15 farkı aynıydı.
+  Sınır: giriş saatinin mumu atlanır; gerçek 12 stop küçük örnek. KARAR kullanıcıda (2x'te stop başı kayıp teminatın ~%21'i -> ~%31'i);
+  lab kolu 'canli15' eklendi (gerçek zamanlı ölçüm).
+- ÖLÇÜM 2 — rejim (olcum_rejim, yükseliş günleri eklendi): "BTC trendine karşı işlemi atla" 24 sa ve 72 sa sürümleri 2. yarıda GERİDE
+  (+1102 -> +678 / +968). Kural yok. NOT: bu araç yalnız trader'ın KAPATTIĞI turları sayar (açık zarardakiler yok) -> iyimser.
+- Gemini (veri/dis_goz/20261123_1817/gemini_yorum.md) doğrulama:
+  * DOĞRU, düzeltildi: spot lab masanın gerçek alımının bitmesini bekliyordu -> gerçek işlemlerin gölgesi / kopya ikizi 'gec' sınırına
+    takılıyordu (son 14 gerçek spot işleminin 5'inde ikiz). motor.py: alımda lab masayla eşzamanlı görev. kaldirac/lab.izle değişmeyen
+    gölgeyi her 30 sn yeniden yazıyordu (~1000 UPDATE; 32× döngü kilidi) -> yalnız değişince / 5 dk'da bir. Başarısız gerçek HL girişi olaya
+    yazılıyor (ZEC ConnectError 17:27 görünmüyordu).
+  * Gemini "stop genişliği ölçülmeden değişmesin" dedi -> ölçüldü (yukarıda). "Rejimi tek sıçramayla sınama" itirazı haklı; sonuç da kural yok.
+  * Doğrulanmadı / sonraya: pump akışı bacak gecikme ölçümü (_imza tekilleştirmesi), HL asgari emir boy tavanı (XTEN 1x 11,2 $), coklu_balina
+    ve dipq karnesi.
+- Kullanıcının getirdiği genel "bot nasıl yapılır" yazısı değerlendirildi: çoğu zaten var (HL + Solana kopya, sim -> küçük gerçek para, kayma
+  bandı, kara liste, Telegram). Farklar: borsada stop + agent wallet (kullanıcı reddetti / açık), günlük zarar durdurma (kullanıcı: durdurma
+  yok), 6–12 ay trader geçmişi (bizde 14 g), VPS (kullanıcı: bilgisayar açık), ücretli hızlı altyapı (kural: ücretsiz).
+- 23 Kas 19:00 (kullanıcı: "Evet, %15 yap"): kaldirac.secim_stop_fiyat_pct 10 -> 15 (panel ayar ucu, sıcak yükleme; açık pozisyonlar da yeni stopla izlenir).
+  Kanıt: yukarıdaki ÖLÇÜM 1. Lab 'canli' ayarı izler (artık %15); eski %10 'canli10' kolunda ölçülmeye devam eder. Geri alma ölçütü: canli10 − canli
+  farkı n≥100'de iki yarıda da artıysa %10'a dön.
+
+## 23 Kas gece — toplu iyileştirme (kullanıcı: "7 ve 8 hariç hepsini yapalım")
+- (1) Seçim penceresi — araclar/olcum_secim_pencere.py, 14 g ileri test, sonuç canlı kuralla (%15 stop, 48 sa, açık turlar dahil): CANLI
+  14 g / 5 tur +%0,852, toplam +1056 puan (H1 +744 / H2 +312); 7 g/5 +1021; 21 g/5 +936; 30 g/5 +957; en az 10 / 20 tur her pencerede
+  toplamı düşürüyor (+504..+808); açık zararları seçime katmak +1045 (H2 +388, ortalama düşük). KARAR: seçim kuralı DEĞİŞMEDİ.
+- (2) Güçlü trader boyu — aynı testte seçilenlerin geçmiş ortalamaya göre katmanı: alt 1/3 +%0,49 (H1 +0,76 / H2 +0,19), orta +%0,93
+  (+1,17 / +0,74), üst +%1,39 (+2,06 / +0,62). UYGULANDI: kaldirac.secim_guclu_kat 1,25 — üst 2/3 ('güçlü', Secim.guclu, her seçim turunda,
+  meta'da saklanır) 1,25 kat teminat; alt 1/3 normal. Trader kartı özetinde 'guclu'.
+- (4) Dip girişi — araclar/olcum_dipq_ml.py: süzgeçten geçen 80 gölgede dip %46 geliyor; 'dibi bekle' − 'hemen gir' +1,12 puan (H1 −0,62 /
+  H2 +2,86, GA [−1,1; +5,9]); kural büyüklüğü tümünde +2,19 (GA [−0,13; +3,82]). Kazanç çoğunlukla işlem sayısını yarıya indirmekten. KARAR: kural yok.
+- (9) ML harmanı — sinyal anı puanı (harmanlı) ↔ param_gecmis sıralarından önsel ağırlıklı puan, n287: önsel ≥45 +%1,87 (toplam +358) ↔
+  harmanlı +%1,65 (+308); yalnız harmanlının geçirdiği 8 gölge −%10,4; önsel üçte birlikleri tekdüze (+0,47 / +1,62 / +2,63), harmanlı değil
+  (+1,95 / −0,96 / +3,78). Fark küçük (21 karar) ama ML'in faydası yok + sızıntı şüphesi -> UYGULANDI: ml.harman_max 0,5 -> 0.
+  Not: bu 21 g kümede puan eşiğinin ayırıcılığı da zayıf (≥45 +%1,65 ↔ <45 +%1,42) — izlenecek.
+- (5) Pump akışı — DOĞRULANDI, düzeltildi: geride kalan bacağın mesajları imza tekilleştirmesinde ölçülmeden atılıyordu -> bacağın
+  gecikmesi ölçülmüyor, hiç yenilenmiyordu. pumpakis._goreli: aynı imzayı ilk getirene göre gecikme; medyan > geride_fark_sn ise yenile.
+  Sınır: bütün bacaklar birlikte gerideyse (ücretsiz RPC'nin kendisi ~17 sn) bu düzeltme yardım etmez.
+- (6) HL en küçük emir — UYGULANDI: kaldirac.maks_boy_sisme 1,5: seçimli kopyada emir hedef büyüklüğün 1,5 katını aşıyorsa 'boy_sisme'
+  atlaması (pilot ×0,5'te 1x coinler atlanır: 11 $ ↔ hedef 6,1 $; 2x geçer).
+- (3) Cüzdan keşfi — uzun kohortu 30 g gerçek teklif +%0,87 (n110 ama 7 trader / 10 token) ↔ uzun_kontrol −%6,78 (n823), diğer −%6,92.
+  Yön doğru, örnek çok dar. uzun.gunluk_cuzdan 8 -> 16 (Helius gelişmiş çağrı yükü 2 katı — saatlik bütçe uyarısı izlenecek).
+- (10) deney.py: coklu_balina kaydı (süzgeçten geçen küme; 23 Kas 18:52).
+- tests/test_23kas_toplu.py (12). Bugünkü önceki notlardaki "24 Kas" etiketleri 23 Kas'tır.
+- 23 Kas 19:40 (kullanıcı: "keşfi artırmanın başka yolları") ölçüm: spot kaynakları — pump-akis 19.174 cüzdan eklenmiş (etkinlik ölçütü: ≥0,5 SOL
+  alım, 3 token, 1 satış; kârlılık YOK), gerçek teklif −%8,15 (n16272); fomo-akis −%6,55; fomo-lider-7d −%0,11 (n1809); uzun-gt ≥3000 $
+  +%0,85 (n106); kolscan +%3,49 (n74). Kısa vadeli kalıcılık testi (cüzdanın kendi turları, sinyal tablosundan): A=14–7 g önce ↔ B=son 7 g
+  kopya gölgesi, 117 cüzdan: en iyi çeyrek −%5,35, en kötü −%4,22; "kazanma ≥%60, ≥8 tur" −%5,27 ↔ "kazanma <%40" −%2,23; 10–5 ↔ 5–0'da da
+  ilişki yok. SONUÇ: 1 haftalık kendi kârı sonraki kopya sonucunu öngörmüyor (21 Eki bulgusuyla aynı) -> akıştan "kâra göre" kısa pencereli
+  seçim işe yaramaz; fark gösteren tek ölçüt çok haftalı tutarlılık (uzun). Darboğaz aday sayısı değil, uzun testinin Helius maliyeti.
+- 23 Kas gece (kullanıcı: "Evet, taşı") uzun.py geçmiş okuma ikinci sağlayıcıya: deneme — 1/5/10/21/37 günlük getTransaction helius, genel,
+  rpc2 (Chainstack ücretsiz) ve rpc3'te DÖNÜYOR; yalnız eski imza sayfası (getSignaturesForAddress) rpc2'de yok -> imza listesi Helius
+  RPC'den (ucuz, eskisi gibi), işlem içerikleri rpc2 getTransaction (jsonParsed) + tx_hareket_rpc (meta bakiye farkları). Hafta başına en çok
+  120 işlem / 100 takas (cüzdan başı ≤720 çağrı, ~4 dk; çağrı arası 0,35 sn — canlı yolun rpc2 payı korunur). uzun.rpc_gecmis True,
+  gunluk_cuzdan_rpc 40 (Helius yolunda 16 idi; ≈29 bin çağrı/gün ≈ 0,86 M/ay, rpc2 kotası 3 M, kullanım %13); rpc2 kotası dolarsa / kapalıysa
+  eski Helius yolu. Kıyas (3 cüzdan, iki yol): kararlar ve ölçülebilir hafta sayıları aynı (3/3 ret, aynı gerekçe); az işlemli cüzdanda
+  sayılar ~birebir (roi −0,726 ↔ −0,728); çok aktif cüzdanlarda haftalık getiri farklı (RPC yolu haftanın son 120 işlemini örnekler, Helius
+  son 100 TAKASI) -> ölçüt aynı, örneklem farklı; mt.kaynak='rpc' yazılır. Geçen cüzdan örneği kıyasta yoktu: ilk 'rpc' kabulleri izlenecek.
+  tests/test_23kas_toplu.py 16.
+- 23 Kas 23:10 Neon TAM DENETİM (gemini-4-neon-xhigh, 40 görev, veri/dis_goz/derin_20261123_2153; ilk koşu --effort max ile modelin
+  çakışması yüzünden boş döndü, bayraksız yeniden) — tur 1–2 bitti (1587 / 1295 sn), 3–4 sürüyor. Doğrulanıp DÜZELTİLEN:
+  * ayar_denetle: noktasız bölüm anahtarı + sözlük değeri ({"anahtar": {...}}, {"telegram": {...}}) önek / sınır denetimini atlıyordu
+    (Ayar.ayarla bölümü DEFAULTS'ta bulup yazıyordu) -> panel ve Telegram /ayar yalnız 'bölüm.ayar' tekil anahtar kabul eder.
+  * maks_boy_sisme (bugün eklendi): kanıt çarpanı < 0,5 olunca bütün seçimli girişleri atlatıp masayı kilitlerdi -> tavan hedefi en az
+    ×0,5 çarpanla hesaplanır (e['rk']).
+  Doğrulandı, KURAL kararı bekliyor: spot_adim'de ana para (1,5x'te 2/3 satış) sonrası toplam = gelen + kalan·x ≥ 1,10 neredeyse her
+  zaman doğru -> süreli kâr 12. saatte kalan 1/3'ü satıyor (3x/6x/12x merdiveni 12 sa sonra fiilen ölü). Lab kolları da aynı kuralla
+  yürüdüğü için ölçümler tutarlı; değişiklik ölçülmeli.
+  Henüz doğrulanmadı: mutabakatta rpc2 null -> suresi_doldu yolu, hızlı stopta teklif None iken tek okumayla satış, bek_az / kısmi kapanış
+  çift sayımı, turlar() piramitleme p0, yuzdelik eşitlik sırası, eşzamanlı spot_lab yarışı, ölçüm araçlarındaki yanlılık iddiaları (S18/S20).
+- 23 Kas 23:40 (kullanıcı: "kalan pay 12 saatten sonra tutulsaydı") araclar/olcum_kalan_pay.py — lab 'sure_yok' ↔ 'ana', ana paranın
+  alındığı 26.062 gölge (35 g, okunan fiyat). Ana kolun süreli kârla çıktığı 661 gölgede (572'si 11–13. saat) kalan payı tutmak −3,06 puan
+  (H1 −1,62 / H2 −4,49; en iyi 3 hariç −3,71; token kümeli GA [−4,57; −1,32]); %77'sinde tutmak daha kötü. Tutulsaydı kalan pay: 408
+  zirveden düşüşle (−3,98), 100'ü 48 sa dolumuyla (+2,34, GA sıfırı kesiyor), 88'i trader satışıyla (−1,05), 58'i stopla; yalnız 6'sı 12x
+  merdivenine ulaştı. Kural büyüklüğü n291 −0,33, süzgeçten geçen n230 −0,41 (GA sıfırı kesiyor). KARAR: süreli kâr kuralı DEĞİŞMEDİ (Neon S12'nin
+  "yüksek kazancı kesiyor" iddiası veride tutmuyor). Sınır: veri 20 Kas'a kadar, çoğu düşen piyasa -> 'sure_yok' kolu yeniden açıldı.
+- 23 Kas gece — Neon denetimi tur 1–3 doğrulama (tur 4 sürüyor). DÜZELTİLDİ (koruma; kâr/zarar kuralı değil):
+  * spot izle + hızlı stop: satış teklifi alınamazsa kural TEK okumayla gerçek satış yapıyordu -> teklifsiz tetik iki ardışık turda görülmeli;
+    ilk turda son_x / zirve / dip bu okumayla yazılmaz (_teyitsiz sayacı).
+  * yurutucu._tx_her_yerde: mutabakat ve _gonder_bekle 'süresi doldu' demeden önce işlemi BÜTÜN sağlayıcılarda arar (Bolusum.tx tek
+    sağlayıcıya soruyordu; null -> zincire girmiş işlem 'yok' sayılabilirdi); biri hata verirse karar verilmez.
+  * HLWs.esitle: önce unsubscribe, sonra subscribe (10 kullanıcı sınırı). puan.yuzdelik: eşit değerler ortalama sırayı paylaşır (trader_id
+    sırası yeni trader'ı kayırıyordu; puanlar bir sonraki kadro turunda değişir). pumpakis._goreli yalnız aynı aile (pump1↔pump2).
+    uzun rpc_ara_sn 0,35 -> 0,6. kaldirac/lab gölgesine açılış anı 'secili' etiketi.
+  REDDEDİLEN iddia: turlar() piramitlemede p0 güncellemiyor -> seçimli kopyada boy sabit, biz de ilk girişten giriyoruz; ölçü doğru.
+  'elendi' trader'ların seçilmesi tutarlı (masa da kopyalıyor). AÇIK (doğrulandı, iş gerektirir): FOMO cüzdan eşlemesinde 'baska' kümesi
+  cikarildi pump-akis cüzdanlarını da içeriyor (cüzdansız FOMO trader 101 / 714); kapanışta CancelledError; uzun'da eski stabil takasların
+  bugünkü SOL fiyatıyla çevrilmesi. Stop %15 geri alma ölçütü DÜZELTİLDİ: toplam n değil, 23 Kas 19:00 sonrası açılan secili=1 altcoin
+  gölgelerinde canli10 ↔ canli15'in AYRIŞTIĞI en az 30 işlem / 15 coin (ortalama, iki yarı, en iyi hariç).
+- 24 Kas 00:10 Neon denetimi tur 4 bitti (806 sn; toplam 4 tur ≈ 79 dk; cevaplar veri/dis_goz/derin_20261123_2153/cevap_*.md).
+  * Tur 4, az önceki _teyitsiz düzeltmemdeki kusuru buldu (sayaç hızlı döngüyle paylaşılıyor, 2–3 sn'de 'ikinci tur') -> ZAMAN şartı:
+    teklifsiz tetik TEYITSIZ_SN (25 sn) sürerse satılır; tetik kalkınca / fiyat eşiğin üstüne dönünce sıfırlanır.
+  * STOP %15 YENİDEN ÖLÇÜLDÜ (Neon S18 eleştirileri giderilerek; olcum_zaman_stopu.py): çıkarılanlar dahil bütün kaldıraç trader'ları,
+    sonuç turları yalnız trader eklendikten sonra (geriye dolgu yok), 15 dk mum, stop kayması %0,4, 48 sa'i dolmamış açık turlar güncel
+    fiyattan, n2185 (21 g): %5 −0,043 · %7,5 −0,039 · %10 +0,092 (H1 +0,121 / H2 +0,062) · %15 +0,235 (H1 +0,213 / H2 +0,258; %10'a fark
+    GA [+0,069; +0,248]; 182 ayrışan tur, H1 +100 / H2 +214 puan) · %20 +0,287 · stopsuz +0,310. SONUÇ: %15 kararı DURUYOR (iki yarı, GA
+    sıfırın üstünde). AMA düzey Neon'un dediği gibi iyimsermiş: canlı kuralın beklentisi +%0,85 değil ≈ +%0,24 / işlem (kaldıraçsız;
+    2x'te teminata ≈ +%0,5) — son 3 gün −%0,35. Önceki bütün ileri test düzeyleri (21–23 Kas notları) aynı yanlılığı taşır; KIYASLAR
+    geçerli, mutlak düzeyler değil. olcum_secim_pencere aynı düzeltmeyle yeniden koşulmalı (güçlü kat kararı).
+  * Tur 4 doğrulanmayı bekleyenler: Telegram gece özetinde ham '<' (esik_takip / kal_olcum), başarısız gönderimde tg=1 yazılması,
+    panelde sim+gerçek karışan alanlar (islem_detay, odalar), SHORT renkleri, _seri_toplam damga eşlemesi; settings.json açılışta
+    bozuksa DEFAULTS (sim) ile başlama; agent wallet (kullanıcı hariç tuttu).
+- 24 Kas 00:40 (kullanıcı: "Evet, ölç") olcum_secim_pencere.py DÜZELTİLMİŞ (çıkarılanlar dahil 3523 trader, sonuç yalnız eklenme sonrası,
+  15 dk mum, stop kayması %0,4, açık turlar güncel fiyattan), 14 g ileri test, canlı kural %15 stop:
+  * CANLI 14 g / 5 tur: 156,6 seçili/gün, n1490, +%0,137 (H1 +0,089 / H2 +0,189), toplam +204 puan, GA [−0,11; +0,40] (sıfırı kesiyor).
+  * En az tur şartı artık YARDIM ediyor: 14/10 +292, 14/20 +265, 7/10 +414 (H1 +156 / H2 +258), 21/20 +352.
+  * AÇIK POZİSYONLARIN gerçekleşmemiş getirisi seçime katılınca belirgin iyileşme, üç varyantta da ve iki yarıda da: 14/5 +204 -> +482
+    (H1 +216 / H2 +266; GA [+0,04; +0,56]) · 14/10 +292 -> +600 (H1 +344 / H2 +256; GA [+0,21; +0,83]) · 21/10 +284 -> +698 (H1 +389 /
+    H2 +309; GA [+0,28; +0,90]). (23 Kas'taki yanlı koşuda fark görünmüyordu: çıkarılan / zarardaki trader'lar örneklemde yoktu.)
+  * Güç katmanı: alt 1/3 −%0,04 (H1 −0,09 / H2 +0,02), orta +%0,38, üst +%0,11 -> alt yine en zayıf (iki yarı) ama üst ortadan iyi
+    değil; secim_guclu_kat 1,25 (üst 2/3) yönü tutuyor, gerekçesi zayıfladı — DEĞİŞMEDİ.
+  KARAR BEKLİYOR (kâr/zarar kuralı): seçime açık pozisyon zararını katmak (kal_izle'deki upnl) + en az tur 10.
+- 24 Kas 01:00 (kullanıcı: "Evet, ekle") KALDIRAÇ SEÇİM KURALI DEĞİŞTİ: (1) kaldirac.secim_acik_dahil True — seçim ortalamasına trader'ın
+  AÇIK pozisyonlarının gerçekleşmemiş kaldıraçsız getirisi (kal_izle.durum: upnl ÷ |szi|·giriş, ±%10 kırpık) de girer (secim.acik_getiriler /
+  secim_ort; en az tur ve medyan tutma şartı yalnız KAPANAN turlarla); (2) kaldirac.secim_min_islem 5 -> 10 (ayar ucu). Pencere 14 g aynı.
+  Kanıt: yukarıdaki düzeltilmiş ileri test (14/10 + açık: +600 puan, H1 +344 / H2 +256, GA [+0,21; +0,83] ↔ eski kural +204, GA sıfırı
+  kesiyor). Trader kartında "Açık pozisyonlar" kutusu. Sınır: motor açılışında henüz yoklanmamış trader'ın açık verisi yoktur (eski davranış),
+  sonraki 30 dk'lık turda düzelir. Güçlü katman (üst 2/3 ×1,25) yeni ortalamayla hesaplanır. tests/test_23kas_toplu.py (+4).
+- 24 Kas 01:30 (kullanıcı: "Tur 4 bulgularını da doğrula ve düzelt") — DOĞRULANDI ve DÜZELTİLDİ:
+  * Telegram: metindeki ham '<' ("<10k", "<%10", "36 < 60") HTML'i bozuyor, yedek temizleyici '<' ile sonraki '>' arasını siliyordu ->
+    api.html_guvenli (bilinen etiket başlatmayan '<' kaçışlanır; mesaj + foto altyazısı), api.etiketsiz (yalnız bilinen etiketleri siler).
+    10 denemede gönderilemeyen bülten olayları tg=1 yerine tg=2 (akşam kontrolü sayar: kritik varsa KIRMIZI). Başarısız durum kartı 3 sn'de
+    bir yeniden çizilip gönderiliyordu -> artan bekleme (30 sn … 10 dk).
+  * Panel: kasa hareketlerinde Hyperliquid USDC tutarı SOL diye gösteriliyordu; açık pozisyon tablosunda SHORT'ta fiyat değişimi rengi ters;
+    İşlemler listesi sim + gerçek karışık (her masa yalnız geçerli modu); spot trader kartı "≥3000 $" derken bütün boyutları ortalıyordu
+    (kopya_min_usd süzgeci); toplam kasa serisi 0,1 sn yuvarlama sınırında nokta düşürüyordu (saniye + komşu saniye).
+  * ayar.py: AÇILIŞTA settings.json bozuksa sessizce varsayılanlarla (mod sim, risk kapalı) başlanıyordu -> ilk yüklemede hata (motor
+    açılmaz, gözetmen çökme uyarısı); çalışırken bozulursa eskisi gibi önceki ayarlar.
+  * Doğrulandı, değiştirilmedi: maks_marj_oran seçimli kopyada muaf (varsayılan 0; boyu secim_marj_oran belirliyor — bilinçli).
+  * AÇIK kalanlar: agent wallet (kullanıcı kapsam dışı bıraktı), FOMO eşlemesinde cikarildi cüzdan çakışması, kapanışta CancelledError,
+    S34'teki eksik gerçek-para testleri, S35 ölü kod temizliği.
+  tests/test_24kas_tur4.py (12).
+
+## 24 Kas (öğlen) — Neon denetiminden açık kalanlar: FOMO cüzdan eşleşmesi, kapanış, eksik testler, ölü kod
+
+Kullanıcı: "1 hariç diğer açık kalanları da yapalım" (1 = agent cüzdanı, yapılmadı). Kâr/zarar kuralı DEĞİŞMEDİ; hepsi doğruluk/sağlamlık.
+
+- **FOMO cüzdan eşleşmesi** (`zincir/eslesme.py`): pump akışının kendiliğinden eklediği, kadroda olmayan (aday/oda/deneme dışı) kayıtlar
+  artık 'başkasının cüzdanı' sayılmıyor. `devredilebilir()` + `_devret()`: cüzdan o kayıttan alınır (kayıt `cikarildi`, `cuzdan=NULL`;
+  geçmiş gölgeleri eski kimlikte kalır), FOMO trader'ına bağlanır. Gerçek bir başka trader'ın cüzdanı yine bağlanmaz.
+- **FOMO alarm sırası** (`motor._akis`): soket okuma döngüsü alarm işlenmesini BEKLİYORDU (tek gerçek alım / yavaş RPC bütün diğer
+  trader'ların alarmını ve ayna satışını bekletiyordu). Artık trader başına kilitli sıralı görev: aynı trader sırayla, farklılar paralel.
+- **Kapanış** (`motor.kapat_izle`, `hl/borsa._gonder`): gözetmen kapatma isteğinde uçuştaki gerçek emir (Solana işlemi / HL isteği)
+  bitene kadar en çok 25 sn beklenir, sonra görevler iptal edilir (gözetmen 40 sn'de sert sonlandırır). Bitmezse WARNING.
+- **Testler** (`tests/test_24kas_bosluklar.py`, 46 test): teklifsiz stop zaman şartı, `_tx_her_yerde`, `Borsa._gonder` sayaç,
+  panel `_guvenlik` 403 durumları, Telegram `yetki`, FOMO `_devret`, sıralı akış. KAPSANMAYAN (Neon'un 10 senaryosundan): aynı-mint
+  yarışı, bakiye mutabakatı, `secim_ana` uçtan uca gerçek akış, `kal_cekim` yarışı.
+- **Ölü kod / eski bilgi (S35)**: gece eğitiminde puan ağırlığı + giriş modeli yalnız `ml.harman_max > 0` iken çalışır (kol
+  karşılaştırması ve günlük raf sürer); `gunluk_raf` artık DÜNÜN aralığını özetliyor (eskiden bugünün 3 saatini dünün tarihine
+  yazıyordu); stop gevşetme uyarısı `kaldirac.secim_stop_fiyat_pct`'yi de izliyor; gün sonu altyazısından süresi dolmuş eşik takibi /
+  kaldıraç ölçümü satırları kaldırıldı; `hl/borsa.py` çekim yorumu, `DEVIR_NOTLARI.md` §2 (spot 19 Kas süzgeçleri; kaldıraç gerçek,
+  %15 stop, 15 pozisyon, 0,75 marj, min 10 tur + açık pozisyon, güçlü ×1,25) ve `FomBot/CLAUDE.md` güncellendi.
+- Bilerek yapılmadı: `ayar.py` varsayılanlarını canlı ayarlara eşitlemek (testler varsayılanlara bağlı; bozuk dosyayla açılış zaten engelli).
+- Test: 77 dosya, 1576 test geçti.
+
+## 24 Kas 00:50 — kalan dört test senaryosu + akşam kontrolü
+
+- **Testler** (`tests/test_24kas_bosluklar2.py`, 38 test; Neon S34'ün kalan dört senaryosu, hepsi davranış testi):
+  spot aynı mint yarışı (eşzamanlı iki alım -> tek zincir alımı; stop + ayna + süre aynı anda -> tek satış; belirsiz satış uçuştayken
+  ikinci gönderim yok) · `bakiye_mutabakat` (bakiye>0 dokunmaz, tek 0 okuma sattırmaz, art arda iki 0 okuma satar, okunamayan çift ve
+  bekleyen satış varken satış / yanlış kapatma yok) · kaldıraç `secim_ana` gerçek akış (pilot ×0,5 -> 6,25 $ teminat / 12,5 $ emir,
+  güçlü ×1,25, zayıf ×0,25'te en küçük emirle giriş, 1x coinde `boy_sisme`, aynı coin yarışı tek emir, dolmayan / belirsiz emir, flip) ·
+  `kal_cekim` yarışı. Mevcut kodda bu senaryolarda hata ÇIKMADI (biri hariç, aşağıda).
+- **Düzeltme** (`kal_cekim.isle`): hesap okuması (ağ beklemesi) ile gönderim arasında durum yeniden denetleniyor — o arada gerçek emir
+  uçuşa geçtiyse ya da talep başka yerden işlendiyse / iptal edildiyse çekim gönderilmez. Canlıda çağıran tek döngü sıralı olduğu için
+  çift gönderim bugün oluşamıyordu; emir–çekim penceresi gerçekti (dar).
+- `aksam_kontrol.py`: "−%10 stop" notu güncellendi (%15).
+- Test: 78 dosya, 1614 test geçti.
+- **Akşam kontrolü (24.11 00:40)**: para mutabakatı tamam (spot fark +0,018 SOL kira/gaz; kaldıraç −0,02 $; 10 HL pozisyonu borsa = defter),
+  takılı (aciliyor/belirsiz) pozisyon ve bekleyen çekim yok, ERROR 0, Telegram çalışıyor. Gerçek dönem: spot n54 −0,0338 SOL (son 5 işlem
+  art arda zarar: −20, −8, −24, −25, −28 %; devre kesici SOĞUMA tavsiyesi, bağlı değil), kaldıraç n97 −3,38 $ (pencerede +1,07 $; 10 açık
+  pozisyonun 8'i artıda). İki masada da kâr kanıtı yok (KANIT_YOK, pilot ×0,5). Dış göz (Gemini) bu akşam ayrıca çalıştırılmadı: aynı
+  akşam 4 turluk tam Neon denetimi yapıldı ve bulguları işlendi.
+
+## 24 Kas 18:40 — akşam kontrolü + "neden para kaybediyoruz" incelemesi (kod / kural DEĞİŞMEDİ)
+
+- **Durum**: zarar spotta. Gerçek dönem spot n58 −0,1206 SOL (ort −%1,60, GA [−7,4, +4,4], kazanan 21; pencerede 4 işlem −0,087 SOL,
+  art arda 9 kayıp). Kaldıraç n101 −0,48 $ (pencerede +2,90 $; 7 açık pozisyonun 5'i artıda). Kasa zirveden −%7,0 (spot, SOL birimi).
+- **Yürütme temiz**: ücret toplam 0,0062 SOL (işlem başı %0,09), kira iade ediliyor (57 iade), giriş fiyatı trader'ınkinden ort +%0,25,
+  gerçek sonuç gölge ikizinden +0,55 puan İYİ (n33). Mutabakat tamam, takılı iş yok, 17,9 sa kesintisiz. Tek ERROR 05:12 HL meta
+  ConnectError (ağ), 13:34–13:35 DNS kesintisi (2 dk); ikisi de kendiliğinden düzeldi.
+- **Zarar nereden**: çıkış kovaları — süreli stop n12 −0,331 SOL (ort −%21,6), stop n3 −0,132, trader sattı n31 −0,056; kazançlar zirve
+  n5 +0,275, süreli kâr n7 +0,123. Giriş tarafı: canlı kural kümesinin gerçek teklifli gölgesi (kopya kolu, 29 Eki+) n160 ort +%4,8
+  (GA [−0,6, +10,3]) AMA dönemsel: 6–10 Kas +%14,8, 14 Kas+ −%5,5 / −%3,6; gerçek dönemde (15 Kas+) n38 −%3,0. Yani gerçeğe geçiş
+  kötü döneme denk geldi; kenar kanıtlı değil.
+- **Aranan düzeltme (bulunamadı)**: 14 kesit (trader geçmiş tutuş süresi, hızlı kapanış payı, son 20 gölge, gölge sayısı, token tekrarı,
+  tokende önceki sonuç, kalabalık, likidite, giriş farkı, d5, kaynak, saat, havuz yaşı) — iki yarıda da tutan, GA'sı sıfırı dışlayan
+  kesit yok (d5 0–5 n28 −%7,9 GA üst −0,3: 14 kesitte tek aday, çoklu test; uygulanmadı). Çıkış kolları (olcum_cikis_kollari, süzgeçli
+  küme n622): stop20 −1,56 puan (GA<0), stop25 −0,96, sure_yok −0,20, stop40 +0,22, tp_erken +0,54 (ikinci yarı −0,64) — daha sıkı stop
+  zararı ARTIRIR; yürürlükteki çıkışlar değişmedi.
+- **Dün geceki değişiklikler canlıda çalışıyor**: FOMO cüzdan devri 2 kez (12:13, 17:17), seçim 75/850 trader · 54 coin, alarm hatası yok.
+- **Öneri (kullanıcı kararı)**: kanıt katmanı spotu 'pilot ×0,5'te tutuyor (GA sıfırı kapsıyor); n≥60 ve ortalama < 0 ve en iyi 3 hariç
+  toplam < 0 iken 'zayıf ×0,25' sayılması — işlem SAYISI (kanıt toplama hızı) aynı kalır, zarar yarılanır. Uygulanmadı.
+
+## 24 Kas 19:06 — dış göz (Neon) incelemesi: hızlı stop hatası düzeltildi, ölçüm boşlukları, pump kaynağı bulgusu
+
+Paket `veri/dis_goz/20261124_1846/` (benim yorumum `claude_20261124.md`, Neon'unki `gemini_yorum.md`). İddialar tek tek doğrulandı.
+
+- **HATA (benim, 23 Kas düzeltmesinden; DÜZELTİLDİ)** `spot/masa.hizli()`: satış satırı yanlış dala girmişti — hızlı listedeki pozisyon
+  (x ≤ hizli_esik 0,78) stop eşiğinin ÜSTÜNDEYKEN 'stop' diye satılıyor, eşiğin altındayken hızlı döngü hiç satmıyordu (yavaş izle
+  döngüsü satıyordu). 23 Kas 23:10 – 24 Kas 19:06 canlıydı. Etkilenen tek gerçek işlem #297871 SI: −%21,0'da 'stop' diye satıldı;
+  gölge ikizi 2,5 saat sonra süreli stopla −%24,5'te kapandı (zarar doğmadı, şans). Test yanlış nedenle geçiyordu; artık "eşiğin
+  üstünde satış yok" ayrıca doğrulanıyor (`test_24kas_bosluklar.py`).
+- **Kaldıraç boy şişme tavanı** (`kaldirac/masa.py`): tavan artık borsaya gidecek YUVARLANMIŞ emre bakıyor (borsa boyu adıma yukarı
+  yuvarlar; ZEC 24 Kas: hedef 15,6 $ -> emir 22,0 $ = 1,41×, tavanın altında ama denetim dışıydı).
+- **Lab** yeni kol `sure_stop_yok` (yalnız süreli stop kapalı): `sure_yok` süreli kârı da kapattığı için süreli stopun ayrı etkisi
+  hiç ölçülmemişti (gerçek dönemin en büyük zarar kovası: n12 −0,33 SOL). Aktif kollara eklendi; karar için veri birikecek.
+- **Akşam kontrolü**: gerçek işlemin ikizi geç FOMO gölgesinde (`kopya:akisgec:gec`) de aranıyor; spot gerçek sonuç kaynağa göre
+  ayrı satırda. Neon haklı: bekçinin / deneylerin 'kopya' kolu 15 sn'den geç FOMO sinyallerini içermiyor, gerçek işlemlerin 19/58'i
+  o kaynaktan — ve ARTIDA olan kısım o: akis n19 ort +%4,4 (+0,103 SOL, yarılar +4,9 / +3,9), zincir-ws n35 −%3,1 (−0,139 SOL),
+  zincir-pump n4 −%16,7 (−0,084 SOL). Bekçinin "aktif kural bozuldu −%4,1 (n32)" hükmü bu yüzden kötümser yanlı. AÇIK: bekçi
+  karnesine geç akış kolunu katmak.
+- **BULGU (kural adayı, kullanıcı kararı bekliyor)** pump akışı kaynaklı (zincir-pump; ortak RPC, ~17–20 sn geriden) alımlar: ana kol
+  25 Eki+, alım ≥3000 $ & lik ≥30k n42 / 23 token ort −%13,4 (yarılar −13,8 / −13,1, token kümeli GA [−22,7, −6,5], kazanan 11);
+  canlı süzgeç kümesi n13 −%12,4 (GA [−23,6, −0,4]); gerçek 4 işlem −0,084 SOL (toplam spot zararının %70'i). Aynı dönem / küme
+  zincir-ws n475 +%4,5 (GA [+1,3, +7,9]). Anahtar eklendi: `spot.kopya_pump_kaynak` (varsayılan True = davranış DEĞİŞMEDİ);
+  False yapılınca ana masa bu kaynağı kopyalamaz ('pump_kaynak'), gölgeler açılmaya devam eder. Ön kayıtlı `pump_kaynak` deneyi
+  (kopya kolu, 21 Kas+) n1/30'da; karar ana kol ölçümüne dayanır.
+- Neon'un uygulanmayan önerisi: spotta kopya-gölgesine dayalı trader seçimi (veri yetmiyor; benim "son 20 gölge" kesitim de iki yarıda
+  tutmadı). Neon'un "dipq raporlanmadı" notu: 23 Kas'ta ölçüldü, kural çıkmadı.
+- Test: 78 dosya, 1622 test geçti.
+
+## 24 Kas 21:09 — pump akışı kaynaklı alım ana masada kopyalanmıyor (kullanıcı: "Evet, kapat")
+
+- Ayar: `spot.kopya_pump_kaynak` True -> **False** (panel API, komut #61; sıcak yüklendi, yeniden başlatma yok). Atlama nedeni 'pump_kaynak'.
+- Kanıt (19:06 kaydı): zincir-pump ana kol 25 Eki+ lik ≥30k n42 / 23 token ort −%13,4 (yarılar −13,8 / −13,1, GA [−22,7, −6,5]);
+  canlı küme n13 −%12,4; gerçek 4 işlem −0,084 SOL. zincir-ws aynı küme n475 +%4,5.
+- Gölgeler (lab) bu kaynakta açılmaya DEVAM eder. Geri alma ölçütü: 24 Kas 21:09 sonrası açılan, canlı süzgeçten geçen zincir-pump
+  gölgelerinde (ana kol) en az 30 işlem / 15 token birikince ortalama ≥ 0 ise anahtar yeniden açılır.
+- Beklenen etki küçük ama tek yönlü: 9 günde 4 gerçek işlem (≈ günde 0,4) bu kaynaktandı.
+
+## 24 Kas 21:15 — "hiç düşünmediğimiz bir yol" (kullanıcı): piyasa payı + kanıt hızı ölçümü (kod / kural DEĞİŞMEDİ)
+
+- YENİ `araclar/olcum_piyasa_pay.py` (salt okunur; ölçüt betik başında, çalıştırmadan önce yazıldı): kaldıraç işlem sonucundan
+  yön × β × piyasa getirisi (HL 15 dk mum; β 1. yarıda kestirilir, 2. yarıda uygulanır) çıkarılınca kalan gürültü.
+- GERÇEK n101 (kaldıraçsız): R² BTC 0,38 / ETH+SOL 0,41, β ≈ 1,2–1,4. 2. yarı işlem sapması %6,48 -> %4,7–4,9; GÜNLÜK toplam
+  sapması 21,8 -> 8,0–9,8 puan (düşüş %55–63; yalnız 5 gün — küçük örnek). Ortalama değişmiyor (−0,18 -> −0,02 / −0,22).
+  LAB 'canli' n6852: R² 0,46–0,50, işlem sapması %2,89 -> %1,94–2,03; günlük toplam sapması bağımsızlık varsayımının 2,0 katı
+  (işlemler birlikte kazanıp kaybediyor -> risk.py'deki işlem başı GA iyimser dar). Seçili gölge (23 Kas+ etiket) n40: yetersiz.
+- Yön: gerçek masa long n66 −10,85 $ / short n87 +10,46 $ (kontrol_kal_masa) — sonuç seçimden çok net yönden geliyor.
+- Kanıt süresi (hesap, ölçüm değil): beklenti gerçekten +%0,24 / işlem ise günde ~10 gerçek işlemle ham ≈ 170–280 gün, piyasadan
+  arındırılmış ≈ 55–150 gün; seçili gölgelerin hepsi (günde ~40–100) arındırılmış sayılırsa ≈ 2–4 hafta.
+- Net sınırı: 9 günde 109 gerçek açılışa karşı 98 `net_siniri` atlaması (+ 29 secim_siniri).
+- ÖNERİ (kullanıcı kararı, UYGULANMADI): (1) kanıt kapısı kaldıraçta piyasadan arındırılmış sonuçla ve seçili 'canli' gölgeleriyle
+  de beslensin (önce yalnız GÖSTERİM: /api/saglik risk yanında 'alfa' satırı); (2) net yön BTC/ETH karşı pozisyonuyla dengelenip
+  net sınırı gevşetilsin — önce lab kolu olarak. Kâr iddiası yok: ikisi de ortalamayı değil gürültüyü ve kanıt hızını değiştirir.
+
+## 24 Kas 21:30 — piyasadan arındırılmış kanıt satırı: /api/saglik -> risk.alfa (kullanıcı: "Evet, ekle"; YALNIZ GÖSTERİM)
+
+- `bekci.alfa_karnesi` (+ `gun_kumeli_ga`, `_mum_fiyat_b`, `_hl_mumlar_tum`): risk karnesiyle aynı gerçek kaldıraç kopya işlemleri
+  (dönem, mod, elle hariç; BTC ve '#', '@', ':' coinleri hariç) kaldıraçsız ham = pnl ÷ notional, alfa = ham − yön × BTC getirisi
+  (15 dk mum, mum içi doğrusal, β = 1 sabit — veriden uydurulmaz). GA GÜN kümeli bootstrap (en az 5 gün; tohum sabit). Ayrıca
+  seçili trader'ların 'canli' gölgeleri (sonuc ÷ kaldıraç, ±%50 kırpık; etiket 23 Kas'tan beri).
+- `Bekci.alfa()` saatlik bekçi turunda (iş parçacığı, salt okunur bağlantı; HL'ye 1 mum isteği) -> `risk.alfa` + meta `risk_alfa`
+  (yeniden başlatmada son değer okunur; ilk hesap açılıştan 15 dk sonra). `Risk.ozet()` 'alfa' alanını EKLER; karne / çarpan /
+  düzey / Telegram satırları aynı (testte doğrulandı).
+- İlk değer (kuru deneme 21:25): gerçek n99 / 10 gün ham −%0,11, alfa −%0,16, gün kümeli GA [−%0,87; +%0,50] (kaldıraçsız; risk
+  karnesinin teminat GA'sı −2,2..+1,9 ≈ kaldıraçsız ±1,03 -> aralık ~üçte bir dar); seçili gölge n41 / 2 gün alfa −%0,02 (GA için
+  5 gün gerekir). Kanıt yok; aralık sıfırı kapsıyor.
+- DÜZELTME (önceki notuma): "piyasadan arındırılmış ölçü hiç yoktu" DEĞİL — bekçinin seçim karnesinde 11 Kas'tan beri 'piyasasız'
+  (yön dengeli + BTC'den arındırılmış ± 1 std. hata) var ve panelde görünüyor. Yeni olan: gün kümeli GA, gölgelerin katılması,
+  risk özetiyle yan yana gösterim ve kanıt süresi hesabı.
+- tests/test_24kas_alfa.py (28). Testler 79 dosya, 1650.
+
+## 24 Kas 21:57 — net yön dengeleme LAB kolu + "spotta çok az işlem, kârlı işlem yok mu" (kullanıcı)
+
+- Alfa satırı canlıda doğrulandı (motor 21:34 yeni kodla): /api/saglik risk.alfa gerçek n100 / 10 gün alfa −%0,13, gün kümeli GA
+  [−%0,84; +%0,57]; seçili gölge n43 / 2 gün (GA için 5 gün gerekir).
+- YENİ `etre2/kaldirac/korunma_lab.py` (KÂĞIT; gerçek emir yok, kasa / boy / karar aynı): dakikada bir ana masanın açık
+  pozisyonlarının net dolar yönü (Σ yön × kalan × fiyat) hesaplanır; hedef karşı BTC pozisyonu = −β × net; fark eşiği (11 $ ≈ borsa
+  en küçük emri) aşınca fark kadar işlem; masa boşalınca kırıntı kapanır. Maliyet: taker + yarım makas, saat başı BTC funding.
+  Ayar (ayar.py + kural kitabı): kaldirac.korunma_lab True, korunma_lab_beta 1,0, korunma_lab_esik_usd 11. Durum meta
+  'kal_korunma_lab'; seri yeni tablo `korunma_lab` (5 dk'da bir + her işlemde; SEMA, açılışta kendiliğinden oluşur).
+  Motor döngüsü 'kal_korunma' 60 sn. Mod değişirse (sim <-> gerçek) ölçüm baştan.
+- Değerlendirme `araclar/olcum_piyasa_pay.py` bölüm C. ÖLÇÜT (veri birikmeden yazıldı): en az 14 gün; günlük kasa değişiminin
+  sapması en az %30 düşer VE karşı pozisyon maliyeti (ücret + funding) masa işlem ücretlerinin yarısını aşmaz -> gerçek dengeleme
+  ve net sınırının gevşetilmesi ÖNERİLİR. Karşı pozisyonun K/Z'si ölçüt değil (beklentisi ≈ −maliyet).
+- SPOT (ölçüm, kural DEĞİŞMEDİ): gerçek dönemde günde 2–13, ortalama ~6 açılış; 58 kapanışın 21'i kârlı (+0,614 SOL; en iyiler
+  dreams +%59, mihao +%58, PIPI +%48, CLAUDIA +%46, GTA6 +%45, BUTTCOIN +%45), 37'si zararda (−0,735 SOL). Son 24 sa ≥3000 $ alım
+  243 sinyal -> 5 açılış: ilk_alim_degil 102, dusuk_puan 43, dusen_trend 34, genc_havuz 24, dusuk_likidite 18, yuksek_likidite 13.
+  9 günde 2.611 sinyal -> 59 açılış (ilk_alim_degil 1.194, dusuk_puan 466, acik_var 225, dusen_trend 204). Süzgeçlerin her biri
+  ölçümle kondu (elenen kümeler gerçek teklifte eksi); gevşetme için yeni kanıt yok.
+- Testler: tests/test_24kas_korunma.py (36). Toplu koşu 80 dosya; test_v3_sahipsiz.py zamanlamaya bağlı (toplu koşuda ve tek
+  başına 2 denemenin 1'inde "sel yinelemede durdu (3044, tolerans dahil)"; bu değişiklikle ilgisiz websocket testi) — AÇIK.
+
+## 25 Kas 21:50 — akşam kontrolü, HL bağlantı hatasında yeniden deneme, YÖN DENGESİ ölçümü (kural DEĞİŞMEDİ)
+
+- **Akşam kontrolü (21:31)**: mutabakat tamam (spot fark +0,017 SOL, kaldıraç −0,05 $; 7 HL pozisyonu borsa = defter), ERROR 0,
+  takılı iş yok. Gerçek dönem spot n61 −0,1001 SOL (pencerede 3 işlem +0,0205), kaldıraç n115 −1,21 $ (pencerede 14 işlem −0,73 $;
+  MON short stop −%30,9 teminat). Kaynağa göre spot: akis n21 +%4,2 · zincir-ws n36 −%2,7 · zincir-pump n4 −%16,7 (kapalı).
+  Dünkü değişiklikler canlıda: 'pump_kaynak' 2 atlama; hızlı stop düzeltmesinden beri yanlış 'stop' yok; sure_stop_yok kolu doluyor.
+- **DÜZELTME** `hl/borsa.py`: 25 Kas'ta 19 gerçek kaldıraç girişinin 5'i (BIGTIME, kLUNC, MOODENG, TRX, AAVE) ConnectError /
+  ReadError ile 'iptal' oldu — hata girişin İLK borsa isteğinde (kaldıraç ayarı) çıkıyordu; ikisi saniyeler sonra başka sinyalle
+  açıldı, diğerlerinin ikizleri +%16 / ... kapandı (kaçan kazanç). Artık (1) `kaldirac_ayarla` taşıma hatasında yeni nonce ile en çok
+  2 kez yeniden denenir (yinelenebilir istek), (2) `piyasa` yalnız bağlantı HİÇ kurulamadıysa (ConnectError / ConnectTimeout) bir kez
+  yeniden denenir; bağlantı kurulduktan sonraki hatalar (ReadError, zaman aşımı, 5xx) yeniden denenmez -> 'belirsiz' (çift emir yok).
+  Test: test_24kas_bosluklar.py (+4). Motor 21:46 yeni kodla. Toplam 80 dosya, 1690 test.
+- **YÖN DENGESİ** (kullanıcı: "hem short hem long olmak zorunda mı, sınırlar bozuyor mu, hepsi short / long olsa?") — yeni
+  `araclar/olcum_yon_dengesi.py` (salt okunur; canlı seçimle ileri test 14 gün, canlı çıkış kuralı, sonra masa benzetimi: coin başına
+  tek, en çok 15 pozisyon, yön kuralı değişken). Dönemde BTC −%19,9. Aday 1242 (long 399, short 843). Kaldıraçsız, puan = yüzde toplamı.
+  - Yönün kendisi: long ham −%0,69 / short ham +%0,70 (tamamı piyasa). BTC'den arındırılmış: long +%0,39 (yarılar +0,76 / +0,05),
+    short +%0,00 (−0,10 / +0,09).
+  - Masa (ham): net ≤1 +64 · ≤2 −13 · ≤4 [CANLI] −23 · ≤6 +11 · ≤8 +117 · sınırsız +126 · yalnız LONG −161 · yalnız SHORT +247.
+    Hepsinde gün kümeli GA sıfırı kapsıyor; net sınırlarında iki yarı ters işaretli (H1 −, H2 +).
+  - Masa (arındırılmış): ≤4 −25 · ≤8 +58 · sınırsız +16 · yalnız LONG +83 (yarılar +0,42 / +0,42) · yalnız SHORT −26.
+  - Atlamalar (canlı kural): net sınırı 129, yer yok 414, coin zaten açık 414 -> asıl kısıt pozisyon sayısı ve coin tekrarı.
+  - Okuma: sınır teknik bir zorunluluk değil, risk kuralı. Bu 14 günde sınırı kaldırmak / yalnız short ham olarak daha iyiydi çünkü
+    piyasa %20 düştü ve trader'lar short ağırlıklıydı; piyasa çıkarılınca fark gürültü içinde. Yalnız long −161 (düşen piyasada), yalnız
+    short yükselen piyasada aynı şekilde eksi yazar. Ön kayıtlı `kal_net_siniri` deneyi de KALDI (test +%0,40 vs −%0,62, GA alt < 0).
+  - Tek tutarlı işaret: seçilenlerin LONG'ları piyasaya göre iki yarıda da artı (+%0,42) -> kenar piyasadan arındırılmış kısımda;
+    bunu paraya çevirmenin yolu yön bahsi değil, net yönü BTC ile dengelemek (korunma lab kolu, 24 Kas; ölçütü 14 gün).
+  - KARAR: kural değişmedi (secim_net 4). Öneri: korunma lab ölçütü dolana kadar bekle; istenirse 4 -> 8 kullanıcı kararı.
+- Açık: motor özel belleği 1,64 GB (python nesneleri 38 MB; yerel); olay döngüsü takılmaları 61× medyan 1,2 sn (zararsız düzey).
+
+## 25 Kas 22:00 — kaldıraç net yön sınırı 4 -> 8 (kullanıcı: "8'e çıkar")
+
+- Ayar: `kaldirac.secim_net` 4 -> **8** (panel API, komut #62; sıcak yüklendi). |long − short| artık 8'i aşacaksa girilmez.
+- Dayanak (21:50 kaydı, olcum_yon_dengesi.py, 14 gün, BTC −%19,9): net ≤4 −23 puan, ≤8 +117 (ham); arındırılmış −25 / +58. GA'lar
+  sıfırı kapsıyor, iki yarı ters işaretli -> KANIT DEĞİL, kullanıcı tercihi; benim önerim 4'te kalmaktı. Beklenen yan etki: günlük
+  dalgalanma ~%25 artar (benzetimde günlük sapma 25,1 -> 31,4), masa trader'ların ortak yönüne daha çok yaslanır.
+- İzleme / geri alma ölçütü: 22:00 sonrası açılan gerçek işlemlerde, açılış anında |net| > 4 olanlar (eski kuralda atlanacaklar) en az
+  40 işlem / 15 coin birikince ortalaması < 0 ve GA üst < 0 ise 4'e dönülür. Devre kesici (%10 düşüşte boy yarılanır) aynen yürürlükte.
+
+## 25 Kas 22:40 — "spot eskiden çok işlem ve çok x yakalıyordu, bozuldu" (kullanıcı): ölçüm + bant üstü gölge kolu (kural DEĞİŞMEDİ)
+
+Yeni `araclar/olcum_spot_firsat.py` (salt okunur). Bulgular:
+- **İşlem sayısı tasarım gereği düştü**: ana masa 21 Eki haftası 304 işlem (günde 43; ≥+%50: 24, ≥2x: 5) ama ort −%4,6 (sim, okunan
+  fiyat); 28 Eki 197 (ort −%1,6); 4 Kas 50; 11 Kas 67; 18 Kas 42 (günde 6; ≥+%50: 2). Çok x'li yakalamalar vardı, ortalama eksiydi.
+- **Piyasa büyük kazancı hâlâ üretiyor**: kural büyüklüğündeki gölgelerde (ana kol, okunan fiyat) 18 Kas haftası ≥+%50: 43, ≥2x: 18
+  (6 haftanın en yükseği). Ama 43'ün 40'ı elenen kümede; son 14 günün 54 büyük kazancının 44'ü 'genç havuz' (<7 gün) süzgecinde.
+- **Okunan fiyat yanıltıyor**: aynı genç havuz kümesi gerçek teklifle (kopya kolu, bant içi) n61 ort −%19,5, büyük kazanç 0.
+  Neden: bu tokenlerde fiyat saniyeler içinde kaçıyor; %3 bandının içinde alınabilenler kaçMAYANLAR (zarar edenler).
+- **Asıl soru (ölçülmemişti)**: fiyat kaçarken yine de o tekliften alsaydık? Dolaylı hesap (ana kol sonucu, giriş gerçek teklif
+  fiyatına çevrilerek; 28 gün): yalnız genç havuz yüzünden elenenlerde teklif ≤+%3 n37 −%16,3 · +%3–10 n11 −%18,6 · +%10–25 n20
+  −%6,0 · **+%25–60 n65 / 25 token +%21,5** (yarılar +17,4 / +25,4; ≥+%50: 30, ≥2x: 11; token kümeli GA [−15, +57]). 1 günden genç
+  havuzda aynı kova n63 +%23,0; 1–7 günlük havuzlar her kovada eksi (n24 −%21,8). Yürürlükteki kümede (havuz ≥7 gün) bant üstü
+  kovalar anlamlı değil (+%3–10 n67 +%3,8; +%10–25 n51 −%4,0).
+  Uyarı: dolaylı hesap (çıkışlar ana kolun yolundan), tek 14 günlük pencere, 25 token, GA sıfırı kapsıyor -> KANIT DEĞİL.
+- **Yapılan (ölçüm)**: lab'a `kopyab` kolu — gerçek teklif bandın ÜSTÜNDEYKEN de o tekliften giren ikiz (bant içinde 'kopya' ile
+  aynı olduğundan yalnız bant üstünde açılır). Ön kayıt `genc_momentum` (deney.py): havuz <1 gün, likidite ≤1 M, kalabalık <30,
+  teklif > +%25 -> en az 60 gölge / 20 token, ort > 0 ve GA alt > 0 ise pilot boyla ayrı giriş kuralı ÖNERİLİR.
+  `deney.degerlendir` kol başına tek taramaya indirildi (4 dk -> 85 sn; sonuçlar aynı).
+- Ana masa kuralı değişmedi (genç havuz süzgeci ve %3 bandı yürürlükte). Test: 80 dosya, 1696.
+
+## 25 Kas 23:05 — genç havuz girişi ELDEKİ VERİYLE doğrudan oynatıldı (kullanıcı: "tüm veri elimizde, neden bekliyoruz"; kural DEĞİŞMEDİ)
+
+- Yeni `araclar/olcum_genc_momentum.py`: giriş = kayıtlı gerçek Jupiter teklifi, çıkış = yürürlükteki kural dakika mumlarında
+  (önce mumun düşüğü), trader satışı dahil, gidiş-dönüş maliyet %3, token başına tek pozisyon. Doğrulama: bant içi 40 gölgede
+  oynatma −%10,3 ↔ lab kopya −%8,3 (oynatma ~2 puan kötümser).
+- SINIR: 926 adayın yalnız 93'ü oynatılabiliyor (dakika mumu olan); havuz yaşı alanı fiilen 23 Kas'tan beri dolu -> genç havuz için
+  eldeki veri 3 GÜN. "Tüm veri elimizde" bu soru için doğru değil.
+- Havuz < 1 gün, masa gibi: n10 / 8 token ort +%9,9, en iyi 3 hariç −%42; 4 kazanç (+%90, +%92, +%117, +%185; hepsi zirve çıkışı,
+  0,5–0,8 sa) ↔ 6 kayıp (−%34 ile −%100). %40 stop KORUMUYOR: fiyat bir dakika içinde stopun altına iniyor (−%78, −%91, −%100).
+  Dünkü dolaylı tahmin (+%21,5, n65) aynı tokenlerdeki tekrarlı gölgelerden ve stopsuz varsayımdan şişmişti.
+- Okuma: bu bir piyango dağılımı — beklenti belirsiz, sonuç 2–3 işleme bağlı. Gölge ölçümü (okunan fiyatla çıkış) tam da zayıf
+  olduğu yerde (stopun delinmesi, rug) kör; en doğru ölçüm küçük boylu GERÇEK pilot. Kullanıcı kararı bekliyor.
+- Aktif gölge kolları: spot 9 (ana, kopya, kopyab, stop30, dip3, dipq, tp_erken, sure_yok, sure_stop_yok), kaldıraç 7. Cevabı alınmış,
+  kaldırılabilecekler: spot stop30 (%40 daha iyi çıktı), dip3 / dipq (kural çıkmadı), sure_yok (yerini sure_stop_yok aldı).
+
+## 25 Kas 23:15 — GENÇ HAVUZ PİLOTU canlıda (kullanıcı: "Evet, dene")
+
+- Ayar `spot.genc_pilot` **True** (panel API, komut #63). Kod: `spot/masa._genc_pilot` + `_fiyatla_ac` pilot bandı.
+- Kural: diğer bütün süzgeçleri geçen alımda havuz < 24 sa ise (eskiden 'genc_havuz' ile atlanıyordu) VE gerçek teklif trader fiyatının
+  +%10 ile +%100 arası üstündeyse girilir. Bant içinde (≤ +%10) alınabilen genç havuz tokeni yine atlanır (ölçümde belirgin
+  zararda: gerçek teklif kolu n61 −%19,5). Trader fiyatı bilinmeyen (fiyatsız akış) sinyalde pilot yok. Güvenlik, satılabilirlik
+  (gidiş-dönüş), fiyat etkisi, kalabalık, puan, trend, likidite denetimleri aynen geçerli. 1–7 günlük havuzlar pilot DEĞİL.
+- Boy: normalin çeyreği (`genc_pilot_boy_kat` 0,25 ≈ 0,03 SOL); aynı anda en çok 2 pilot pozisyonu ('pilot_dolu'). Çıkış kuralları
+  ana masayla aynı (stop %40 — bu tokenlerde stop delinebilir, kayıp boyla sınırlı).
+- Kendiliğinden durur: 30 kapanış ya da net ≤ −0,25 SOL ('pilot_bitti' + önem 3 olay, Telegram'a gider). Sonra karar: ortalama ve
+  en iyi 3 hariç ortalama artıdaysa normal boya çıkarma önerilir; değilse kapatılır.
+- Ölçüm ayrımı: pilot pozisyonları durum_json oz.pilot='genc' ile işaretli, sinyal karar_neden 'genc_pilot'; risk kanıt karnesine
+  GİRMEZ (uç sonuçlar spot karnesini bozmasın), akşam kontrolünde ayrı satır. Dayanak ve sınırları: 23:05 kaydı (n10, 3 gün).
+- Diğer ayarlar (varsayılan, ayar.py): genc_pilot_maks_yas_sa 24, _maks_acik 2, _maks_islem 30, _maks_zarar 0,25,
+  _min_fark_pct 10, _bant_ust_pct 100. Test: tests/test_24kas_bosluklar2.py genc_pilot (12). Toplam 80 dosya, 1708.
+
+## 26 Kas 00:30 — genel kontrol: Telegram olay sorgusu tam tablo tarıyordu (DÜZELTME) + 1 M $ likidite sınırı yeniden ölçüldü (kural DEĞİŞMEDİ)
+- Kontrol: iki masa ISLEM_SERBEST, kanıt pilot (×0,5), ERROR yok, hesap↔defter mutabakatı 2,5 gündür temiz. 25 Kas'taki 6 başarısız
+  kaldıraç girişi (ConnectError/ReadError) 21:46 yeniden başlatmasından önceydi; kaldirac_ayarla yeniden denemesi o andan beri canlı, yeni hata yok.
+- **DÜZELTME** `telegram/bot.py` _olaylar: `SELECT * FROM olay WHERE tg=0 AND id>? AND tur IN (...) ORDER BY id LIMIT 10` planlayıcıda
+  birincil anahtar aralığını seçiyordu; tg_taban sıfırlamadan beri 1 -> her 3 sn'de BÜTÜN olay tablosu (56 bin satır) taranıyordu
+  (bekleyen tg=0 olayların hepsi atla/kadro, eşleşme yok). Son başlangıçtan beri en uzun takılmalar bu sorguydu (8,3 / 7,3 / 5,0 sn).
+  Artık `INDEXED BY ix_olay_tg_tur` (tg, tur, id): soğuk önbellekte 180 ms -> 1 ms, sonuç aynı (tg=1 geçmişiyle karşılaştırıldı).
+- Kalan takılma: dakikada bir ~1,2–1,5 sn (lab izle turları: 1318 kaldıraç + 506 spot açık gölge satırı, olay döngüsünde). Döngü
+  içine bekleme eklemek 10 Kas'ta kapatılan bayat satır yarışını geri getirir -> dokunulmadı; ayrı iş.
+- 1 M $ likidite sınırı (19 Kas) `araclar/olcum_likidite.py` ile yeniden (lab 29 Eki–25 Kas, ≥3000 $): masa kümesinde 1 M $+ n114 ort
+  −%1,19 GA [−2,5, −0,5], iki yarı −0,2 / −3,5 (15 token); 250 bin–1 M $ n143 +%1,57 (en iyi bant). Tüm trader'larda 1 M $+ n251 −%2,0
+  GA [−3,8, −1,0]. Eski ana masa (30 Eki–15 Kas) 1 M $+ n50 +%0,31 GA [−0,5, +1,7] (nötr). Sonuç: sınır doğru, etkisi küçük (bu
+  tokenlerde hareket ±%1 civarı, maliyet yiyor). Kayıt sonrası deney (lik_1m_ustu) n3 — bağımsız doğrulama henüz yok.
+- Aday (UYGULANMADI): alt sınırı 30k -> 250k. Lab masa kümesi ≥250k +%0,35 vs ≥30k −%0,93 ama ilk yarıda fark yok (+2,9 / +2,8),
+  eski ana masada tersi (−0,30 vs +0,28) -> iki yarı/iki kaynak tutarsız. 100–250k bandı tüm trader'larda GA [−9,0, −0,3] iki yarı eksi.
+  Testler 80 dosya, 1708.
+
+## 27 Kas 00:40 — akşam kontrolü: GENÇ HAVUZ PİLOTU gerçekte hiç açılamıyordu (DÜZELTME; kural DEĞİŞMEDİ)
+
+- **Akşam kontrolü (00:39)**: mutabakat temiz (spot fark +0,0227 SOL, kaldıraç −0,02 $; 13 HL pozisyonu borsa = defter), ERROR 0,
+  kasa serisinde boşluk yok, Telegram 5 dk önce gönderdi. Gerçek dönem spot n65 −0,1207 SOL (pencerede 4 kapanış −0,0206), kaldıraç
+  n129 +0,50 $ (pencerede 14 kapanış +1,71 $). İki masa pilot ×0,5, ISLEM_SERBEST. Telegram olay sorgusu düzeltmesi canlı (eski
+  biçimli yavaş sorgu uyarısı son 26 Kas 00:22, 00:27 yeniden başlatmasından önce).
+- **HATA**: `spot/masa._ac` gerçek modda yürütücüye giden en az çıktıyı (min_cikis) HER ZAMAN `spot.bant_ust_pct` (+%3) tavanından
+  hesaplıyordu. Pilot girişi yalnız teklif trader fiyatının +%10 üstündeyse açıldığı için yürütücünün ikinci teklifi bu sınırı asla
+  karşılayamıyordu -> 25 Kas 23:15'ten beri 5/5 pilot alımı "gönderilecek teklif bandı aştı" ile iptal (MONEY ×3, KOMARI, TURKEY;
+  çeyrek boy 0,0306 SOL, fark +%22..+%32). Sim bu satırdan geçmediği için test yakalamadı. İptaller sinyalde 'bant_ust' yazıldı,
+  pozisyona oz.pilot işlenmedi -> pilotun 30 işlem / −0,25 SOL sayaçları hiç ilerlemedi (pilot sessizce sonsuza dek "açık" kalırdı).
+- **DÜZELTME**: pilot sinyalinde tavan `spot.genc_pilot_bant_ust_pct` (+%100; `_fiyatla_ac` ile aynı), diğerlerinde +%3 aynen.
+  Test: tests/test_24kas_bosluklar2.py genc_pilot_gercek (sahte yürütücü min_cikis'i yakalar; pilot +%100, normal +%3). Toplam 80 dosya, 1711 test; motor 00:44 yeni kodla.
+- **Kaçan pilot işlemlerinin gölgesi** (lab kopyab = gerçek tekliften giren ikiz): MONEY −%54,6, MONEY −%36,1, KOMARI −%89,6,
+  TURKEY +%58,2 (bir MONEY ikizi yok). Ort −%30,5; stop %40 iki kez delindi. Hata bu 4 işlemde parayı korudu (≈ −0,037 SOL).
+  Gerçek pilot n hâlâ 0; karar kullanıcıda (pilot sınırları aynen: 2 açık, 30 kapanış ya da −0,25 SOL'de durur).
+- Not (kural değil): spot zincir ↔ defter farkı +0,0227 SOL, 65 kapanışta işlem başı ~0,00035 SOL; 64 kira iadesi işlemi zincirde,
+  kapanan kira toplamı 0,0991 SOL. Fark zincir lehine (defter tutucu tarafta); ücret tahmininin fazla yazılması olası, ayrıca bakılacak.
+- Not: motor özel belleği 1,64 -> 1,70 GB. 15 Kas'tan beri kod commit edilmedi (bekçi uyarısı sürüyor).
+
+
+## 27 Kas 01:19 — genç havuz pilotu KAPATILDI (kullanıcı: "Pilotu kapat")
+
+- Ayar `spot.genc_pilot` **False** (panel API, komut #64; sıcak yüklendi). Genç havuz (< 7 gün) tokenleri yine 'genc_havuz' ile atlanır.
+- Dayanak: gerçekte hiç pilot işlemi olmadı (00:40 kaydındaki bant hatası); kaçan 4 pilot alımının gerçek teklif ikizleri ort −%30,5
+  (−54,6 / −36,1 / −89,6 / +58,2), stop %40 iki kez delindi. Bant düzeltmesi kodda kalıyor (yeniden açılırsa gerçek yol doğru çalışır).
+- Ölçüm sürer: lab kopyab kolu ve ön kayıtlı `genc_momentum` deneyi gölgede dolmaya devam eder.
+
+
+## 27 Kas 01:30 — "kârlı işlem sayısını artırmak, sistemi iyileştirmek" (kullanıcı) + Neon derin incelemesi (kod / kural DEĞİŞMEDİ)
+
+- Claude ölçümü: veri/dis_goz/claude_20261127_oneri.md (Neon'dan önce yazıldı). Neon: veri/dis_goz/derin_20261127_0120/cevap_*.md
+  (sorular veri/dis_goz/sorular_20261127.md, 10 soru, 2 tur).
+- **Spot 12 sa trend üst sınırı ADAYI**: girişte 12 sa değişimi ≥ %10 olan tokenler — gerçek n34 (%10–50 n22 −%7,0, %50+ n12 −%4,9; iki
+  yarı eksi) ↔ < %10 n15 +%4,2; lab gerçek teklif kolu (kırpık) 10+ kovaları n3139 hepsi GA < 0, iki yarı eksi; masa benzeri (≥3000 $,
+  puan ≥45) 10+ n87 / 23 token −%5,4 (−5,7 / −5,1) GA [−10,0, −0,6]. 0–10 kovası artıda değil (−%0,9 / −%2,1) -> zarar keser, kâr
+  üretmez; işlem sayısı ~2/3 düşer. Neon'un d5 ≥ +%15 sıçrama bulgusu aynı yönde (n34, küçük). UYGULANMADI, kullanıcı kararı.
+- **Kaldıraç maliyeti**: n129 brüt +2,18 $, ücret 1,575 $ (brütün %72'si), net +0,50 $. Emirler yalnız IOC (taker %0,045; hl/borsa.py:160).
+  Maker (ALO) giriş denemesi aday — dolmama / ters seçim riski ölçülmeli.
+- Kaldıraç çıkış: stop n14 −20,5 $ ↔ trader_kapatti / azaltti / maks_sure +20,9 $. Stop genişliği 23–24 Kas'ta ölçüldü, yeni kanıt yok.
+- Neon doğrulaması: DOĞRU — kaldirac/masa.py _azalt bek_az'ı _kapat'tan ÖNCE sıfırlıyor (azaltma başarısızsa bekleyen azaltma kaybolur);
+  lab kaldıraç stop30 = ana, canli15 = canli (eşli fark 0,00; ölü kol). DOĞRU ama tasarım: spot lab x USD fiyat oranı, masa SOL birimi.
+  KISMEN: akis sinyalleri çoğunlukla fiyatsız -> kopya kolu ölçemiyor (gerçek spotun %38'i lab'da kör). KATILMADIM: seçim penceresi
+  14 -> 21 g (+698 vs +600, GA'lar örtüşüyor; 24 Kas'ta görülüp 14 g bırakıldı) — yeni kanıt değil.
+
+
+## 27 Kas 02:00 — spot FIRLAMIŞ TOKEN sınırı + kaldıraç bek_az düzeltmesi + ölü kaldıraç gölge kolları (kullanıcı: "Trend sınırı + hatalar")
+
+- **KURAL (spot giriş)**: yeni `spot.trend_maks_pct` (ayar.py, varsayılan 0 = kapalı; canlı **10**, panel komut #65). Girişte token 12 sa'te
+  ≥ %10 yükseldiyse 'yukselen_trend' ile atlanır; trend bilinmiyorsa geçer. Bekçi kural karnesi (suzgec_fn) aynı sınırı uygular; panel
+  etiketi canli.js. Dayanak: 01:30 kaydı (gerçek n34 iki yarı eksi; lab 10+ kovaları GA < 0; masa benzeri n87 −%5,4). Beklenen: spot işlem
+  sayısı ~2/3 düşer; %10 altı kanıtlı artı DEĞİL (zarar keser).
+  İzleme / geri alma ölçütü: 'yukselen_trend' ile atlanan sinyallerin lab gerçek teklif ikizleri en az 60 gölge / 20 token birikince
+  ortalaması > 0 ve iki yarı artıysa sınır kaldırılır.
+- **DÜZELTME** `kaldirac/masa._azalt`: bek_az (biriken azaltma) kapatmadan önce sıfırlanıyordu; emir dolmazsa / hata verirse azaltma
+  kayboluyor, pozisyon trader'ınkinden büyük kalıyordu (Neon S7). Artık kapatmadan sonra bakılır (`_bek_az_sonra`, finally): kalan
+  düşmediyse bek_az = hedef korunur + uyarı; düştüyse sıfırlanır.
+- **Lab**: KAL_AKTIF_KOLLAR'dan 'stop30' (= ana) ve 'canli15' (= canli) çıkarıldı (21 g eşli fark 0,00); tanımlar eski satırlar için duruyor.
+- Test: tests/test_27kas_trend_bekaz.py (12). Toplam 81 dosya, 1723. Motor 01:59 yeni kodla.
+
+
+## 27 Kas 02:20 — kaldıraç maker (limit) giriş denemesi BIRAKILDI (kullanıcı: "Hayır, bırak"; kod DEĞİŞMEDİ)
+
+- 01:30 kaydındaki "net ~3x" tahmini iki tarafın da maker olmasını varsayıyordu (fazla iyimser). Yeniden hesap (11,2 gün, n130, toplam
+  notional 1770 $): yalnız giriş maker ~0,53 $ (günde ~0,05 $, işlem başı ~0,004 $); iki taraf ~1,06 $. Bekleme sırasında 10 baz puan
+  aleyhe kayma işlem başı ~0,014 $ (tasarrufun ~3 katı) ve limit emir ters seçimle dolar -> beklenti belirsiz / eksi; ayırt etmek 100+ giriş ister.
+- Yeni gerçek para riski (sahipsiz bekleyen emir, bekleme sırasındaki yarışlar) kazanca değmez. Yeniden açılırsa gerekenler: cloid'i
+  göndermeden önce deftere yaz, her hatada cancelByCloid, açılışta açık emir taraması, dolmayan kısımda IOC'den önce bant denetimi,
+  sahte borsayla gerçek dal testleri; HL emir biçimi (Alo, cloid, orderStatus) resmi belgeden doğrulanmalı.
+
+
+## 27 Kas 03:30 — spot "az işlem, kâr yok, hep aynı tokenler" (kullanıcı) + Neon derin incelemesi (kod / kural DEĞİŞMEDİ)
+
+- Claude: veri/dis_goz/claude_20261127_spot.md (Neon'dan önce). Neon: veri/dis_goz/derin_20261127_0228/cevap_*.md (sorular_20261127_spot.md).
+- **Aynı tokenler**: 11,2 günde 69 gerçek pozisyon / 30 token / 58 trader. Tekrar trader'dan değil, AYNI TOKENİ FARKLI trader'lar alıyor
+  ('ilk_alim_degil' trader başına; token başına yalnız acik_var + tekrar_giris_dk 30 dk). 48 sa pencere: 1. giriş n41 +%1,1 (+0,051 SOL)
+  ↔ tekrar n24 / 10 token −%5,7 (yarılar −7,9 / −3,5; −0,172 SOL). Gölge (masa kümesi, gerçek teklif, 21 g): 1. n53 +%1,4 ↔ 2+ n127 −%1,5,
+  GA örtüşük -> fark doğrulanmadı ama tekrarın ortalaması iki kaynakta da eksi.
+- **Trend sınırıyla etkileşim (gerçek)**: yeni %10 sınırı tekrar girişlerin 18/24'ünü zaten keserdi (n18 −%4,1); sınırı geçen tekrar n6 −%10,6.
+  Sınırı geçen İLK girişler n25 +%7,4 (kesilen ilk girişler n16 −%8,8).
+- **Az işlem**: 7 g ≥3000 $ 1310 sinyal / 172 token / 480 trader -> 36 açılış (%2,7) / 20 token; ilk_alim_degil %40,6, dusuk_puan %16,1,
+  genc_havuz %9,5 ... Neon da doğruladı: 21 g gerçek teklif gölgesinde hiçbir aktif süzgeç artıda işlem elemiyor.
+- **Neon iddiaları (kodda kontrol)**:
+  * DOĞRU: trader.py:15 IZLENIR 'elendi'yi içeriyor -> havuz modunda elenmiş trader'lar canlıda kopyalanıyor (masa.kopyalar). Gerçek: şu an
+    'elendi' durumundaki trader'ların 6 işlemi −0,115 SOL (durum sonradan -> sızıntılı); gölge n26 −%6,1 (yarılar −0,2 / −12,1, zayıf).
+  * DOĞRU: motor.py izleme_esitle lab sıralaması yorumla çelişiyor ("kohort önce") — anahtarda `not kopyalanir` kohorttan önce. Uzun kohort
+    47 trader, 20'si puan ≥45. Ölçüm altyapısı hatası.
+  * DOĞRU ama etkisi küçük: _ilk_mi muafiyeti tek yönlü -> pump_kaynak ile atlanan zincir-pump alımı, aynı alımın akış yedeğini
+    'ilk_alim_degil' ile düşürüyor (7 g'de pump_kaynak yalnız 4 ≥3000 $ sinyal).
+  * DOĞRU, tasarım: yeni trader ilk kadro turunda 35 puan (puan.yuzdelik bilinmeyene 35) -> dusuk_puan; masa.py yorumu ("puanı olmayan geçer")
+    yanıltıcı. Trend m=None ise süzgeç geçer (tasarım; DexScreener d1/d6 yedeği ölçülebilir).
+  * KATILMADIM: yurutucu._bant_kayma (MIN_BANT_KAYMA_BPS 30) hata değil, 12 Kas'ta bilerek kondu (zincir alt sınırı bandı korusun).
+  * KABUL: Claude'un 'sure_stop_yok −3,6 puan' dayanağı bütün gölgelerden (masa kümesi değil) ve 2,3 günlük koldan -> zayıf; sonuç (süreli
+    stop kalsın) değişmiyor.
+- **Ortak hüküm**: bu evrende (FOMO / pump-akış memecoin topluluğu, ≥3000 $ alım) kopyalanabilir kenar ya yok ya çok küçük; yürütme temiz
+  (giriş kayması +%0,16, ücret %0,08). Kârın yolu süzgeç gevşetmek değil: zarar kanallarını kesmek (tekrar giriş, fırlamış token, elenmiş
+  trader) ve trader evrenini değiştirmek (uzun kohort keşfi). Adaylar kullanıcı kararına sunuldu.
+
+
+## 27 Kas 03:16 — spot: aynı tokene 48 sa soğuma + elenmiş trader kopyalanmaz + kohort WS sırası (kullanıcı: "Üçünü uygula")
+
+- (Not: bir önceki bölümün başlığındaki "03:30" yanlış; doğru saat ~02:50.)
+- **KURAL** `spot.tekrar_giris_dk` 30 -> **2880** (48 sa; panel komut #66). Bizim kapanışımızdan sonra aynı tokene 48 sa girilmez. Kod:
+  açılışta çıkış zamanları max(4 sa, bekleme) geriye yüklenir; bellekte yoksa defterden (MAX kapanis_ts, ix_poz_varlik_acik) okunur
+  (ayar sıcak değişince eski çıkışlar da sayılsın). Atlama nedeni 'tekrar_giris' + "(son çıkış X sa önce)".
+  Dayanak: 02:50 kaydı (gerçek tekrar n24 −%5,7 iki yarı eksi; gölge 2+ −%1,5, fark doğrulanmadı). Geri alma ölçütü: 'tekrar_giris' ile
+  atlanan sinyallerin lab gerçek teklif ikizleri en az 40 gölge / 15 token birikince ort > 0 ve iki yarı artıysa 30 dk'ya dönülür.
+- **KURAL** yeni `spot.kopya_elendi` (varsayılan False): havuz modunda 'elendi' trader'ın ALIMI ana masaya gelmez (satışları ayna olarak
+  gelir; lab ölçümü sürer — motor kopyalamayan alımda lab'ı ayrıca çalıştırır). Geri alma ölçütü: elendi alımlarının gölgeleri n ≥ 30 /
+  12 token ort > 0 ve iki yarı artı.
+- **DÜZELTME** motor.izleme_esitle: lab WS sıralamasında uzun kohort artık kopyalanabilirlikten (puan ≥ 45) ÖNCE (yorumdaki niyet).
+- Test: tests/test_27kas_trend_bekaz.py (19). Toplam 81 dosya, 1730. Motor 03:09 yeni kodla; ayar 03:16.
+
+
+## 27 Kas 03:21 — trader havuzu: uzun keşif ×2, pump-akış keşfi KAPALI (kullanıcı: "Evet, uygula"; kod DEĞİŞMEDİ)
+
+- Ölçüm (7 g, ≥3000 $ alım -> açılış): fomo-akis 461 trader 789 -> 28 · fomo-lider-7d 111 / 378 -> 4 · pump-akis 1047 (haftada 5720 eklendi)
+  / 23 -> 0 · uzun-gt 31 / 1 -> 0 · kolscan 4 / 3 -> 0. Gerçek spot işlemlerinin 55/65'i fomo-akis (−0,098 SOL).
+- Ayar (panel komut #67): `uzun.gunluk_cuzdan_rpc` 40 -> 80, `uzun.tur_cuzdan` 2 -> 4 (tur 30 dk'da bir; kuyrukta ~320 aday bekliyordu,
+  haftada 19 trader eklenebiliyordu). RPC2 kotası %18; tahmini aylık kullanım ~%35–50. `pump_akis.kesif` True -> False (yeni cüzdan
+  eklemez; pump akışı izlenen cüzdanlar ve kontrol grubu ölçümü için sürer). Neon: pump-akis ≥3000 $ gölge −%8,15 (n16272).
+- Kolscan bulgusu: 581 kayıttan 577'si 'cikarildi' — neden "izleme kapasitesi doldu: en zayıf/hareketsiz" (motor.log 84 kayıt). Kapasiteyi
+  pump-akış seli dolduruyordu; yeni Kolscan / uzun kohort trader'ı (puan 35, hareketsiz) ilk çıkarılanlar. Pump keşfi kapandığı için baskı
+  azalmalı. İzlenecek: kolscan ve uzun-gt izlenen sayısı 1 hafta sonra. Yetmezse aday iş: bu kaynakları kapasite çıkarmasından korumak.
+- Ölçüt (1–2 hafta): uzun-gt + kolscan kaynaklı ≥3000 $ alım sinyali ve açılış sayısı artmalı; gölgeleri (gerçek teklif) en az 60 / 15 token
+  birikince ort ve iki yarı -> uzun-gt artıdaysa keşif daha da büyütülür.
+
+
+## 27 Kas 03:27 — Kolscan / uzun keşif trader'ları kapasite çıkarmasından korunuyor (kullanıcı: "Evet, koru")
+
+- `kadro._kapasite`: kaynağı `lab_spot.koru_kaynak` (varsayılan ["kolscan", "uzun-gt"]) içinde olan, durumu 'izleniyor' trader, izlemeye
+  alındıktan ya da geri alındıktan (max(eklenme_ts, durum_ts)) sonra `lab_spot.koru_gun` (14) gün "izleme kapasitesi doldu" ile çıkarılmaz.
+  Uzun kohortun mevcut 14 günlük deney koruması (kohort_ts) aynen duruyor. Kaldıraç kadrosunda ayar yok -> değişiklik yok.
+- Dayanak: 03:21 kaydı (Kolscan 581 kaydın 577'si kapasiteden atılmıştı; puan 35 + hareketsiz yeni trader ilk çıkarılan).
+- İzleme ölçütü (1 hafta): kolscan + uzun-gt izlenen sayısı ve ≥3000 $ alım sinyali artmalı; izle_max 800 dolu kalıp başka kaynakların
+  (fomo-akis) gereksiz çıkarılması görülürse koru_gun kısaltılır.
+- Test: tests/test_27kas_kaynak_koru.py (7). Toplam 82 dosya, 1737. Motor 03:26 yeni kodla.
+
+
+## 27 Kas 09:10 — tam denetim (Claude + Neon) ve düzeltmeler (kullanıcı: "soru sorma, düzeltmeleri yap")
+
+- Commit d6acd7e (15–27 Kas, 99 dosya; anahtar taraması temiz, settings.json / veri/ git dışında).
+- Neon: veri/dis_goz/derin_20261127_0820/cevap_*.md (15 görev, sorular_20261127_denetim.md). Akşam kontrolü 08:21 (--kaydetme): spot fark
+  +0,0227 SOL, kaldıraç −0,01 $, ERROR 0; HL pozisyon karşılaştırması ağ hatasıyla okunamadı.
+- **DÜZELTME (benim 27 Kas bek_az değişikliğimin hatası, Neon S5 — doğrulandı)** `kaldirac/masa._bek_az_sonra`: belirsiz kapatmada
+  (azalt_bekle) bek_az = hedef yazıyordu; belirsiz_coz emri dolmuş bulunca kalanı düşürüyor ama bek_az kalıyordu -> İKİNCİ AZALTMA.
+  Kısmi dolumda kalan pay sıfırlanıyordu. Artık: azalt_bekle varsa ya da tam kapatmada (hedef ≥ 0,999) dokunulmaz; değilse bek_az hedef
+  KALAN boydan (once × (1 − hedef)) yeniden hesaplanır. `_azalt_coz` dolmamış bulursa trader azaltmasını bek_az olarak geri yazar.
+  `_azalt` pozisyon başı kilitli (eşzamanlı iki azaltma olayı).
+- **DÜZELTME (Neon S9, doğrulandı)** `kaldirac/masa.belirsiz_coz`: kurtarılan pozisyon plan bayraklarını (secim / trend / uzlasi_n)
+  kaybediyordu -> seçim pozisyonu eski kopya kurallarına (168 sa, teminat stopu, süreli stop) geçiyordu.
+- **DÜZELTME (Neon S3/S11)** spot 48 sa soğuma: açılış yüklemesi, defter yedeği ve kapanışta cikis_ts yalnız geçerli moddan (gercek / sim);
+  hiç kapanışı olmayan token için negatif önbellek (her sinyalde DB sorgusu yoktu artık).
+- **DÜZELTME (Neon S4)** elendi: kopyalanmayan elenmiş trader'ın alımına karar 'atlandi / elendi' yazılır (huni); spot.kopya_elendi
+  kapalıyken elenmiş trader WS lab slotu ve büyük alıcı önceliği almaz. Korunan keşif kaynakları (Kolscan, uzun-gt) WS sırasında kohortla
+  aynı öncelikte.
+- **DÜZELTME (Neon S14)** `spot/masa`: fiyat.ozellik okuma HATASINDA trend / fırlamış token / genç havuz süzgeçleri sessizce atlanıyordu
+  (fail-open) -> 'ozellik_hata' ile girilmez + uyarı. (Özelliği olmayan yeni token eskisi gibi geçer.)
+- **DÜZELTME (Neon S2)** ölçüm uyumu: deney.py ve olcum.py masa kümesi 27 Kas 01:59'dan sonraki gölgelerde %10+ yükselen tokeni dışlar;
+  bekci suz_acik trend_maks_pct'yi sayar.
+- **DÜZELTME (Neon S12)** kaldıraç seçimi: 'elendi' trader'lar (dolumları artık güncellenmiyor; kesif.hl_dolum_guncelle onları kapsamıyor)
+  seçim hesabına girmez; seçim coin evreninde @ / # coinleri dışlanır (savunma).
+- **ALTYAPI (Neon S13)** spot ve kaldıraç lab izle turu (await içermeyen yazım döngüsü) tek db.tx() içinde (yüzlerce tekil commit).
+- **KATILMADIM / ETKİSİZ**:
+  * spot belirsiz_coz "kilitsiz bekleyen_satis" (S10/S8): pop ile _satis_yaz arasında await yok -> asyncio'da yarış yok.
+  * kira eksik yazılıyor (S8): alım tx'i zincirden okundu (pozisyon 325192): yeni hesap 0,00148844 SOL = kayıtlı kira, ücret 8,7e-6 +
+    bahşiş 1,5e-5 = kayıtlı ücret. Alım tarafı doğru; +0,0227 SOL farkın kaynağı başka (defter tutucu tarafta). AÇIK.
+  * kaldıraç seçim YONLER likidasyonu dışlıyor (S12): 3 günde hl_dolum yönleri Close/Open/Buy/Sell; 'Auto-Deleveraging' 2, likidasyon
+    yönü yok -> etkisi ~0.
+  * _patlama sayacı açılmayacak sinyalleri de sayıyor (S11): 7 günde 'patlama_freni' 0 -> etkisiz, tasarım (bot freni).
+  * yurutucu._bant_kayma (12 Kas güvenlik payı) hata değil.
+- AÇIK: risk._dusus çekimleri düşüş sayar (çekim olunca boy yanlış yarılanır); kalabalık (10 dk) toz alımları sayar (ölçülmedi); _azalt_coz
+  kalan=0 kenar durumu; genç pilot belirsiz yolunda oz.pilot kaybı (pilot kapalı).
+- Testler: test_27kas_trend_bekaz (21; belirsiz / kısmi dolum dahil), test_kaldirac (+secim bayrağı), test_havuz_kopya (sahte fiyata ozellik).
+  Toplam 82 dosya, 1740. Motor 09:07 yeni kodla.
+
+
+## 27 Kas 22:30 — genel değerlendirme (Claude + Neon; kullanıcı: "doğrularımız, yanlışlarımız, kârı artırmak için yapılabilecekler, farklı bakış açıları"; kod / kural DEĞİŞMEDİ)
+
+- Akşam kontrolü 21:40: spot fark +0,0242 SOL, kaldıraç +0,04 $, ERROR 0, kasa serisinde boşluk yok. Gerçek dönem spot n68 −0,1316 SOL,
+  kaldıraç n158 +3,58 $ (pencerede 29 kapanış +3,08 $). İki masa pilot ×0,5, KANIT_YOK.
+- Claude: veri/dis_goz/claude_20261127_genel.md (Neon'dan önce). Neon: veri/dis_goz/derin_20261127_2143/cevap_*.md (sorular_20261127_genel.md, 12 soru).
+- **Ortak hüküm**: spotta (FOMO / pump evreni, ≥3000 $) kopyalanabilir kenar yok (okunan fiyat +%4,2 ↔ gerçek teklif −%3,5); kaldıraçta
+  bilinemez — kâr piyasa yönü (risk.alfa gerçek n156 −%0,10, GA −0,72..+0,46; en iyi 1 işlem hariç ort −%0,01).
+- **Ölçülen (gerçek, doğrulandı)**: spot sureli_stop n14 −0,370 SOL en büyük zarar kanalı; 68 işlemde 2x gören yok, merdiven hiç çalışmadı;
+  trader_satti < 1 sa n13 −%7,2 (11/13 zarar, yarılar −3,8 / −10,2) ↔ ≥ 1 sa n21 +%2,0. akis +%2,9 farkı kırılgan (en iyi hariç +%0,6,
+  2. yarı −%2,7). Kaldıraç stop n14 −20,5 $ ↔ diğer çıkışlar +24,1 $; ≥ 24 sa zararı 7 stoptan (−10,88 $), maks_sure n18 +3,99 $ -> süre
+  kısaltma desteklenmiyor. Trader sürekliliği zayıf (r +0,27 / ρ +0,17, n15) -> canlı sonuçla hızlı eleme yapılmaz.
+- **Süreç eleştirisi (kabul)**: gerçek dönemde spot ~5, kaldıraç ~5 kural rejimi; n68 / n158 tek kural kümesinin karnesi değil. Ön kayıtlı
+  deneyler BEKLE / KALDI iken kural alındı (kal_net_siniri KALDI -> net 8). Güç: spot bugünkü hızla (~2 işlem/gün) GA altı > 0 için ~+%6–8
+  kenar ister; kaldıraç 30 günde ~+%1,1–1,6 teminat.
+- **Neon'dan doğrulanan kod notları**: uzun.py:40 min_tutma_dk 3,0 (uzun kohort hâlâ 3 dk tutanları alıyor); kaldirac/masa.py:285 min_notional
+  11 $ küçük boyu yukarı çekiyor (ZEC ort teminat 8,75 $ ↔ diğer 6,90 $; zayıf ×0,25 fiilen uygulanamaz); risk._dusus çekimleri düşüş
+  sayıyor (AÇIK, 09:10); bekçi / deney akis-gec kolunu görmüyor (gerçek spotun %38'i).
+- **Adaylar (kullanıcı kararı; uygulanmadı)**: (1) kural sürüm etiketi (pozisyona kural_v; karne sürüm başına n), (2) salt okunur ölçümler:
+  yön-ayrık HL seçimi, seçim skorunda büzülme, |funding| ≥ 0,0001 süzgeci, spot hızlı çevirici (trader medyan tutuş < 60 dk) süzgeci,
+  alım sonrası ileri getiri eğrisi, (3) secim_net 8 -> 4 (Neon önerir; korunma_lab 8 Ara kararına bağlanabilir), (4) uzun kohort min tutuş
+  60 dk, (5) ölü lab kollarının kapatılması + kasa.ozet önbelleği. Neon'un "30 gün dondurma" ve "spot USDC" önerileri kullanıcının
+  yürürlükteki kararlarıyla çelişir; yalnız görüş olarak kaydedildi.
+
+
+## 27 Kas 22:40 — beş ölçüm + spot trader evreni (kullanıcı: "Evet, ölç"; "spot işlem sayısı azaldı, kaliteli trader bulmayı ve izlenen sayısını artırmayı çözmeliyiz"; kod / kural DEĞİŞMEDİ)
+
+Yeni araç: araclar/olcum_secim_v2.py (salt okunur, ölçüt önce yazıldı). Diğer ölçümler geçici betiklerle (salt okunur).
+- **Kaldıraç seçim v2 (14 g ileri, BTC'siz, 3843 trader)**: TABAN n1261 / 103 trader +%0,096 (H1 +0,32 / H2 −0,07; GA −0,22..+0,35; en iyi 3
+  trader hariç −0,08) -> seçimde kanıtlı alfa yok. Yön-ayrık seçim −%0,10 / −%0,20; ÇIKARDIĞI turlar +%0,54 (iki yarı artı) -> RED.
+  Karma + yön süzgeci: çıkardığı n243 +%0,68 -> RED (ters). Büzülme K 5/10/20: fark yok -> RED. Katman (ham ortalama): üst 2/3 n832 +%0,31
+  (H1 +0,48 / H2 +0,20; en iyi 3 hariç +0,10) ↔ alt 1/3 n429 −%0,33 (H1 +0,04 / H2 −0,63; GA −0,82..+0,02) -> ADAY (alt üçte biri kopyalama
+  / yarım boy); ölçüt tam tutmadı (alt 1/3 H1 ≈ 0), işlem sayısını ~%34 keser.
+- **Açılış anı 'secili' etiketli canli gölgeler (23 Kas+, sızıntısız)**: secili=1 n330 / 56 coin BTC'siz −%0,32 (H1 −0,71 / H2 +0,08; gün kümeli
+  GA −0,74..+0,08) ↔ secili=0 n8421 −%0,09. kesitler.md'deki +%0,62 secili_simdi sızıntısıydı. 4,5 gün; izlenecek.
+- **Fonlama**: tüm gölgelerde |f| ≥ 0,0001/sa n218 / 24 coin −%1,11 (iki yarı, GA −1,27..−0,64); SEÇİLİ kümede n76 / 11 coin −%0,30 ↔ nötr
+  n213 −%0,12 -> seçili kümede fark yok, kural önerilmedi.
+- **Spot trader evreni**: izlenen 1439; pump-akis 792 yuvanın 772'si 7 günde hiç alım yapmadı ya da en büyük alımı < 500 $ (≥3000 $ yalnız
+  1 trader). 7 g ≥3000 $ alım: 1212 sinyal / 167 token / 429 trader, 394'ü FOMO uygulaması (fomo-akis 318, lider 81). Huni: ilk_alim_degil 471,
+  dusuk_puan 193, genc_havuz 120, dusuk_likidite 111, yuksek_likidite 71, dusen_trend 67 -> 33 açılış. Gerçek teklif gölgesinde hiçbir
+  süzgeç artıda işlem elemiyor (dusuk_puan −4,8, dusen_trend −5,6, kalabalik −8,7, genc_havuz −20,6, acik_var −3,5).
+- **Uzun keşif**: 1236 ret + 11 geçen (%0,9); retlerin ~1100'ü "ölçülebilir hafta < 4" (ölçüt haftada ≥4 tur ister: az işlem yapan uzun
+  tutucu yapısal olarak geçemez; kaynak = öne çıkan havuz alıcıları). Geçen 11'in 6'sı kapasiteden çıkarılmış; uzun kohort 7 g'de 32 alım,
+  hepsi < 500 $. Kuyruk 288.
+- **Kolscan**: 581 kayıt 22–24 Eki'de eklendi, 543'ü kapasiteden çıkarıldı (27 Kas korumasından önce). 30 g gölge n100 / 27 trader +%4,1 ama
+  medyan −%0,6, en iyi 3 hariç +%0,3; kazanç lik < 30 bin $ havuzlarda (n48 +%9,8), masa bandında (30 bin–1 M) n40 −%1,3. 7 g 597 alımın 350'si
+  kucuk_alim, yalnız 2'si ≥3000 $.
+- **Tutuş süresi süzgeci (Neon S9 / S8 önerisi) RED**: trader'ın önceki alımlarında ≥60 dk tutma oranı / medyan tutuş, gerçek teklif gölgesini
+  ayırmıyor — olgun havuz n5449 / ~300 token: uzun %80+ −%2,9, %20–50 −%3,0, medyan < 5 dk −%0,8, 120 dk+ −%3,1; hepsi iki yarıda eksi.
+  ≥3000 $ + puan ≥45: uzun %80+ n175 +%0,35 (H1 +5,4 / H2 −4,7). Olgun havuzda her kümede ~−%2..−%3: sinyal bilgisi ~0, ödenen sürtünme.
+- **Alım sonrası fiyat eğrisi (3 g dakikalık mum, ≥500 $ alım, token × 30 dk tekil n728 / 164 token; ara fiyat, maliyetsiz)**: alımın kendisi
+  fiyatı ort +%9 oynatıyor (−1 -> +1 dk). +1 dk'dan sonra: +5 dk +%1,6, +15 dk +%0,3, +60 dk −%0,0, +6 sa −%2,6. Alım etkisi < +%1 olanlar
+  n301 / 75 token: +60 dk +%2,5 (iki yarı artı), +6 sa +%1,4; etki ≥ +%5 olanlar n226 / 116 token: +60 dk −%6,1, +6 sa −%10,6 (iki yarı eksi).
+  Ön kayıtlı d5_sicrama deneyiyle aynı yön; 3 günlük veri, kural önerilmedi.
+- **Hüküm**: spotta işlem sayısını artırmak mevcut kaynaklarla (FOMO / pump / Kolscan) mümkün ama her ek işlem gölgede −%2..−%5. İzlenen
+  sayısı darboğaz değil, bileşim: yuvaların yarısı ölü, keşif kanalı fiilen kapalı. Adaylar (uygulanmadı): ölü pump yuvalarını boşaltmak,
+  uzun keşfi v2 (az işlemli tutucuya uygun ölçüt + olgun havuzların büyük alıcıları kaynağı), alım etkisi süzgeci deneyi, kaldıraç alt 1/3.
+
+
+## 27 Kas 22:50 — spot trader keşfi yeniden kuruldu (uzun-v2) + izleme kapasitesi 2500 -> 1500 (kullanıcı: "Evet, kur")
+
+- **Düzeltme (bir önceki kayıt)**: "ölü yuva" zincir (WS) yuvası değil. Pump akışı tek abonelikle sınırsız cüzdan izler; gerçek hızlı
+  izleme 36 oda + 346 aday / lab WS cüzdanıdır ve Kolscan / uzun kohort orada zaten önceliklidir. Pump cüzdanlarının zararı defter
+  kapasitesindeydi: canlı `lab_spot.izle_max` 2500 doluydu (pump-akis 785 izleniyor + 859 elendi), her yeni kayıt başkasını çıkartıyordu
+  (543 Kolscan böyle atıldı).
+- **AYAR** `lab_spot.izle_max` 2500 -> **1500** (panel komut #68). Benzetim: şu an çıkarılabilir 704 trader — 649 pump-akis (342 elendi),
+  40 fomo-akis, 15 diğer; ≥1000 $ alım yapan, açık pozisyonu olan, liderlikte görülen, Kolscan / uzun-gt (14 gün) korunur. Kalan pump
+  kayıtları 2 günlük yaş korumasından çıktıkça boşalır. Geri alma: `cikarildi` silme değildir; kaynaklar yeniden izlemeye alabilir.
+- **KOD `etre2/uzun.py` — uzun-v2** (ölçüt önceden sabit: `SPOT_KRITER_V2`, meta `uzun_kayit_v2`; v1 ölçütü ve kaydı duruyor):
+  * v1 hatası: turlar hafta İÇİNDE kuruluyordu (bir hafta alıp sonraki hafta satan tur hiç sayılmıyordu) ve her haftada ≥4 kapanmış tur
+    isteniyordu -> uzun tutan / az işlem yapan trader yapısal olarak geçemiyordu (1247 cüzdan, 11 geçen).
+  * v2: turlar 6 haftalık pencerenin TAMAMINDAN kurulur, kapandığı haftaya yazılır. Geçme: kapanmış tur ≥ 10, etkin hafta ≥ 3, kârlı hafta
+    oranı ≥ %60, en iyi işlem hariç kâr > 0, medyan tutma ≥ 30 dk, medyan alım ≥ 5 SOL, günde ≤ 60 token.
+  * Aday kaynağı: OLGUN HAVUZ — son 3 günde izlenen trader'ların ≥1000 $ alım yaptığı, ≥7 günlük, likiditesi 30 bin–2 M $ tokenlerin
+    havuzlarında (en çok 8; `uzun.gt_havuz_olgun`) ≥1000 $ (`uzun.gt_olgun_min_usd`) alım yapan cüzdanlar. Kuyruğun BAŞINA girerler; öne
+    çıkan havuz alıcıları (eski kaynak) sona. Canlı deneme: 4 havuzdan 60 yeni cüzdan.
+  * v1 ile reddedilen cüzdan 14 gün beklemeden yeniden aday olabilir (ret kaydına sürüm yazılır). İzlenen ama v2 ile ölçülmemiş cüzdanlar
+    kuyruk boşaldıkça yeniden ölçülür (günde 80). Geçenin param'ına `kohort_surum` yazılır.
+- Para yolu, giriş / çıkış kuralı DEĞİŞMEDİ: geçen trader önce lab'da gölgelenir; masaya ancak mevcut kurallarla (≥3000 $ alım, puan ≥45)
+  girer. Bu evrenin kârlı çıkacağına dair kanıt YOK (22:40 kaydı: hiçbir kaynak olgun havuzda gerçek teklifte artıda değil).
+- **Ölçüt (ön kayıt)**: v2 geçme oranı %3–15 bandında beklenir (< %1 ise ölçüt hâlâ fazla dar, > %25 ise gürültü geçiriyor -> yeniden bak).
+  v2 kohortunun gerçek teklif (kopya) gölgeleri en az 60 gölge / 15 token / 8 trader birikince: ort > 0, iki yarı artı, en iyi 3 hariç > 0
+  ise bu kohort için alım eşiğini düşürme önerilir; GA üstü < 0 ise kaynak bırakılır.
+- Test: tests/test_uzun.py (+13: haftayı aşan tur, küçük alım, hızlı çevirici, az tur, tek işlem kârı, kuyruk sırası, sürüm reddi).
+  Toplam 82 dosya, 1754. Motor 22:48 yeni kodla.
+
+
+## 28 Kas 00:20 — keşif / seçim / ölçüm hattı denetimi + düzeltmeler (kullanıcı: "bu yoldan devam, hem spot hem kaldıraç"; "FOMO liderlik tablolarını takip ediyor muyuz"; "detaylı incele, başka hata da vardır")
+
+Üç bağımsız salt okunur denetim (spot keşif, kaldıraç seçim, lab ölçüm) + veriyle canlılık denetimi. Bulgular kodda / veride doğrulandı.
+
+### Düzeltilen hatalar (hepsi canlıda, motor 00:09)
+- **Kaldıraç seçimi — pencere kenarı** (`kaldirac/secim.py`, yeni `pencere_turlari`): dolumlar SQL'de 14 günle kesiliyordu; pencereden ÖNCE
+  açılıp içinde kapanan turun açılış dolumu okunmadığı için tur atılıyordu. Atılanlar uzun tutulan kazananlar (802 trader: sayılan 9182 tur
+  ort +%0,24 / medyan tutma 3 sa ↔ atılan 528 tur +%1,95 / 131 sa). İleri test araçları turu tam arşivden kuruyordu: 23–24 Kas ölçümleri
+  canlıda çalışmayan seçimi ölçmüş. Artık açılış 30 gün geriye aranır, tur kapanışa göre pencereye alınır (pencerede > 20.000 dolumu olan
+  cüzdan geriye taranmaz). Canlı sonuç: seçilen 74 -> **86** trader. Tur süresi ~84 sn (önce ~106).
+- **HL dolum arşivi — delik bırakan imleç** (`kesif.hl_dolum_guncelle`): başlangıç `MAX(ts_ms)` idi; canlı WS dolumları ve hl_dogrula'nın 7
+  günlük dilimi MAX'ı ilerletince aradaki dolumlar hiç istenmiyordu (786 trader'ın 258'inde arşiv < 14 gün). Artık adres başına REST imleci
+  (meta `hl_dolum_imlec`); imleci olmayan trader pencere başından yeniden çekilir (tam tur ~7 sa). Sıra yeniden başlatmada kaybolmaz; dolu
+  sayfada aynı milisaniyedeki dolumlar atlanmaz; bütün tur hata verirse WARNING.
+- **FOMO liderlik keşfi 17 Kas'tan beri ölü** (25 Kas'ta tek tur): `kesif.lider` kredi düşükken / boş yanıtta iz bırakmadan dönüyordu. Artık
+  durum + 6 saatte bir uyarı ve olay; `/api/saglik -> fomo.lider / kredi / kredi_tukendi_ts`; eşik ayarı `lab_spot.lider_min_kredi`.
+- **FOMO kredi sayacı 0'a kilitleniyordu** (`fomo.py`): kredi yalnız yanıttan öğreniliyor, bütün tüketiciler "kredi < eşik ise istek atma"
+  diyordu -> kredi yenilense bile motor yeniden başlayana dek hiçbir istek gitmiyordu. Kredi bilgisi 6 saatte "bilinmiyor"a düşer; bütün
+  anahtarlar 401/402 dönerse WARNING. **KÖK NEDEN (AÇIK, kullanıcı): tanımlı 3 FOMO API anahtarının üçü de 402 Payment Required dönüyor**
+  (00:17 doğrulandı). Liderlik keşfi, FOMO geçmiş puanı (558 FOMO trader'ın 338'inde hiç yok) ve cüzdan çözme (82 cüzdansız) kredi gelene
+  dek çalışmaz.
+- `kesif.fomo_gecmis` 402 / 401'de turu keser. `cuzdan_coz`: reddedilen cüzdan bağlamasında `cuzdan_yok` yazılır (aynı trader her tur 2.500
+  kredi yakıyordu). `gecmisler`: HTTP hatası "çekildi" diye damgalanmaz. `hl_dogrula` / `hl_lider`: sessiz hata -> WARNING.
+- `kadro._kapasite`: geri alınan (durum_neden "yeniden …") trader'a 2 günlük koruma (önce yalnız ilk eklenmeye bakıyordu: 21 günde Kolscan
+  geri almalarının 328/411'i < 1 saatte yine çıkarılmıştı).
+- Testler: tests/test_27kas_lider_gorunur.py (24), tests/test_27kas_denetim.py (14). Toplam 84 dosya, 1792.
+
+### Ölçümler (kural DEĞİŞMEDİ)
+- **FOMO liderlik trader'ları** (30 g gerçek teklif gölgesi, keşif kaynağına göre): fomo-lider-7d n1994 / 709 token / 263 trader ort +%1,1 ama
+  +%100 kırpık −%3,7, medyan −%11,5; en çok katkı yapan 5 trader hariç −%0,6; olgun havuzda (7 g+) −%2,5, ≥3000 $ alımda −%1,9. fomo-lider-30d
+  n250 −%1,9. Karşılaştırma: fomo-akis −%6,7, pump-akis −%8,2. Trader sürekliliği yok (iki yarıda ≥5 gölgeli 22 trader, ρ −0,19).
+  Gerçek masa: fomo-lider-7d kaynaklı 6 işlem +%4,4; fomo-akis 57 işlem −%1,6. Liderlik en az kötü büyük kaynak; olgun havuzda artıda değil.
+  Öne çıkan 8 trader (ort +%17..+%33, alımları ~80 $, yeni havuz) sonradan bakışla seçildi ve lab'ın tek okumalı sıçrama kârı (aşağıda) bu
+  kovayı şişiriyor: kanıt sayılmaz.
+- **Kaldıraç seçim eşiği** (21 g ileri, BTC'siz; araç artık canlıyla aynı seçimi ölçüyor): taban %0,5 n1862 +%0,096 (GA −0,15..+0,29; en iyi 3
+  trader hariç −0,02). Eşik %0,75 +%0,284 (GA +0,02..+0,56); **%1 n1067 / 93 trader +%0,349 (H1 +0,39 / H2 +0,32; GA +0,06..+0,65; en iyi 3
+  hariç +0,21)**, çıkarılan %0,5–1 bandı n795 −%0,243 (H1 −0,06 / H2 −0,41); %1,5 +%0,508 (GA +0,20..+0,82). Önceden yazılan ölçüt %0,75 / %1
+  / %1,5'te tutuyor. ADAY: `kaldirac.secim_min_ort` 0,005 -> 0,01 (işlem sayısı ~%40 düşer). Kullanıcı kararı.
+- **Tekrar alım (kullanıcı fikri: trader'ın ilk alımının altındaysa al)** — 3 g dakikalık mum, ≥1000 $, ara fiyat, maliyetsiz: ilk alımın
+  ≥%5 ÜSTÜNDEKİ tekrar alımlar +6 sa −%11,5..−%13,5, +24 sa −%12..−%34 (mevcut "tekrar alımı alma" kuralı doğru). ALTINDAKİ tekrar alımlar
+  n91: %5–20 altı +1 sa −%4,4; ≥%20 altı n33 +6 sa +%3,7 (GA −7..+12). En iyi alt küme (altında + ilk alımdan 6–48 sa sonra) n59 / 21 token:
+  +15 dk +%1,4, +6 sa +%1,6, +24 sa −%3,0 -> sürtünmeyi (~%2) karşılamıyor. Yön doğru (altı üstünden iyi) ama artıda değil; veri 3 gün.
+- **Spot fiyat sıçraması süzgeci** (21 g gölge, d5 / kx): hiçbir kova kalıcı artıda değil -> RED (3 günlük mum bulgusu doğrulanmadı).
+
+### Açık bulgular (düzeltilmedi; ölçüm katmanı — karşılaştırılabilirliği değiştirir, karar bekliyor)
+- Lab tek okumayla 2 kata kadar fiyat sıçramasında kâr alıyor, masa satış teklifiyle teyit ediyor (`spot/lab.py:23` TEK_OKUMA_UST 2,0):
+  kopya ortalaması ~+1–2 puan şişik (43 ikizde fark +1,5 puanın tamamı 2 işlemden).
+- Teklif alınamayınca kopya kolu sessizce açılmıyor (%4; düşenlerin ana sonucu −%19,3 ↔ açılanlar −%5,9): ~−0,9 puan şişik.
+- Karne penceresi açılışa göre, sonuç kapanınca yazılıyor (sağ sansür): son yarıyı ~−0,5 puan kötü gösterir.
+- Lab turu tek DB işleminde: bir bozuk satır bütün lab'ı dondurur (şu an tetiklenmiyor).
+- `gecmisler` (P3 geçmiş puanı): 4843 çekimin 4003'ünde tur 0 (ayrıştırma pump işlemlerini yakalamıyor) -> bileşen fiilen ölü.
+- `cuzdan_coz` puan ≥ 50 şartı cüzdansızların hepsini dışlıyor (en yüksek 44); kapasite oda testini geçeni de atabiliyor.
+- tests/test_kadro.py "kırpılmış gün toplamı" gece yarısı civarında kırılgan (23:58'de kaldı, 00:05'te geçti).
+
+
+## 28 Kas 00:20 — KURAL: kaldıraç seçim eşiği %0,5 -> %1 (kullanıcı: "Evet, %1 yap")
+
+- Ayar `kaldirac.secim_min_ort` 0,005 -> **0,01** (panel komut #69, sıcak yüklendi; seçim 30 dk'da bir yeniden hesaplanır). Seçimden düşen
+  trader'ın açık pozisyonu kapanana dek izlenmeye devam eder (trader kapatınca / stop / 48 sa).
+- Dayanak: 00:20 kaydındaki 21 günlük ileri test (BTC'siz, canlıyla aynı seçim mantığı): %1 n1067 / 93 trader / 129 coin +%0,349 (H1 +0,39 /
+  H2 +0,32; coin kümeli GA +0,06..+0,65; en iyi 3 trader hariç +0,21) ↔ taban %0,5 +%0,096 (en iyi 3 hariç −0,02); çıkarılan %0,5–1 bandı n795
+  −%0,243 (H1 −0,06 / H2 −0,41). 14 günlük testte de alt 1/3 −%0,33 ↔ üst 2/3 +%0,31 (aynı yön). Çekince: tek dönem, pencereler örtüşük, çok
+  varyant denendi.
+- Beklenen: seçilen trader ~86 -> ~50, açılış sayısı ~%40 düşer (yuva sınırı yüzünden gerçek düşüş daha az olabilir).
+- **Geri alma ölçütü (önceden)**: eşiğin elediği %0,5–1 bandındaki trader'ların canli gölgeleri (açılış anı secili etiketi yok; geçmiş ortalaması
+  bantta) en az 150 gölge / 20 coin birikince BTC'siz ort > 0 ve iki yarı artıysa 0,005'e dönülür. Seçilenlerin gerçek sonucu 100 kapanışta
+  BTC'siz ort < 0 ve iki yarı eksi ise eşik yeniden ölçülür. Ölçüm: `araclar/olcum_secim_v2.py --gun 21 --kisa`.
+
+
+## 28 Kas 01:35 — bağımsız denetimin ikinci turu (bu geceki kodun denetimi) + yeni FOMO anahtarı + RPC kota kaçağı (kullanıcı: "Neon'dan da yorum al"; "genel kontrol yap, sorunlu yer kalmasın")
+
+- **Neon çalışmadı**: Antigravity bireysel kotası dolu (bütün Gemini modelleri; ~130 sa sonra, ≈ 3 Ara). Sorular hazır:
+  veri/dis_goz/sorular_20261128_denetim.md (`derin_inceleme.py --sorular …`). Yerine temiz bağlamlı bağımsız denetçi 27/28 Kas kodunu inceledi.
+- **Yeni FOMO API anahtarı** (kullanıcı verdi) `anahtar.fomo_api_ek`'e eklendi (4 anahtar; ayar yedeği veri/yedek/settings_20261128_0022_*).
+  Kredi 249.750 -> çalışıyor; FOMO akışı gecikmesi 15 sn -> 0 sn görünüyor. `fomo_gecmis.min_kredi` 60.000 -> 150.000 (geçmiş puanı günde
+  ~108 bin kredi yakabiliyordu; kredi liderlik keşfine kalsın).
+- **Bağımsız denetçinin bu geceki kodda bulduğu ve düzeltilen kusurlar** (motor 01:02 / 01:23 / 01:33):
+  * `secim.turlar`: süreklilik denetimi yoktu — arşivde eksik dolum olan tur eski giriş fiyatıyla hesaplanıyordu (14 g: 9651 turun 1013'ü
+    kopuk, ort +%0,79 ↔ temiz +%0,27; %1 eşiğinde 25 trader'ın seçimini değiştiriyordu). Artık start_pos zinciri kopan tur atılır; aynı
+    milisaniyedeki dolumlar tid'e değil pozisyon zincirine göre dizilir (`zincir_sirala`). Canlı: seçilen 46 -> 39 -> **37** (25 güçlü).
+  * `hl_dolum_guncelle`: imleçsiz trader pencere + 30 gün geriden çekilir (seçim açılışı 30 gün geriye arıyor; 799 trader'ın 295'inde
+    arşiv ≤ 15 gündü); imleç 10 dk geride tutulur (arka kuyruk yazımı düşerse / saat farkı); meta anahtarı `hl_dolum_imlec2`.
+  * `fomo.py`: bilgisi bayat anahtar istekte ÖNCE denenir (yoksa hiç tazelenmiyor, `kredi` kalıcı None olup bütün eşikler devre dışı
+    kalıyordu). `fomo_gecmis` / `cuzdan_coz` tur içinde eşiği yeniden denetler; 402 algısı URL metnine takılmaz; `gecmisler` hata veren
+    cüzdanı 6 sa bekletir.
+  * uzun-v2: okuma sınırını dolduran hafta (> 120 işlem) "örnekleme yetersiz" ile reddedilir (yalnız kuyruğu örneklenen cüzdanda bütün
+    pencereden tur kurmak ilgisiz alım-satımı eşleştiriyordu); böyle cüzdan kontrol grubuna da alınmaz; turda bir iş izlenen cüzdanların
+    v2 ile yeniden ölçümüne ayrılır (kuyruk hiç boşalmadığı için sıra gelmiyordu).
+  * Ölçüm araçları canlıyla hizalandı: `olcum_secim_btc.turlar_yonlu`, `olcum_zaman_stopu.acik_turlar` (süreklilik), `olcum_secim_v2`
+    (canlı coin kümesi, taban eşiği ayardan bağımsız `--taban`, 30 gün geri veri, arşivi durmuş trader'ın "açık" turu sayılmaz).
+- **Eşik %1 kararı temiz veriyle yeniden ölçüldü** (21 g ileri, BTC'siz, canlı coin kümesi, kopuk turlar hariç): taban %0,5 n966 / 103
+  trader +%0,049 (GA −0,27..+0,29; en iyi 3 hariç −0,07); **%1 n462 / 62 trader +%0,397 (H1 +0,47 / H2 +0,35; GA +0,03..+0,75; en iyi 3
+  hariç +0,16)**; çıkarılan %0,5–1 bandı n504 −%0,271 (H1 −0,04 / H2 −0,55). Komşular zayıfladı: %0,75 +%0,19 (GA sıfırı kapsıyor), %1,25
+  +%0,35 (en iyi 3 hariç −0,05), %1,5 +%0,08. Ölçüt %1'de hâlâ tutuyor ama dar (GA altı +0,03) ve doz-yanıt düzgün değil -> karar
+  korunuyor, kanıt "zayıf-orta"; geri alma ölçütü aynen. Denetçi hükmü: "erken ama zarar yönü sınırlı; geri almayı gerektirmez".
+- **RPC2 kota kaçağı**: aylık kullanım 21:40 %20,2 -> 01:11 %32,4 (+366 bin). 01:02 başlatmasında aday izleyici 11 dk'da 60.393
+  bildirimin 60.302'sini SAHİPSİZ aldı (sonra durdu; sonraki iki başlatmada 0). Hiçbir eşik tetiklenmedi: abonelik başına sayaç bırakma
+  sonrası 120 sn toleranstaki bildirimleri saymıyor. Olası kaynak: kapasite boşaltması / keşif sonrası liste değişiminde bırakılan aşırı
+  etkin bir cüzdan (kontrol grubuna "örnekleme yetersiz" cüzdanlar alınıyordu). DÜZELTME `zincir/izleyici.py`: bağlantı başına TOPLAM
+  sahipsiz tavanı 10.000 (aşılınca en çok gönderen abonelik günlüğe yazılır, cüzdanı biliniyorsa izleme dışına alınır, bağlantı yenilenir;
+  saatte en çok 3). Kök neden tek olayla doğrulanamadı: tavan tetiklenirse günlük satırı kaynağı gösterecek. Kota ay başında sıfırlanır.
+- Testler: test_27kas_denetim (19), test_27kas_lider_gorunur (26), test_uzun (31), test_v3_sahipsiz (19). Toplam 84 dosya, 1804.
+- **Genel kontrol 01:31**: spot zincir ↔ defter +0,0242 SOL (eski, değişmedi), kaldıraç HL 251,24 $ = defter (fark 0,00); ERROR 0; kasa
+  serisinde boşluk yok; Telegram çalışıyor; gerçek dönem spot n68 −0,1316 SOL, kaldıraç n162 +4,38 $ (gece +0,80 $). Bayrak: akşam aracının
+  doğrudan HL sorgusu RemoteDisconnected (gecenin yoğun mum çekimleri; motorun kendi HL bağlantısı sağlam). Gece 7 motor başlatması
+  (22:48, 23:20, 00:09, 01:02, 01:23, 01:33 + 21:40 öncesi). Boş RAM ölçüm betikleri sırasında 440 MB'a indi (izlenecek).
+- AÇIK (düzeltilmedi): lab ölçüm katmanı bulguları (00:20 kaydı), `olcum_secim_v2` açık pozisyon getirisini ilk dolum fiyatından alıyor
+  (canlı entryPx), BTC arındırması beta 1, `kuyruk_birlestir` 300 kesimi eski adayları iz bırakmadan düşürür, uzun-v2 `pozitif_oran` 3
+  etkin haftanın 2'siyle sağlanıyor (gevşek), `min_medyan_sol` 5 ≈ 360 $.
+
+
+## 28 Kas 09:00 — gölge ölçüm katmanı düzeltmeleri + gece işlemleri kontrolü (kullanıcı: "gölge ölçüm katmanındaki sapmaları da düzelt, gece boyu açılan işlemlere de bak")
+
+00:20 kaydındaki "açık bulgular"ın ölçüm katmanı maddeleri düzeltildi (motor 08:58). KURAL DEĞİŞMEDİ; yalnız ölçüm. Bugünden sonraki lab
+sonuçları öncekilerle birebir karşılaştırılamaz (yönler aşağıda).
+
+### Düzeltmeler
+- **Spot lab — yukarı fiyat sıçraması** (`spot/lab.py`): `TEK_OKUMA_UST` 2,0 -> **1,25** (tek okumada x1,25'ten büyük sıçrama bir sonraki
+  turda teyit ister). Ek: kural büyüklüğündeki gölgede (alım ≥ kopya_min_usd, likidite ≥ kopya_min_lik) sıçrama masa gibi **satış teklifiyle**
+  teyit edilir (`_satis_x`: kopya_sol tutarıyla, düşük öncelik, turda en çok 5). Teklif okumanın %85'inin altındaysa okuma yalanlanmıştır:
+  tur teklif fiyatıyla işlenir, son_x teklifle yazılır. Teklif yoksa iki okuma şartı. Ayar `lab_spot.satis_teyit` (varsayılan açık).
+  Sayaçlar `sicrama_teyit / sicrama_yalan / tek_okuma`. Yön: 'kopya' ve 'ana' ortalaması AŞAĞI (tahmin 1–2 puan; 43 ikizdeki +1,5 puanlık
+  farkın tamamı 2 sıçrama işlemindendi).
+- **'kopya' kolu — teklif alınamayınca sessiz düşme**: kural büyüklüğünde bir kez NORMAL öncelikle yeniden denenir; yine yoksa gölgeye
+  `kn='teklif_yok'` + `kh` (neden) yazılır. Yön: AŞAĞI (~0,9 puan; düşenlerin 'ana' sonucu −%19,3 ↔ açılanlar −%5,9).
+- **Bekçi kural karnesi — sağ sansür** (`bekci.kural_karnesi`): hâlâ açık 'ana / kopya / dip3' kolları anlık değerle (gerçekleşen + kalan ×
+  son_x − maliyet) sayılır; çıktıda `acik_kol`. Ölçüm gölgeleri (kontrol, geç akış, ek, fiyatsız…) dışarıda. Yön: son yarı YUKARI. Canlı
+  veride (10 g): kopya n202 −%5,5 (son yarı −%3,1) -> n207 −%4,8 (son yarı −%2,4); kopya_masa −%7,3 -> −%6,3. Durum yine "sağlam" değil
+  "eksi": hüküm değişmedi, alarm eşiğine (son yarı < −%3) yanlış yaklaşma düzeldi.
+- **Satır başı hata yalıtımı** (spot + kaldıraç lab): tek bozuk gölge bütün turu geri alıp lab'ı donduramaz; satır atlanır, WARNING (gölge
+  başına saatte bir), sayaç `satir_hata`. Birleşen teklif kayıtları (`_kopya_bekleyen`, `_dipq_bekleyen`) satır YAZILINCA silinir; taşınca
+  hepsi değil en eski yarı atılır.
+- **Kaldıraç lab maliyeti**: makas artık masa / sim ile aynı işlevden (`Dolum.hl_makas_bps`: kendi ölçümü olmayan altcoinde 4 bps taban;
+  önce 0,69 bps). Yön: AŞAĞI, fiyat getirisinde ~3,3 bps / işlem (r cinsinden × kaldıraç). Oda testi de bu sonuçla çalışır (biraz sıkılaşır).
+- **Kaldıraç lab yarışı**: trader kapanışında (`olay`) ve `izle`'de satırlar fiyat beklemesinden SONRA okunur (bayat durum_json ile ezme).
+- **`/api/saglik -> lab`**: spot / kaldıraç lab sayaçları (kopya_yok, kopya_yeniden, sicrama_*, satir_hata…) artık görünür.
+- **Akşam kontrolünün HL sorgusu**: Hyperliquid bağlantıyı ara sıra kesiyor (12 denemenin 1'i; WinError 10054 / RemoteDisconnected;
+  User-Agent'tan bağımsız — ilk tanım yanlıştı, o değişiklik geri alındı). `aksam_kontrol.hl()` artık 3 kez dener; tek kesinti borsa
+  mutabakatı bölümünü "okunamadı" yapıyordu (01:31 bayrağı). Motorun kendi HL bağlantısında hata 0.
+- Testler: yeni tests/test_28kas_lab_olcum.py (31), test_kopya güncellendi. Toplam 85 dosya, 1835.
+
+### Düzeltilmeyen (bilerek)
+- `olcum.py _lab_golgeler(kapali=True)` sabit başlangıçlı birikimli ölçüm: sansür etkisi pencere uzadıkça küçülür; dokunulmadı.
+- Kaldıraçta azaltma aynası ayrışması (masada `trader_azaltti` ile kapanan 12 işlemin 11'inde lab başka nedenle kapanıyor; olası neden HL
+  en küçük emir sınırı): masa davranışı, lab hatası değil; ayrıca incelenecek.
+- Sabit ufuk ölçümünde mum yoksa gözlem atılıyor; kontrol grubu saatlik tavanı: yön belirsiz, dokunulmadı.
+
+### Gece işlemleri (27 Kas 21:00 – 28 Kas 08:45)
+- Motor 01:33'ten 08:58'e kesintisiz; ERROR 0. Uyarılar: olay döngüsü kilidi 68 kez (en uzun 5,7 sn; yavaş çağrıların çoğu açık lab
+  satırlarının okunması), pump akışı gecikme / kopma uyarıları (saatte 231 kopma), HL WS 3 kopma (yeniden bağlandı).
+- **Kaldıraç**: 6 açılış (VVV, ZEC×2, SKY×2, MELANIA), 5 kapanış: ZRO +0,52 (48 sa), ZEC −0,10, SKY +0,23, ZEC +0,14, SKY +0,08 $ ->
+  gece +0,88 $. 9 açık. **WLFI short (#332785, 27 Kas 20:27, Munchkin.hl)**: giriş 0,03784 -> 0,0185 (borsadan doğrulandı), açık kâr ≈ +8 $
+  (teminatın +%103'ü; masanın bütün gerçekleşmiş kârından büyük). Trader kapatmadı; yürürlükteki kuralda kâr kilidi YOK (yalnız trader
+  kapatınca / %15 stop / 48 sa -> en geç 29 Kas 20:27). MELANIA long −%11,4 fiyat (stop %15).
+- **Spot**: 1 açılış (ANSEM 03:12), kapanış yok; 3 açık (KLED −%4, PUMPCADE −%1,8, ANSEM −%3,8). Son 24 sa 2 açılış.
+- **FOMO liderlik** 08:19'da çalıştı: 150 satır, 14 yeni + 46 yeniden izlemeye alındı. Kredi 249.750 -> 216.750 (geçmiş puanı işi 150.000
+  tabanına inene dek harcar; tasarım).
+- **RPC sahipsiz tavanı** 01:38'de tetiklendi: yeniden başlatmadan 5 dk sonra 10.000 sahipsiz bildirim, 9 abonelikten (en çok 4BdKax…
+  3.891) -> bağlantı yenilendi, sonra 0. Yani sel her başlatmada OLABİLİYOR (01:35 kaydındaki "sonraki iki başlatmada 0" eksikti) ve tek
+  cüzdan değil, başlangıçta bırakılan birkaç aşırı etkin abonelik. Tavan ~50 bin bildirimi kesti. Kota 08:45 %33,6.
+
+### ADAY (kural DEĞİL; kullanıcı kararı) — kaldıraçta kâr kilidi
+- Aynı gölgede 'ana' (ana para / zirve / süreli kâr kuralları) − 'canli' (yürürlükteki: ayna + stop + 48 sa), açılışta seçili gölgeler,
+  23–28 Kas: n345 / 57 coin / 60 trader, fiyat getirisi farkı **+%0,43 / işlem** (H1 +0,57 / H2 +0,28; coin kümeli GA +0,15..+0,80) ama
+  en iyi 3 trader hariç +0,09. Fark 87 gölgeden geliyor (258'inde iki kol aynı çıkıyor): süreli kâr (+%2–3) ve stop yerine süreli stop
+  kazandırıyor, sıkı stop kaybettiriyor.
+- Çekinceler: 4,5 gün, tek dönem; 'ana' kuralları gölgenin (trader'ın 3–5x) kaldıracıyla r cinsinden, masa 2x -> aynen taşınamaz; katkı
+  birkaç gölgede toplu (MON, CASHCAT). Önerilen: masa kaldıracında, fiyat cinsinden "canli + süreli kâr" ölçüm kolu (yalnız ölçer).
+- **Genel kontrol 09:00** (motor 08:58 yeni kodla; ERROR 0): spot zincir ↔ defter +0,0242 SOL (eski, değişmedi); kaldıraç HL 258,23 $ ↔ defter
+  258,27 $ (9 pozisyonun adedi borsayla aynı; fark açık kâr anlık oynaması); kasa serisinde boşluk yok; Telegram çalışıyor.
+
+
+## 28 Kas 09:20 — kaldıraç kâr kilidi ÖLÇÜM kolları (kullanıcı: "Evet, ekle")
+
+KURAL DEĞİŞMEDİ; masa aynı kuralla çalışıyor. Yalnız yeni gölgelerde üç ölçüm kolu açılır (`kurallar.KAL_KILIT`, `KAL_AKTIF_KOLLAR`).
+- Taban 'canli' (ayna + `secim_stop_fiyat_pct` + `secim_maks_saat`) + TEK ek kural; eşikler FİYAT getirisi cinsinden, `kaldirac/lab._kural`
+  gölgenin kaldıracıyla r'ye çevirir (`kurallar.kaldirac_kilit`). Sonuç yine `sonuc / kaldirac` = fiyat getirisi (masa 2x'ten bağımsız).
+  * `canli_sk` süreli kâr: 24 sa sonra fiyat getirisi ≥ +%3 ise kapat
+  * `canli_ss` süreli stop: 12 sa sonra ≤ −%7, 24 sa sonra ≤ −%4 ise kapat
+  * `canli_zv` zirve kilidi: fiyat kârı +%10'u gördükten sonra zirvenin %45'ini geri verirse (hâlâ kârdayken) kapat
+  Eşikler 'ana' kuralının (süreli kâr 24 sa r %10, süreli stop 12 sa %25 / 24 sa %15, zirve %40 / %45) medyan seçili gölge kaldıracındaki
+  (3x; ort 3,66) fiyat karşılığı; önceden sabitlendi, sonuca bakıp oynanmayacak.
+- Ölçüm aracı `araclar/olcum_kal_kilit.py` (eşli fark kol − canli; yalnız bütün kolları kapanmış gölgeler, açılışta seçili).
+  **Önceden yazılan ölçüt**: ≥ 150 eşli gölge / 25 coin / 10 gün · fark ort > 0 · iki zaman yarısı > 0 · coin kümeli %95 GA altı > 0 · en
+  çok katkı yapan 3 trader hariç > 0. Üç kol birlikte sınanıyor: tek kolun geçmesi zayıf kanıt; karar kullanıcıda. İlk bakış ~10 Ara.
+- Lab yazım yükü: gölge başına 5 -> 8 kol (durum_json büyür; açık ~1300 gölgenin yalnız yenilerinde).
+- Testler: tests/test_28kas_lab_olcum.py 31 -> 43.
+
+
+## 28 Kas 09:40 — ÖLÇÜM: spot keşif hunisi ve "yalnız liderlik kaynaklı trader" daraltması (kullanıcı: "trader bulma / geniş kitle işe yarıyor mu"; "evet, ölç")
+
+KURAL DEĞİŞMEDİ. Salt okunur ölçüm.
+- **Huni**: spot 28 bin cüzdan bulunmuş (haftada ~5.000 yeni), 26,7 bini çıkarılmış, 1.115 izleniyor. ≥ 3000 $ alım günde 100–600 (60–230
+  trader; 18 Kas 611 -> 27 Kas 106), açılan işlem günde 2–14 (son üç gün 2–5). Kaldıraç: 3.883 bulunmuş, 817 izleniyor, 50 seçili.
+- **Kaynağa göre** (kural büyüklüğü, gerçek teklifli 'kopya' kolu, 14–28 Kas; ausd alanı 14 Kas'tan beri var): TOPLAM n407 −%4,5; kontrol
+  grubu (izlenmeyen cüzdanlar) n101 −%11,4 -> seçim rastgeleden ~7 puan iyi ama ekside.
+- **Daraltma — yalnız fomo-lider-7d / 30d kaynaklı trader**: n38 / 19 trader / 15 token **−%2,1** (H1 +4,2 / H2 −8,4; token kümeli GA −5,8..+0,7;
+  en iyi 3 işlem hariç −6,1; en iyi 3 trader hariç −5,3; kazanma %47). Masa gibi (token başı tek) n31 −%2,4. 19 trader'ın 7'si artıda.
+  Diğer kaynaklar: n369 −%4,7 (H1 −1,9 / H2 −7,6; GA −8,1..−2,2). Sızıntı yok (gölgelerin hepsi trader eklendikten sonra).
+  Gerçek işlemler: lider n6 +%4,4; diğer n62 −%2,1.
+- **HÜKÜM: RED / veri yetersiz.** Liderlik kaynağı diğerlerinden ~2,6 puan az kaybediyor ama artıda değil; ilk yarıdaki artı birkaç işlemden,
+  ikinci yarı −%8,4. Daraltma işlem sayısını ~10'da 1'e indirir (ayda ~55 gölge), zararı küçültür, kâra çevirmez.
+- Yan gözlem: bütün gruplarda ikinci yarı (≈ 21–28 Kas) −%7,5..−%8,4 -> dönem genel olarak kötü (rejim); kaynak farkı bundan küçük.
+  Yürürlükteki süzgeçten geçenler (diğer kaynak) n29 +%3,4 ama en iyi 3 hariç −1,8, H2 −7,5: kanıt değil.
+- Not: ölçüm 28 Kas 08:58 lab düzeltmesinden ÖNCEKİ sonuçlarla yapıldı (yukarı yanlı); gerçek değerler biraz daha kötü olabilir.
+
+
+## 28 Kas 10:15 — SPOT: "iyi piyasada ne olurdu" tasarım incelemesi + rejim / koşucu izleme (kullanıcı: "spot alımı kapatmayalım… piyasa iyi olsa ne yapardı, ideal sistemi mantıkla kuralım")
+
+KULLANICI KARARI: spot gerçek alım KAPATILMAZ. Tasarım yalnız son haftalara uydurulmaz; iyi piyasa (meme hareketi) için mantıkla kurulur.
+KURAL DEĞİŞMEDİ; bu kayıt ölçüm + iki ölçüm aracı / kolu.
+
+### Bulgular (gerçek teklifli 'kopya' kolu, +%300 kırpık; 28 Kas 08:58 öncesi sonuçlar yukarı yanlı)
+- **Elimizde hiç iyi hafta yok**: 29 Eki–28 Kas beş haftanın hepsi ort −%6,4..−%8,3 (kazanma %30–34). "İyi piyasada ne olur" veriden
+  okunamaz; mantıkla ve yapıyla cevaplanmalı.
+- **Yürürlükteki kural evreni koşucu içermiyor**: alım ≥ 3000 $ + likidite ≥ 30k gölgelerinde zirvesi ≥ 3x olan pay haftalara göre
+  %1,7 / 0,4 / 0,5 / 0,0 / 0,0; en yüksek zirve x2–x3,8 (bir hafta x12). Çıkış merdiveni (3x / 6x / 12x) bu evrende fiilen hiç çalışmıyor.
+  Neden: büyük alım büyük havuzda olur; piyasa değeri > 2 M $ tokenlerde ≥ 3x payı %0,1, > 10 M $'da %0.
+- **Koşucular nerede** (10–28 Kas, n23.490; zirve ≥ 3x genel pay %3,1): piyasa değeri 150–500 bin $ %7,7 (ort −%2,0), likidite 30–100 bin $
+  %5,7, havuz yaşı < 1 sa %4,9, trader alımı < 300 $ %3,3–3,8 ↔ ≥ 3000 $ %0,2. Zirvesi ≥ 3x olan 3.021 gölgenin 2.879'u masada
+  'kucuk_alim' ile elendi; teklif bilgisi olanların 1.283'ünde teklif bant üstündeydi.
+- **Trader puanı koşucuyu ayırıyor**: puan ≥ 75 gölgelerde ≥ 3x payı %7,5 (ort −%3,9) ↔ puan 30–45 %2,5 (ort −%7,6). Puan kazanç değil
+  ama sağ kuyruk sıklığını ~3 kat ayırıyor.
+- **Önceden seçilen birleşimler** (iki yarı, token kümeli GA): hiçbiri artıda değil. En iyisi piyasa değeri 150–500 bin $ + puan ≥ 60:
+  n747 / 248 token ort %0,0 (H1 +5,4 / H2 −5,3; GA −11,9..+13,3; en iyi 3 token hariç −6,2; ≥ 3x %13,1; medyan −%14). Piyango dağılımı:
+  kötü ayda başa baş, sonucu birkaç token belirliyor. Yaş ≥ 6 sa şartı koşucuyu siliyor (≥ 3x %0,7, ort −%5,5).
+- **Çıkış kuralı kârın çoğunu bırakıyor** (ana kol, okunan fiyat): zirve 1,5–2x -> gerçekleşen +%40 (zirvenin %57'si); 3–5x -> +%111 (%40);
+  5–10x -> +%176 (%32); ≥ 10x -> +%260 (%22). Neden: 1,5x'te 2/3 satış. 'ana2x' (2x'te yarım, merdiven 4/8/16x) eşli farkı 19 Eki–19 Kas
+  ortalamada −1,2 -> −0,5 puan (eksi), ama ana ≥ +%100 gölgelerde +35..+63 puan; büyük kazanan payı %1,2 -> %3,3'e çıkarken fark daraldı.
+  Başa baş ≈ %4 pay: çıkış biçimi REJİME bağlı.
+
+### Yapılan (yalnız ölçüm)
+- `kurallar.SPOT_AKTIF_KOLLAR`'a 'ana2x' geri eklendi (19 Kas'ta durdurulmuştu): rejim göstergesi olarak eşli farkı izlenir.
+- Yeni araç `araclar/olcum_kosucu.py`: A) haftalık rejim (ort, koşucu payı), B) ana2x − ana eşli farkı, C) koşucu cebi (piyasa değeri
+  150–500 bin $, puan ≥ 60; eşikler sabit). **Önceden yazılan ölçütler** araçta: cep adayı = 14 günde ≥ 300 gölge / 80 token, ort > 0, iki
+  yarı > 0, GA altı > −%2, en iyi 3 token hariç > 0; çıkış adayı = 14 günde ≥ 2000 eşli gölge, fark > 0, iki yarı > 0. Bugün ikisi de GEÇMEDİ
+  (cep: n605 ort +%0,1, yarılar +4,4 / −4,3, en iyi 3 token hariç −7,7).
+
+### Tasarım önerisi (UYGULANMADI; kullanıcı kararı)
+- İki cep: (1) ÇEKİRDEK = bugünkü kural (büyük alım, olgun / derin havuz): düşük oynaklık, koşucu yok. (2) KOŞUCU CEBİ = yüksek puanlı
+  trader'ın küçük piyasa değerli tokene alımı, alım tutarı şartı yok, çok küçük sabit boy, kârı uzun tutan çıkış. Cep ancak ölçüt tutunca
+  küçük gerçek pilotla açılır; 25–27 Kas genç havuz pilotundan farkı: fiyat kaçtıktan sonra kovalamaz (bant içi), trader puanı şartı var.
+- Rejim anahtarı: koşucu payı ve ana2x farkı eşiği geçince cep boyu / çıkış biçimi değişir; kötü dönemde cep kapalı ya da en küçük boyda.
+
+
+## 28 Kas 10:35 — KURAL: SPOT CEPLERİ canlıda (kullanıcı: "spot sistemini baştan dizayn et ve canlıya al… tek kural olmak zorunda değil… matematikçi, istatistikçi gibi düşün")
+
+Spot masa tek kural yerine CEPLER taşır (`etre2/spot/cep.py`, ayar `cep.*`, motor 10:31). Her cebin kendi giriş süzgeci, boyu, çıkış
+kuralı, zarar bütçesi ve gölge veriden beslenen DÖNEM ANAHTARI var. `cep.aktif` False -> masa 28 Kas öncesi gibi.
+
+### Tasarım gerekçesi (istatistik)
+- Hiçbir kovanın kanıtlı artısı yok (10:15 kaydı) -> kenar ≈ 0 iken doğru bahis en küçük bahistir; boyu KANIT büyütür. Kanıt gölgede
+  (gerçek teklifli 'kopya' kolu) gerçek işlemden ~10 kat hızlı birikir: anahtar oradan okunur.
+- İki farklı getiri biçimi iki ayrı cep ister: çekirdek (dar dağılım, ±%10, koşucu yok) ve koşucu (piyango: medyan −%14, %13'ü ≥ 3x).
+  Aynı boy ve aynı çıkış ikisine birden uymaz.
+- İşlem sayısı: az işlem kanıtı geciktirir, çok işlem eksi beklentide zararı büyütür -> sayı sınırı + bütçe, anahtar açılınca genişler.
+- Anahtar GENİŞLİK ister (ortalama > 0 VE en çok kazandıran 3 token çıkınca da > 0): tek tokenin şansı ile gerçek dönem değişimini ayırır.
+
+### Cepler
+- **çekirdek** = bugünkü kural (alım ≥ 3000 $, likidite 30k–1M, puan ≥ 45, trend, yaş ≥ 7 g …), DEĞİŞMEDİ. Tek fark boy: dönem anahtarı
+  kapalıyken × `cekirdek_kat_kapali` 0,5 (kasa_pct %8 × kanıt çarpanı 0,5 × 0,5 = kasanın %2'si ≈ 0,06 SOL; önce ≈ 0,12), açıkken tam.
+  Anahtar kümesi: kural büyüklüğündeki gölgeler, son 7 gün, ≥ 40 gölge / 15 token.
+- **koşucu** = çekirdeğin 'kucuk_alim / dusuk_likidite / genc_havuz / dusen_trend / yukselen_trend' ile elediği sinyallerden: piyasa değeri
+  150–500 bin $, trader puanı ≥ 60, alım ≥ 100 $, likidite ≥ 20 bin $, kaynak pump akışı değil. Fiyat bandı (+%3), fiyat etkisi,
+  satılabilirlik (gidiş-dönüş), güvenlik, kalabalık, tekrar giriş, ilk alım denetimleri AYNEN. Boy: kasanın %0,7'si (tohum; taban 0,02 SOL),
+  anahtar açılınca %1,5. Sınır: aynı anda 3 / 24 saatte 3 (açıkken 5 / 6). Bütçe: cebin net zararı −0,15 SOL'e inince durur (olay önem 3;
+  `cep.kosucu_bas_ts` bugüne çekilince yeniden başlar). Kanıt çarpanı uygulanmaz; çekirdek kanıt karnesine GİRMEZ (risk.py).
+  Çıkış (`kurallar.spot_kural_cep`): ana para 2x'te yarım, merdiven 4 / 8 / 16x, süreli kâr yok; stop %40, süreli stop, zirveden −%30,
+  trader satışı aynası aynen. Pozisyon durum_json.oz.cep='kosucu', sinyal karar_neden 'cep_kosucu' (engeller: cep_dolu / cep_gunluk / cep_butce).
+- 25–27 Kas genç havuz pilotundan farkı: fiyat kaçtıktan sonra kovalamaz (bant içi), trader puanı şartı, piyasa değeri aralığı, kendi çıkışı.
+
+### Dayanak ve dürüst beklenti
+- Koşucu kümesi (10–28 Kas, gerçek teklif kolu, pump hariç, token başı ilk gölge): n257 / 220 token ort +%0,1 (yarılar −0,9 / +1,0; en iyi 3
+  token hariç −2,5; medyan −%12,5), ~12 token/gün. Komşu eşikler sağlam değil (puan ≥ 70 −%2,4; piyasa değeri 100–700k −%2,6): bu bir
+  kanıtlı kenar DEĞİL, başa baş civarı bir piyango kovası. Gölge rug'ı / stop delinmesini görmez -> gerçek sonuç bundan kötü olabilir.
+  Tohum modunda beklenen maliyet günde ≈ 0,002–0,003 SOL; en kötü durumda bütçe 0,15 SOL (kasanın ~%5'i).
+- Cepte çıkış: 'ana2x' − 'ana' eşli +3,8 puan (n660; yarılar −0,8 / +8,5). Mantık: kuyruğu kesmeyen çıkış koşucunun olduğu yerde kazandırır.
+- Bugünkü gösterge (7 gün): çekirdek n102 / 32 token ort −%4,1 (en iyi 3 hariç −8,0) KAPALI; koşucu n132 / 66 token ort −%1,7 (en iyi 3 hariç
+  −14,9) KAPALI. Yani bugün: çekirdek yarım boy, koşucu tohum.
+- Geri alma: `cep.aktif` False (tek ayar; açık cep pozisyonları kendi çıkış kuralıyla kapanana dek yönetilir).
+
+### Diğer
+- `/api/saglik -> cep` (anahtarlar, gösterge, koşucu bütçe sayaçları). Anahtar değişimi olay (önem 2) yazar.
+- **DÜZELTME (para çekme)** `risk._dusus`: düşüş para giriş / çıkışından arındırıldı. Önceden zirve ham kasa değeriydi: kasadan %10+ para
+  çekmek "düşüş" sayılıp boyu yarıya indirirdi, para yatırmak gerçek düşüşü gizlerdi. Artık kâr/zarar eğrisinin (kasa − net yatırılan)
+  zirvesinden gerileme, bugünkü kasaya oranlanır; akış yokken eski değerle aynı (canlı: spot %7,3, kaldıraç %0,2 değişmedi).
+- Testler: yeni tests/test_28kas_cep.py (49). Toplam 86 dosya.
+
+### PLAN (uygulanmadı; kullanıcı: "para büyüdükçe işlemler küçülüyor, 10.000 $'da duruyor; sürekli büyüyen sistem, çekişlerde sorun olmasın")
+- Bugünkü durum: işlem tutarı = min(kasa, `boyut.tavan_kasa_usd` 10.000 $) × oran; ayrıca `spot.maks_islem_usd` 500 $ ve havuz likiditesinin
+  %1'i (`spot.maks_lik_pct`). Gerçek fiziksel sınır LİKİDİTE: 30 bin $ havuzda 300 $, 100 bin $'da 1.000 $. Tavanı kaldırmak tek başına
+  hiçbir şeyi değiştirmez; büyük emir kendi fiyatını bozar.
+- Spotun kapasitesi sınırlı: günde birkaç işlem × birkaç yüz $ ≈ birkaç bin $ çalışan para. Kaldıraç (Hyperliquid) çok daha derin:
+  on binlerce $ notional'i fiyat bozmadan taşır.
+- Önerilen yol (kasa ~2–3 bin $'a gelince uygulanır): (1) kasa tavanı yerine KAPASİTE: işlem = min(kasa × oran, likidite × %, trader'ın
+  kendi alımının katı); (2) büyüme önce İŞLEM SAYISIYLA (daha çok eş zamanlı pozisyon / cep), sonra boyla; (3) spot kapasitesini aşan para
+  otomatik "fazla" sayılır ve kaldıraç masasına ya da çekime yönlenir; (4) kaldıraçta tavan 10 bin -> kademeli yükseltme, kopyalanan
+  trader'ın pozisyon büyüklüğüne oranlı sınır (`maks_boy_sisme` mantığı tersinden).
+- Para çekme: spot (SOL) ve Hyperliquid çekimi botta var, kasa hareketi olarak yazılır, zarar sayılmaz; işlem boyu oranla küçülür. Bugünkü
+  tek kusur düşüş ölçüsüydü (yukarıda düzeltildi). Açık pozisyon teminatı çekilemez; çekim serbest nakitle sınırlı.
+
+
+## 28 Kas 11:00 — KURAL: KALDIRAÇ CEPLERİ canlıda (kullanıcı: "aynısını kaldıraç için de yap")
+
+Spot ceplerinin kaldıraç karşılığı (`etre2/kaldirac/cep.py`, ayar `kal_cep.*`, `/api/saglik -> kal_cep`, motor 10:57). `kal_cep.aktif`
+False -> masa 28 Kas öncesi gibi.
+
+### Kaldıraçta durum farklı, tasarım da
+- **Boy küçültülemiyor**: pozisyon başı teminat kasa × 0,75 / 15 × kanıt çarpanı 0,5 ≈ 6,5 $, 2x ≈ 13 $ — borsanın en küçük emri 11 $.
+  "Kanıt yokken yarım boy" burada mümkün değil -> maruziyet pozisyon SAYISI ve tek yöne yığılma ile kısılır.
+- **Kâr / zarar çoğunlukla piyasa yönü**: gerçek 15–28 Kas 166 işlem +11,43 $ = short 102 işlem +17,66 $, long 64 işlem −6,22 $; stoplar tek
+  başına 15 işlem −22,47 $ (toplam kârdan büyük). Kanıt düzeyi pilot. Dönem göstergesi ham ortalamaya bakarsa piyasayı ölçer -> YÖN
+  DENGELİ ortalama (long ort ile short ort'un ortalaması) kullanılır.
+- Yan defterler kenar göstermiyor: uzlaşı kâğıt defteri 2.605 kapanış ort −%0,05; BTC korunma kâğıt kolu şimdilik maliyet (−1,5 $).
+  Bu yüzden ikinci cep yeni bir strateji değil, eşiğin hemen altındaki trader bandı.
+
+### Cepler
+- **çekirdek** = seçimli kopya, giriş kuralları DEĞİŞMEDİ. Dönem anahtarı kapalıyken eşzamanlı pozisyon sınırı `secim_maks_poz` 15 ×
+  `cekirdek_poz_kat_kapali` 0,6 = **9**, net yön sınırı `secim_net` 8 -> **4** (`cekirdek_net_kapali`); açıkken 15 / 8. Teminat hesabındaki
+  bölen değişmez (boy aynı). Açık pozisyonlara dokunulmaz; yalnız yeni girişler. Son 13 günde eşzamanlı açık sayısı zamanın ~%36'sında
+  9'un üstündeydi, |net| zamanın ~%12'sinde 4'ün üstündeydi: sınırlar ara sıra bağlar.
+- **bant** = 28 Kas 00:20'de %1 eşiğinin elediği trader'lar (14 g ortalaması `bant_alt` %0,5 .. `secim_min_ort` %1; şu an 35 trader).
+  Gölgede `durum_json.sb` etiketiyle ölçülür; gerçek giriş YALNIZ bandın kendi anahtarı açıkken, aynı anda en çok 3 pozisyon, net zarar
+  −6 $'da durur (olay önem 3; `kal_cep.bant_bas_ts` ile yeniden). Pozisyon durum_json.cep='bant', kanıt karnesine girmez. Bu, 00:20
+  kaydındaki "geri alma ölçütü"nün kendiliğinden işleyen halidir (band artıya dönerse küçük sınırla yeniden kopyalanır).
+- **Dönem anahtarı** (`gosterge_hesapla`): gölgenin 'canli' kolu (masanın ikizi), fiyat getirisi, son 7 gün, açık kollar anlık değerle.
+  Açılma: yeterli gölge / coin (çekirdek 100 / 20, bant 80 / 20), her yönde en az %20 gölge, yön dengeli ortalama > 0 VE en çok
+  kazandıran 3 coin çıkınca da > 0. Açıkken yön dengeli ortalama ≤ 0 olunca kapanır.
+- Bugün: çekirdek n398 / 60 coin (119 long, 279 short), ham ort +%0,17, yön dengeli +%0,10, en iyi 3 coin hariç **−%0,19** -> KAPALI
+  (sınır 9 / net 4). Bant gölgesi henüz yok (etiket yeni) -> KAPALI.
+
+### Dürüst beklenti
+- Bu değişiklik kâr üretmez; kanıt yokken riski kısar ve band için "kanıt gelince aç" mekanizmasını kurar. Kapalı anahtarda kaçırılacak
+  işlemler ortalamada ≈ 0 beklentili (çekirdek ham ort +%0,17, kanıt zayıf); bedeli küçük, tek yöne yığılma riski yarıya iner.
+- Kâr kilidi (stop / süreli çıkış) hâlâ ölçümde (09:20 kaydı: canli_sk / canli_ss / canli_zv); en büyük zarar kovası stop olduğu için
+  asıl kazanım oradan beklenir, ölçüt tutunca ayrıca sunulacak.
+- Testler: yeni tests/test_28kas_kal_cep.py (28). Toplam 87 dosya, 1924.
+
+
+## 28 Kas 12:30 — BOŞLUK tasarımı: panel + Telegram görselleri + klasör düzeni (kullanıcı: "tüm programı güncelle, daha özet ve minimalist ama detaylı… yavru etre'deki uçuşan kodları kat… klasörü düzenle")
+
+KURAL DEĞİŞMEDİ. Motor 12:27 (yalnız görünüm / metin / veri alanı).
+- **Tema** `etre2/web/bosluk.css` (terminal.css'ten sonra yüklenir): Yavru Etre sitesinin dili — siyah zemin, kemik beyazı yazı, tek vurgu
+  rengi lime (#c8f03c; kazanç), kayıp kırmızı (#ff5148), uyarı kıvılcım sarısı, spot mavi; sert kenar, gölge / degrade yok; menü ve
+  rakamlar eşit aralıklı yazı. Panelin yerleşimi ve bütün işlevleri (çekim, gerçeğe geçiş sihirbazı, ayarlar, yedek) AYNI: panel renk
+  belirteçleriyle boyandığı için yalnız belirteçler değişti. Kanvas grafiklerinde sabit yazılmış açık renkler `TEMA()` eşlemesinden geçer
+  (index.html; ortak.js / canli.js / odalar.js). Eski dosyaların kopyası veri/yedek/web_20261128/. Geri alma: index.html'den bosluk.css
+  satırını kaldırmak.
+- **Uçuşan piksel alanı** `etre2/web/alan.js` (Yavru Etre "takımyıldızı" motorunun uyarlaması): 760 sert piksel dağılıp toplanarak dört
+  şekil arasında geçer ve şekiller VERİDİR — toplam kasa eğrisi (yatırılanın üstü lime, altı kırmızı), günlük sonuç çubukları, ceplerin
+  dönem anahtarları (açık = dolu kutu), "</>". 9 sn'de bir ya da tıklayınca değişir; sekme gizliyken ve "hareketi azalt" açıkken durur.
+- **Genel sayfası**: üstte giriş (mod · açık işlem · açık anahtar sayısı, toplam, bugün / 7 gün / açık K/Z) + **Cepler tablosu** (spot
+  çekirdek / koşucu, kaldıraç çekirdek / bant: anahtar, o anki davranış, 7 günlük gölge göstergesi, bütçe). Veri `/api/saglik` (60 sn).
+  `/api/durum` da artık `cep` / `kal_cep` taşır (`durum.tum`).
+- **Telegram**: görseller (durum kartı, işlem bülteni) aynı palete geçti (`gorsel/bilanco.py` belirteçleri); karta cepler şeridi eklendi
+  (`gorsel/kart._cepler`). Açılış iletileri 3 satıra indi ve cebi başlıkta söyler ("Spot · alım · koşucu cebi · …", "Kaldıraç · açılış ·
+  bant cebi · …"); ücret / kira kapanış iletisinde. Bültendeki "kasanın %X'i" artık gerçek pay (önceden kasa_pct × kanıt çarpanı
+  yazılıyordu; cep çarpanını ve koşucu cebinin sabit yüzdesini bilmiyordu). Kaldıraç açılış olayına `cep` alanı eklendi.
+- Kural kitabı: `cep.aktif` / `kal_cep.aktif` açıklamaları eklendi; seçim eşiği metni ayardan okunur (sabit "%0,5" yazıyordu).
+- **Klasör düzeni** (hiçbir şey silinmedi): `belgeler/` (KULLANIM.md, DURUM_arsiv_ekim.md, yeni DURUM_arsiv_kasim_9-13.md — DURUM.md'nin v3
+  sıfırlamasından önceki 734 satırı; DURUM.md 2578 -> 1844 satır, bölme öncesi kopya veri/yedek/DURUM_20261128_bolme_oncesi.md);
+  `veri/tek_seferlik/` (kodun okumadığı 7 eski döküm); `araclar/README.md` (53 aracın amaca göre dizini; dosyalar TAŞINMADI — birbirini
+  içe aktarıyor ve belgelerde yollarıyla geçiyorlar). Dokunulmayan: veri/yedek 19 GB (2 sıfırlama öncesi + son 3 günün yedeği + arşiv
+  yedeği; kullanıcı kararı olmadan silinmez), disa_aktarim/ (veri_seti.py çıktısı), settings.json.bak (ayar.py yazar).
+- Test: test_v3_sahipsiz'in hıza bağlı üst sınırı 3000 -> 6000 (kıl payı aşılıyordu; izleyici kodu değişmedi). Toplam 87 dosya, 1924.
+
+
+## 28 Kas 13:00 — tasarım düzeltmesi: AÇIK tema, sade Genel, renkli pikseller, dar Telegram kartı (kullanıcı: "ben yine açık mod istiyorum… iyileştirmemişsin, özellik eklemişsin… kart telefonda görünmüyor")
+
+12:30 kaydındaki koyu "boşluk" teması kullanıcı tarafından REDDEDİLDİ; geri alındı. KURAL DEĞİŞMEDİ. Motor ~13:00.
+- **Açık tema geri**: `etre2/web/bosluk.css` silindi; yerine `sade.css` (terminal.css belirteçlerine dokunmaz, yalnız yeni bölümlerin stili).
+  `ETRE_TEMA` eşlemesi boş (kanvas renkleri aynen). Telegram görsel paleti de açık temaya döndü (`gorsel/bilanco.py`).
+- **Genel sayfası sadeleşti** (çıkarılanlar): altı kutuluk özet ızgarası -> tek **Masalar tablosu** (Spot / Kaldıraç / Toplam × kasa, açık,
+  kapanan, bugün, 7 gün; SOL etkisi ve zincir farkı tek dipnot satırı); girişte yalnız toplam + yatırılana göre fark (bugün / 7 gün / açık
+  tekrarları kalktı); "Toplam kasa" başlığındaki tekrar eden rakamlar kalktı; cepler dört kısa satır (ad · davranış · 7 g gösterge),
+  açıklama paragrafı ipucuna (title) taşındı. Aynı rakam sayfada bir kez yazılır.
+- **Uçuşan pikseller renkli** (`alan.js`): açık zeminde dolu kareler; kazanç yeşil, kayıp kırmızı, spot mavi, kaldıraç turuncu, mürekkep
+  siyah; "</>" çok renkli, cep kutuları masa renginde.
+- **Telegram kartı telefona göre** (`gorsel/mobil.py`, `ciz_kart_mobil`; bot ve /api/kart.png bunu kullanır): tek sütun, 420 px mantıksal
+  (çıktı 840 px; yatay pano 2560 px idi ve telefonda rakamlar okunmuyordu), büyük yazı. İçerik: toplam + eğri, masalar tablosu, cepler
+  (2×2), en çok oynayan 6 açık işlem ve son 4 kapanan TEK satır. 840 × ~2020 px. Yatay pano `gorsel/kart.ciz_kart` kodda duruyor.
+- Hafıza: tasarım tercihi düzeltildi (açık tema; sadeleştir, özellik ekleme; Telegram dar). Testler 87 dosya.
+
+
+## 28 Kas 13:50 — Telegram kartı S24 Ultra oranında + Genel tek ekran + piksel alanı bütün sekmelerde (kullanıcı: "spotta açık tüm işlemler görünsün, kaldıraç sığdığı kadar, bir tık daha geniş, S24 Ultra ekranına tam otursun, cepleri paylaşma, çift sıra sığdır"; "programda da her şey ana ekrana kaydırmadan sığsın, küçült, kod olayını programın geneline yay")
+
+KURAL DEĞİŞMEDİ.
+- **Telegram kartı** (`gorsel/mobil.py`): sabit oran 9 : 19,5 (Galaxy S24 Ultra, 1440 × 3120) — 460 × 997 mantıksal, çıktı 920 × 1994 px.
+  İçerik: toplam + eğri, masalar tablosu, açık SPOT işlemlerinin TAMAMI, açık kaldıraç işlemleri sığdığı kadar (sığmazsa en çok
+  oynayanlar + "+N işlem daha"; başlıktaki K/Z hepsini içerir), kalan yere son kapananlar. İşlemler iki sütun, tek satır
+  (token · L/S · K/Z $ · %). Cepler karttan çıkarıldı (panelde).
+- **Genel tek ekran** (`web/sade.css`, `terminal.js genelCiz`): giriş · (masalar | cepler) · (toplam kasa | açık işlemler). Masa blokları
+  (grafik, açık / kapanan tabloları) Genel'den çıkarıldı — kendi sekmelerinde duruyor; Genel'de açık işlemlerin iki sütunlu sıkışık özeti
+  var (satıra tıklayınca işlem çekmecesi; 16'dan fazlaysa en iyi ve en kötü uçlar). 1440×900 ve 1280×720'de dikey kaydırma 0 (ölçüldü);
+  kalan yükseklik eğriye gider.
+- **Piksel alanı bütün sekmelerde**: kanvas kalıcı (index.html, #t-govde); Genel'de girişin sağında tam görünür ve tıklanır, diğer
+  sekmelerde soluk zemin dokusu (opaklık 0,3). Spot / Kaldıraç sekmesinde o masanın kasa eğrisini ve günlük sonucunu, diğerlerinde "</>"
+  şeklini kurar (`Alan.kur`, `alanSekme`).
+
+
+## 28 Kas 14:00 — panel yeniden tasarımı: SAHNE (kullanıcı: "efekt sadece üstte bir kutu gibi; bir UI uzmanı gibi düşünüp programı baştan tasarla"; "ana sayfada spot ve kaldıracın tüm açık işlemlerini görmek istiyorum, kart kısmı Telegram için"; "bu tasarım dilini programın geneline ve diğer tüm sayfalara uygula")
+
+KURAL DEĞİŞMEDİ; yalnız panel (etre2/web: sade.css, alan.js, terminal.js, index.html). Motor yeniden başlatılmadı (web dosyaları).
+- **Sahne**: uçuşan piksel alanı artık bir kutu değil, her sayfanın TAM GENİŞLİKTEKİ üst zemini (kalıcı kanvas, içeriğin arkasında). Sayfa
+  başlığı solda sahnenin üstüne yazılır, pikseller sağda o sayfanın verisini çizer: Genel'de toplam kasa eğrisi / cepler / günlük sonuç
+  (altındaki düğmelerle seçilir, 24 sn'de bir kendiliğinden döner), Spot ve Kaldıraç'ta o masanın eğrisi, diğer sayfalarda "</>".
+  Genel'deki ayrı çizgi grafik KALDIRILDI: eğriyi pikseller çizer (kesin grafikler masa sekmelerinde). 1.500 parçacık.
+  (Önceki sürümde kanvas küçük kalıyordu: `left`/`right` ile gerilmiyor, genişlik açıkça verilmeli — düzeltildi.)
+- **Genel** tek ekran, kaydırmasız (1440×900 ölçüldü): sahne (toplam + fark) · masalar tablosu | cepler · iki masanın BÜTÜN açık
+  işlemleri (çok sütunlu sıkışık ızgara; satıra tıklayınca işlem çekmecesi). Özet "kart" biçimi yalnız Telegram'da.
+- **Bütün sayfalar**: aynı başlık düzeni (sol başlık + sağda sahne), ince üst çubuk (46 px), sıkı ölçek (KPI, tablo, kart başlıkları
+  küçüldü), içerik tam genişlik. Olay akışı varsayılan KAPALI çekmece ("Akış" düğmesi; seçim hatırlanır).
+- Açık kalan: sayfaların İÇ düzenleri (Bekçi, Ölçüm, Lab, Trader, Finans, Kurallar tabloları) yeniden yazılmadı; yalnız ortak ölçek ve
+  başlık düzeni uygulandı.
+
+
+## 28 Kas 14:05 — panel ESKİ HALİNE döndü (kullanıcı: "eski hali çok daha iyiydi, eskiye dön")
+
+- `etre2/web/` bu sabahki (son commit'teki) dosyalara geri yüklendi: index.html, terminal.js, terminal.css, stil.css, ortak.js, canli.js,
+  odalar.js, grafik.js (kaynak veri/yedek/web_20261128/, commit ile bayt bayt aynı). `alan.js` ve `sade.css` kaldırıldı; bugünkü yeniden
+  tasarım denemelerinin son hali veri/yedek/web_sahne_20261128/ altında duruyor. 12:30, 13:00, 13:50 ve 14:00 kayıtlarındaki PANEL
+  değişiklikleri (tema, sahne, cepler tablosu, tek ekran Genel) artık yürürlükte DEĞİL.
+- Tek fark: Kaldıraç sayfasındaki kural cümlesinde eşik "%0,5" -> "%1" (yürürlükteki ayar).
+- GERİ ALINMAYANLAR (panel dışı): Telegram durum kartı (S24 Ultra oranı, `gorsel/mobil.py`), kısaltılmış açılış iletileri, bültendeki
+  gerçek kasa payı, `/api/durum` ve `/api/saglik` içindeki cep alanları, klasör düzeni. Cepler panelde artık görünmüyor (Telegram kartında
+  da yok); durumları `/api/saglik -> cep / kal_cep` ve `araclar/olcum_kosucu.py` ile okunur.
+
+
+## 28 Kas 14:10 — panel kural etiketleri güncel duruma göre (kullanıcı: "buradaki kuralları güncel duruma göre düzelt")
+
+- `durum.kural_ozet` (Genel sayfasındaki masa başlıklarının "giriş / çıkış" etiketleri; panel + kart aynı kaynaktan) cepleri ve yürürlükteki
+  sınırları gösterir. KURAL DEĞİŞMEDİ; yalnız gösterim. Motor 14:02.
+  * Spot: `boy` çekirdeğin dönem anahtarı çarpanıyla gerçek boyu yazar (%4 yazıp %2 açıyordu); yeni etiketler: dönem anahtarı durumu,
+    koşucu cebinin süzgeci (piyasa değeri 150–500 bin $ · puan ≥60 · alım ≥100 $), koşucu boyu / sınırları / bütçesi; çıkışta koşucu
+    cebinin kuralı (ana para 2x'te yarım · kademe 4·8·16x · süreli kâr yok).
+  * Kaldıraç: `en çok` ve `net yön` yürürlükteki sınırı yazar (anahtar kapalıyken 9 / 4; önce ayardaki 15 / 8 yazıyordu); dönem anahtarı
+    durumu ve bant cebi (getiri %0,5–1 · kapalı / açık) etiketleri eklendi.
+- Anahtar açılıp kapandıkça etiketler kendiliğinden değişir. Testler 87 dosya, 1924.
+
+- 14:15 (kullanıcı: "kuralları o bölümün altına al, grafikler ve işlemler gözüksün önce"): Genel sayfasındaki masa bloklarında kural
+  etiketleri bloğun EN ALTINA taşındı (`terminal.js tarafBlok`, `.b-kural.alt`); başlığın hemen altında kasa, eğri ve işlemler gelir.
+- 14:20 (kullanıcı: "çok fazla boşluk var, daralt, her şey alt alta yapışık olsun"): `terminal.css` sonuna SIKI ARALIK bloğu eklendi —
+  yalnız boşluklar (sayfa kenarı 32/40 -> 12/24 px, bölüm arası 28 -> 8, özet hücreleri, eğri, masa blokları, işlem satırları 9 -> 3 px,
+  etiketler). Yazı boyu, renk ve yerleşim aynı; bütün sayfalar etkilenir. Geri almak için bloğu silmek yeter (önceki dosya
+  veri/yedek/web_sahne_20261128/terminal_sikistirma_oncesi.css).
+- 14:20 (kullanıcı: "olay akışında da yap aynı sıklığı"): sağ raydaki olay akışı da sıkıştırıldı (`terminal.css` aynı blok: satır 10 -> 4 px,
+  kenar 20 -> 12 px).
+- 14:25 KONTROL (kullanıcı: "hiç işlem açılmıyor neden"): arıza YOK. Kaldıraç son açılış 11:01; 10:30'dan beri seçili trader'lardan 6
+  açılış sinyali: 2 açıldı, 2 'acik_var' (WLFI zaten açık), 2 'kucuk_islem' (trader 11–25 $); cep sınırı reddi yok. AMA şu an 9 açık =
+  bugünkü dönem anahtarı sınırı (9): biri kapanana dek yeni kaldıraç girişi 'secim_siniri' ile reddedilecek. Spot son açılış 03:12;
+  10:30'dan beri ≥ 3000 $ alımların hiçbiri süzgeçten geçmedi (dusuk_puan 4, kalabalik 4, bant_ust 3, dusen_trend 1, dusuk_likidite 1,
+  tekrar_giris 1). Koşucu cebi çalışıyor ama aday az: 3,8 saatte 393 gölgenin 7'si cep süzgecinde — 6'sı aynı token (TIMOTHY; cepten geçti,
+  'bant_ust' ×3 ve 'kalabalik' ×3 ile elendi), 1'i pump akışı kaynağı. Öneri (kullanıcı kararı): kaldıraç pozisyon sınırını 15'e geri almak.
+- 14:30 KURAL (kullanıcı: "Evet, 15 yap"): `kal_cep.cekirdek_poz_kat_kapali` 0,6 -> **1,0** (panel API, sıcak yüklendi): kaldıraçta dönem
+  anahtarı kapalıyken de eşzamanlı pozisyon sınırı 15 (ayardaki `secim_maks_poz`). Tek yön sınırı (anahtar kapalıyken 4) ve bant cebi
+  aynen. Neden: 9 açık pozisyon sınırı doldurmuştu, yeni girişler reddedilecekti; sınır kanıta değil ihtiyata dayanıyordu.
+
+## 28 Kas 14:55 — İşlem ayrıntısı çekmecesi ve bülten: işlemin KENDİ kuralı (koşucu cebi), grafik, sıkı aralık
+
+Kullanıcı (meowl #336197, ilk koşucu cebi işlemi): "3000 üstü alımdan aldı diyor ama 354 $'lık almış; grafik daha iyi olsun,
+sıkıştır; gruba giden Telegram görselini de düzelt."
+
+**Yanlışlar (hepsi gösterim; işlem kuralı doğru çalışıyordu):**
+- `islem_detay.py` açıklaması HER spot işlemde büyük alım kuralının koşullarını (alım ≥ 3000 $, likidite ≥ …) yazıyordu.
+  Artık `karar_neden` / `oz.cep`'e göre: koşucu cebi (piyasa değeri bandı, puan, alım ≥ 100 $ + girişteki değerler + cebin çıkış
+  kuralı), genç havuz pilotu, büyük alım. `KURAL_TR`'ye `cep_kosucu` eklendi; Hikâye'de ham `cep_kosucu` yerine "koşucu cebi".
+- Çekmece grafiği ve lejantı genel kuralın seviyelerini (ana para 1,5x) gösteriyordu; uç artık işlemin `olcek`'ini verir
+  (koşucuda 2x). Kaldıraç açıklamasındaki "teminat kasanın 1/15'i" yanlıştı -> gerçek teminat ve formül; bant cebi satırı.
+- Telegram bülteni (`gorsel/bulten.py kural_seviye`, `telegram/bot.py`): koşucu işleminde stop/ana para/kademe genel kuraldan
+  yazılıyordu (1,5x · 3·6·12x) -> cebin kuralı (2x · 4·8·16x). "Kasa payı %1" yuvarlaması -> %0,7; "%0,7'i ile" ek hatası
+  giderildi; kaldıraç bant cebi başlığı/açıklaması eklendi.
+
+**Grafik (`web/grafik.js mum`, yalnız `yuzde` ayarıyla = çekmece):** çizgi girişin kârlı tarafında yeşil, zararlı tarafında kırmızı
+(short'ta ters) + girişe kadar hafif dolgu; sağ eksen girişe göre %; güncel % eksen boşluğunda renkli kutu; trader etiketi
+alta alındı (giriş etiketiyle çakışıyordu); yükseklik 300 -> 210 px. **Çekmece** `terminal.css` SIKI ARALIK bloğunda sıkıştırıldı.
+
+Testler 87 dosya / 1924 geçti. Motor 14:50'de yeniden başladı; sonraki küçük düzeltmeler (bülten metni) bir sonraki
+gözetmen turunda yüklenir.

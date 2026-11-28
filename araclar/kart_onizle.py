@@ -53,6 +53,8 @@ def main():
         m = M(kopya)
         veri = DR.tum(m) if hasattr(m, "x") else {"ts": None, "spot": DR.taraf_durum(m, "spot"),
                                                  "kaldirac": DR.taraf_durum(m, "kaldirac"), "sol_usd": m.fiyat.sol_usd_hizli()}
+        if "genel" not in veri:
+            veri["genel"] = DR.genel_ozet(m, veri)        # 17 Kas: 3×2 özet (panel bandıyla aynı)
         (cik / "kart.png").write_bytes(ciz_kart(veri))
         olay = m.db.q("SELECT * FROM olay WHERE tur IN ('acilis','kapanis','kismi') AND taraf='spot' ORDER BY id DESC LIMIT 4")
         png = ciz_bulten(olay[::-1], m.kayit, "önizleme")

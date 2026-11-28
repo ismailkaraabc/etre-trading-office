@@ -199,9 +199,11 @@ async def main():
         await K.olay(e, tr[4], sid)
         p = poz(m, tr[4]["id"], 1)
         ok(p["durum"] == "belirsiz", f"ağ hatası belirsiz ({p['durum']})")
+        m.db.guncelle("pozisyon", p["id"], {"durum_json": {**json.loads(p["durum_json"] or "{}"), "secim": 1}})
         await K.belirsiz_coz()
         p = poz(m, tr[4]["id"], 1)
         ok(p["durum"] == "acik" and abs(p["kalan"] - m.hl.hesap["BTC"]) < 1e-9, "belirsiz emir hesapta bulundu, açıldı")
+        ok(json.loads(p["durum_json"]).get("secim") == 1, "27 Kas: kurtarılan seçim pozisyonunda 'secim' bayrağı korunur")
         # ulaşmadıysa iptal (aynı yön, fazla yok)
         m.borsa.mod = "ag_gitmedi"
         e, sid = olay(m, tr[5])

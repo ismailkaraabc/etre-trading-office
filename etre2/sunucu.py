@@ -20,7 +20,7 @@ import time
 from aiohttp import web
 
 from . import SURUM, durum as DR
-from .gorsel.kart import ciz_kart
+from .gorsel.mobil import ciz_kart_mobil as ciz_kart      # 28 Kas: Telegram'a giden kartla aynı (telefon biçimi)
 from .zincir.cuzdan import gecerli_solana_adresi
 
 log = logging.getLogger("sunucu")
@@ -41,11 +41,24 @@ async def _onbelleksiz(req, handler):
 
 
 PANEL_BASLIK = "X-Etre-Panel"
+# 19 Kas (dış inceleme): panel ayar ucundan girilebilecek para etkili sayıların sınırları (yazım hatası / yerel süreç)
+from .ayar import AYAR_SINIR, ayar_denetle  # noqa: E402,F401 — 19 Kas: sınırlar tek merkezde (ayar.py), Telegram da kullanır
+
+
+def _uzak_host(req) -> bool:
+    """17 Kas (kullanıcı: ana ekranı telefondan görmek): Tailscale 'serve' ile yalnız kullanıcının kendi cihazlarından gelen
+    istek (ad.<tailnet>.ts.net). Panel internete açılmaz; bu yoldan yalnız GÖRÜNTÜLEME (GET/HEAD) — para/ayar işlemleri kapalı."""
+    if (req.host or "").split(":", 1)[0].lower().endswith(".ts.net"):
+        return True
+    # 19 Kas (2. dış inceleme): vekil Host'u 127.0.0.1 olarak yeniden yazarsa kontrol açık kalmasın (fail-closed) —
+    # panelin kendisi bu başlıkları hiç göndermez; herhangi biri varsa istek uzaktan sayılır.
+    return any(req.headers.get(b) for b in ("X-Forwarded-For", "X-Forwarded-Host", "Forwarded", "Tailscale-User-Login",
+                                            "Tailscale-User-Name"))
 
 
 def _izinli_host(req) -> bool:
     port = req.url.port or 80
-    return req.host in (f"127.0.0.1:{port}", f"localhost:{port}", "127.0.0.1", "localhost")
+    return req.host in (f"127.0.0.1:{port}", f"localhost:{port}", "127.0.0.1", "localhost") or _uzak_host(req)
 
 
 @web.middleware
@@ -61,6 +74,9 @@ async def _guvenlik(req, handler):
     # olay döngüsünü (canlı stoplar) yormasını engeller. Panelin kendi istekleri 'same-origin', elle açılan adres 'none'.
     if req.path.startswith("/api/") and req.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
         return web.json_response({"hata": "izin yok"}, status=403)
+    if _uzak_host(req) and req.method not in ("GET", "HEAD"):
+        log.warning("panel: uzaktan (Tailscale) değişiklik isteği reddedildi %s %s", req.method, req.path)
+        return web.json_response({"hata": "uzaktan salt okunur: bu işlem yalnız bilgisayardaki panelden yapılır"}, status=403)
     if req.method not in ("GET", "HEAD") and req.path.startswith("/api/"):
         org = req.headers.get("Origin")
         if req.headers.get(PANEL_BASLIK) != "1" or (org and org.split("://", 1)[-1] not in (req.host, f"127.0.0.1:{req.url.port}",
@@ -183,6 +199,7 @@ class Sunucu:
         r.add_get("/api/islem/{id}", self.islem)          # 9 Kas: Terminal paneli işlem ayrıntısı
         r.add_get("/api/islemler", self.islemler)
         r.add_get("/api/bekci", self.bekci)
+        r.add_get("/api/olcum", self.olcum)
         r.add_get("/api/konsey", self.konsey)
         r.add_get("/api/cuzdan", self.cuzdan)
         r.add_get("/api/trader/{id}", self.trader)
@@ -193,6 +210,7 @@ class Sunucu:
         r.add_get("/api/surum", self.surum)
         r.add_post("/api/cek", self.cek)
         r.add_post("/api/ana_cuzdan", self.ana_cuzdan)
+        r.add_post("/api/ana_cuzdan_evm", self.ana_cuzdan_evm)     # 17 Kas: kaldıraç çekim adresi (Arbitrum)
         r.add_post("/api/ayar", self.ayar)
         r.add_post("/api/durdur", self.durdur)
         r.add_post("/api/telegram", self.telegram)
@@ -200,6 +218,7 @@ class Sunucu:
         r.add_post("/api/gercek/{adim}", self.gercek)
         r.add_post("/api/yedek/{adim}", self.yedek)          # 11 Kas: anahtar yedeği
         r.add_post("/api/anahtar/rpc3", self.rpc3_anahtar)    # 11 Kas: yan RPC (Alchemy vb.) adresi; değer hiçbir yere yazılmaz
+        r.add_post("/api/pano", self.pano)                     # 15 Kas: tek tıkla kopyalama (masaüstü penceresi panoya yazamıyor)
         r.add_static("/web/", WEB, show_index=False)
         self._onbellek: dict = {}
 
@@ -236,12 +255,21 @@ class Sunucu:
         # 24 Eki: panel 4 sn'de bir ister; seri_tum (~70 KB) dakikalarca aynı. Panel elindeki serinin son damgasını
         # ?seri=<spot_ts>,<kal_ts> ile bildirir, aynıysa gönderilmez (WebView'de çekme yolu belleği büyütüyordu).
         bilinen = (req.query.get("seri") or "").split(",")
-        if len(bilinen) == 2:
+
+        def ayni(a: str, s: list) -> bool:          # 20 Kas: sayı olarak karşılaştır ("1795000123.0" ile "1795000123" aynı)
+            try:
+                return bool(s) and abs(float(a) - float(s[-1][0])) < 1e-3
+            except (TypeError, ValueError):
+                return False
+        if len(bilinen) in (2, 3):
             v = dict(v)
             for i, t in enumerate(("spot", "kaldirac")):
-                s = v[t].get("seri_tum") or []
-                if s and bilinen[i] == str(s[-1][0]):
+                if ayni(bilinen[i], v[t].get("seri_tum") or []):
                     v[t] = {k: x for k, x in v[t].items() if k != "seri_tum"}
+            # 20 Kas: toplam kasa serisi de aynı yolla (3. değer)
+            G = v.get("genel")
+            if len(bilinen) == 3 and G and ayni(bilinen[2], G.get("seri") or []):
+                v["genel"] = {k: x for k, x in G.items() if k != "seri"}
         return _js(v)
 
     async def detay(self, _):
@@ -298,6 +326,20 @@ class Sunucu:
         v = self.m.db.meta("bekci_karne", "")
         return _js(json.loads(v) if v else {"kural": None, "secim": None})
 
+    async def olcum(self, req):
+        """15 Kas: süren ölçümlerin özeti (dip girişi, kontrol grubu, kadro, stop; etre2/olcum.py). Hesap ağırdır (~30 sn):
+        ayrı iş parçacığında kendi salt okunur bağlantısıyla yapılır, 30 dk önbellekte tutulur; ?yenile=1 en sık dakikada bir."""
+        from . import olcum as OL
+        if getattr(self, "_olcum_kilit", None) is None:
+            self._olcum_kilit = asyncio.Lock()
+        async with self._olcum_kilit:        # aynı anda tek hesap
+            v = getattr(self, "_olcum_son", None)
+            yas = time.time() - v[0] if v else 1e9
+            if yas > 1800 or (req.query.get("yenile") and yas > 60):
+                v = self._olcum_son = (time.time(), await asyncio.to_thread(OL.hesapla, self.m.db.yol))
+        risk = self.m.risk.ozet() if getattr(self.m, "risk", None) else {}
+        return _js({**v[1], "risk": risk})
+
     async def kurallar(self, _):
         return _js(self.m.ayar.kurallar())
 
@@ -310,7 +352,13 @@ class Sunucu:
 
     async def cuzdan(self, _):
         from .odalar import cuzdan_verisi
-        return _js(await cuzdan_verisi(self.m))
+        # 19 Kas (dış inceleme): Finans sayfası 10 sn'de bir istiyor; her istek dış Solana RPC + Hyperliquid çağırıyordu -> 30 sn önbellek
+        o = self._onbellek.get("cuzdan")
+        if o and time.time() - o[0] < 30:
+            return _js(o[1])
+        v = await cuzdan_verisi(self.m)
+        self._onbellek["cuzdan"] = (time.time(), v)
+        return _js(v)
 
     async def trader(self, req):
         from .odalar import trader_karnesi
@@ -318,7 +366,15 @@ class Sunucu:
             tid = int(req.match_info["id"])
         except ValueError:
             return _js({"hata": "geçersiz trader numarası"}, 400)
-        return _js(trader_karnesi(self.m, tid))
+        v = trader_karnesi(self.m, tid)
+        # 19 Kas: kaldıraç kartında seçim ölçütleri (arşiv sorgusu olay döngüsü dışında)
+        sec = getattr(self.m, "kal_secim", None)
+        if sec is not None and (v.get("trader") or {}).get("taraf") == "kaldirac" and (v["trader"].get("kimlik")):
+            try:
+                v["karar"]["secim"] = await asyncio.to_thread(sec.ozet, v["trader"]["kimlik"])
+            except Exception as e:  # noqa: BLE001
+                log.warning("trader kartı seçim özeti: %s", e)
+        return _js(v)
 
     async def kart(self, req):
         gun = req.query.get("gun") == "1"
@@ -335,9 +391,14 @@ class Sunucu:
         d = m.saglik()
         d.update(kalite=getattr(getattr(m, "kalite", None), "durum", {}),
                  izleyici=[m.izleyici_oda.durum(), m.izleyici_aday.durum(), m.pump_akis.durum()], hl=m.kal_izle.durum_ozet(),
-                 fomo=m.fomo.durum(), telegram={"aktif": bool(m.ayar.get("telegram.aktif")),
+                 fomo={**m.fomo.durum(), "kredi": m.fomo_api.kredi, "kredi_toplam": m.fomo_api.toplam_kredi(), "kredi_tukendi_ts": m.fomo_api.tukendi_ts or None,
+                       "lider": dict(m.kesif.lider_durum)}, telegram={"aktif": bool(m.ayar.get("telegram.aktif")),
                                                 "saatlik": m.haberci.api.saatlik() if m.haberci else 0,
                                                 "cakisma": m.haberci.api.cakisma if m.haberci else 0},
+                 cep=m.spot_cep.ozet() if getattr(m, "spot_cep", None) else None,          # 28 Kas: spot cepleri
+                 kal_cep=m.kal_cep.ozet() if getattr(m, "kal_cep", None) else None,        # 28 Kas: kaldıraç cepleri
+                 lab={"spot": dict(getattr(getattr(m, "spot_lab", None), "say", {}) or {}),      # 28 Kas: sayaçlar görünür
+                      "kaldirac": dict(getattr(getattr(m, "kal_lab", None), "say", {}) or {})},
                  motor={"baslangic": m.basladi, "sinyal": m.say, "surum": SURUM,
                         "bekci": getattr(m, "say_bekci", None),
                         "son_calisma": {r["k"].split(":", 1)[1]: float(r["v"]) for r in
@@ -358,10 +419,12 @@ class Sunucu:
 
     async def cek(self, req):
         g = await self._govde(req)
-        hedef = self.m.ayar.get("anahtar.ana_cuzdan")
-        if not hedef:
-            return _js({"hata": "Önce ana cüzdan adresini girin"}, 400)
         taraf = "kaldirac" if g.get("taraf") == "kaldirac" else "spot"
+        # 17 Kas: kaldıraç çekimi Arbitrum (EVM) adresine; tutar USD
+        hedef = self.m.ayar.get("anahtar.ana_cuzdan_evm" if taraf == "kaldirac" else "anahtar.ana_cuzdan")
+        if not hedef:
+            return _js({"hata": "Önce Arbitrum (0x…) çekim adresini girin" if taraf == "kaldirac"
+                        else "Önce ana cüzdan adresini girin"}, 400)
         try:
             if g.get("fazla"):
                 cid = self.m.kasa.cekim_iste(taraf, None, hedef, hepsi_fazla=True)
@@ -381,15 +444,36 @@ class Sunucu:
             return _js({"hata": "Botun kendi adresi ana cüzdan olamaz"}, 400)
         eski = self.m.ayar.get("anahtar.ana_cuzdan") or ""
         self.m.ayar.ayarla({"anahtar.ana_cuzdan": a}, "panel")
-        if eski and eski != a:
+        if eski != a and (eski or self.m.ayar.get("genel.mod_spot") == "gercek"):      # 19 Kas: ilk tanımlamada da 12 sa
             # 12 Kas güvenlik: adres DEĞİŞİRSE gerçek çekimler 12 saat bekler (motor.cekim_isle). Yerel bir süreç adresi
             # değiştirip hemen çekim isteyebilirdi; Telegram uyarısı para gittikten sonra geliyordu.
             import time as _t
             self.m.db.meta_yaz("ana_cuzdan_degisti", _t.time())
-            self.m.db.olay("uyari", f"Ana cüzdan adresi DEĞİŞTİ: {eski[:4]}…{eski[-4:]} → {a[:4]}…{a[-4:]} · gerçek çekimler "
+            self.m.db.olay("uyari", f"Ana cüzdan adresi {'DEĞİŞTİ: ' + eski[:4] + '…' + eski[-4:] + ' →' if eski else 'TANIMLANDI:'} {a[:4]}…{a[-4:]} · gerçek çekimler "
                                     "12 saat bekletilecek. Bunu siz yapmadıysanız hemen panelden eski adrese döndürün.", onem=3)
             return _js({"ok": True, "bekleme_saat": 12})
         self.m.db.olay("sistem", f"Ana cüzdan adresi ayarlandı: {a[:4]}…{a[-4:]}", onem=2)
+        return _js({"ok": True})
+
+    async def ana_cuzdan_evm(self, req):
+        """17 Kas: kaldıraç çekim adresi (Arbitrum USDC). Değişince gerçek çekimler 12 saat bekler (spot ana cüzdanı gibi)."""
+        from .kal_cekim import gecerli_evm
+        g = await self._govde(req)
+        a = (g.get("adres") or "").strip()
+        if not gecerli_evm(a):
+            return _js({"hata": "Geçerli bir Arbitrum / EVM adresi değil (0x ile başlayan 42 karakter)"}, 400)
+        if a.lower() == (self.m.kal_cuzdan.adres or "").lower():
+            return _js({"hata": "Botun kendi Hyperliquid adresi çekim adresi olamaz"}, 400)
+        eski = self.m.ayar.get("anahtar.ana_cuzdan_evm") or ""
+        self.m.ayar.ayarla({"anahtar.ana_cuzdan_evm": a}, "panel")
+        # 19 Kas (dış inceleme): İLK tanımlamada da (gerçek modda) 12 sa bekleme — yerel bir süreç adres girip hemen çekebilirdi
+        if eski.lower() != a.lower() and (eski or self.m.ayar.get("genel.mod_kaldirac") == "gercek"):
+            import time as _t
+            self.m.db.meta_yaz("ana_cuzdan_evm_degisti", _t.time())
+            self.m.db.olay("uyari", f"Kaldıraç çekim adresi {'DEĞİŞTİ: ' + eski[:6] + '…' + eski[-4:] + ' →' if eski else 'TANIMLANDI:'} {a[:6]}…{a[-4:]} · gerçek çekimler "
+                                    "12 saat bekletilecek. Bunu siz yapmadıysanız hemen panelden eski adrese döndürün.", onem=3)
+            return _js({"ok": True, "bekleme_saat": 12})
+        self.m.db.olay("sistem", f"Kaldıraç çekim adresi (Arbitrum) ayarlandı: {a[:6]}…{a[-4:]}", onem=2)
         return _js({"ok": True})
 
     async def rpc3_anahtar(self, req):
@@ -409,9 +493,11 @@ class Sunucu:
         g = await self._govde(req)
         if not g:
             return _js({"hata": "boş"}, 400)
-        korumali = [k for k in g if k.startswith(("anahtar.", "genel.mod_"))]
-        if korumali:
-            return _js({"hata": f"bu ayar buradan değişmez: {', '.join(korumali)}"}, 400)
+        # 19 Kas (dış inceleme): telegram.* (yönetici listesi: uzaktan yönetici ele geçirme), genel.nabiz_url (motorun istek
+        # attığı adres) de panel ayar ucundan değişmez (Telegram /ayar zaten engelliyordu); para etkili sayılar sınırlı.
+        red = ayar_denetle(g)
+        if red:
+            return _js({"hata": red}, 400)
         o = self.m.ayar_komutu(g, "Panel ayarı")
         return _js({"ok": True, "karar": o})
 
@@ -426,6 +512,15 @@ class Sunucu:
         g = await self._govde(req)
         self.m.ayar.ayarla({"telegram.aktif": bool(g.get("aktif"))}, "panel")
         return _js({"ok": True})
+
+    async def pano(self, req):
+        """{metin}: kısa tek satırlık metni (adres, mint) Windows panosuna yazar. Yalnız panelin kendi POST'u (_guvenlik)."""
+        from . import pano
+        metin = (await self._govde(req)).get("metin")
+        if not pano.gecerli(metin):
+            return _js({"hata": "geçersiz metin"}, 400)
+        ok = await asyncio.to_thread(pano.yaz, metin)
+        return _js({"ok": ok}, 200 if ok else 500)
 
     async def telegram_test(self, req):
         g = await self._govde(req)
@@ -450,6 +545,9 @@ class Sunucu:
             elif adim == "goster":
                 if (g.get("onay") or "").strip().upper() != ONAY:
                     return _js({"ok": False, "hata": f"Anahtarı göstermek için onay metni gerekli: {ONAY}"}, 400)
+                engel = await self._yedek_kodu(taraf, str(g.get("kod") or "").strip())
+                if engel:
+                    return _js(engel, 403 if engel.get("hata") else 200)
                 v = self.m.anahtar_yedek.goster(taraf)
             elif adim == "dogrula":
                 v = self.m.anahtar_yedek.dogrula(taraf, g.get("jeton"), g.get("cevaplar") or [])
@@ -460,6 +558,43 @@ class Sunucu:
         yan = _js(v)
         yan.headers["Cache-Control"] = "no-store"
         return yan
+
+    async def _yedek_kodu(self, taraf: str, kod: str) -> dict | None:
+        """19 Kas (dış inceleme): onay metni sabitti; bilgisayardaki herhangi bir süreç ONAYLIYORUM + panel başlığıyla özel anahtarı
+        alabiliyordu. Telegram açıksa anahtar yalnız Telegram'a gönderilen 6 haneli, 5 dk geçerli, tek kullanımlık kodla gösterilir
+        (yerel süreç kodu göremez). Telegram kapalıysa eski davranış (yalnız onay metni) — panelde uyarı yazar.
+        Döner: None = göster; {"kod_gerekli": True} = kod gönderildi; {"hata": ...} = ret."""
+        import secrets
+        import time as _t
+        h = getattr(self.m, "haberci", None)
+        # 19 Kas (2. dış inceleme): h.aktif bir property; h.aktif() TypeError -> HTTP 500 veriyordu. Ayrıca telegram.aktif
+        # /api/telegram ile kapatılıp kod adımı atlanabiliyordu -> token + sohbet tanımlıysa kod HER ZAMAN istenir
+        # (api.mesaj telegram.aktif'e bakmaz).
+        tg = h is not None and bool(h.api.token) and bool(h.api.sohbet)
+        if not tg:
+            return None
+        bek = getattr(self, "_yedek_kod", {}).get(taraf)
+        if kod:
+            if not bek or _t.time() - bek[1] > 300:
+                return {"ok": False, "hata": "Kodun süresi doldu ya da kod istenmedi; yeniden deneyin"}
+            if not secrets.compare_digest(kod, bek[0]):
+                bek[2] += 1
+                if bek[2] >= 3:
+                    self._yedek_kod.pop(taraf, None)
+                return {"ok": False, "hata": "Kod yanlış"}
+            self._yedek_kod.pop(taraf, None)
+            return None
+        yeni = f"{secrets.randbelow(10 ** 6):06d}"
+        if not hasattr(self, "_yedek_kod"):
+            self._yedek_kod = {}
+        self._yedek_kod[taraf] = [yeni, _t.time(), 0]
+        ok = await h.api.mesaj(f"<b>Anahtar gösterme kodu</b> · {'Spot' if taraf == 'spot' else 'Kaldıraç'}: <code>{yeni}</code>\n"
+                               "5 dk geçerli. Bunu siz istemediyseniz kodu kimseyle paylaşmayın ve bilgisayarınızı kontrol edin.",
+                               sessiz=False)
+        if not ok:
+            self._yedek_kod.pop(taraf, None)
+            return {"ok": False, "hata": "Telegram'a kod gönderilemedi; Telegram düzelince yeniden deneyin"}
+        return {"ok": False, "kod_gerekli": True, "mesaj": "Telegram'a 6 haneli kod gönderildi"}
 
     async def gercek(self, req):
         from .gercek import Gecis

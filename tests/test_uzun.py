@@ -86,5 +86,70 @@ r = U.degerlendir(d, "spot")
 ok(r["grup"]["uzun"]["n"] == 10 and r["grup"]["uzun"]["ort"] > 0, "etiketten önceki gölgeler kohorta sayılmadı")
 ok(r["fark"] and r["fark"]["alt"] > 0 and not r["gecti"] and not r["yeterli"], "az veride karar 'yetersiz'")
 ok("KARAR" in U.rapor_metni(d), "rapor metni")
+# ---- uzun-v2 (27 Kas): turlar bütün pencereden, az işlemli uzun tutucu geçebilir, küçük alım / hızlı çevirici geçemez
+SON = 100 * U.HAFTA
+
+
+def har_tur(mint, hafta_al, hafta_sat, sol=8.0, kar=0.2, tut_dk=None):
+    """Bir tur: alım hafta_al'ın ortasında, satış hafta_sat'ın ortasında (ya da tut_dk sonra)."""
+    t0 = SON - (hafta_al + 0.5) * U.HAFTA
+    t1 = t0 + tut_dk * 60 if tut_dk is not None else SON - (hafta_sat + 0.5) * U.HAFTA
+    return [(mint, 1000.0, -sol, t0), (mint, -1000.0, sol * (1 + kar), t1)]
+
+
+def haftala(har):
+    """spot_analiz'in ürettiği biçim: hareketler haftalara bölünür (hafta içi tur + ham hareket)."""
+    out = []
+    for k in range(6):
+        hh = [h for h in har if SON - (k + 1) * U.HAFTA <= h[3] < SON - k * U.HAFTA]
+        out.append({"hafta": k, "turlar": U.turlar(hh), "token_gun": 2.0, "har": hh})
+    return out
+
+
+# haftayı aşan 12 tur (alım bir hafta, satış sonraki hafta): v1 hiçbirini görmez, v2 hepsini sayar
+har = []
+for i in range(12):
+    har += har_tur(f"X{i}", 1 + i % 4, i % 4, kar=0.15)
+hf = haftala(har)
+ok(sum(len(h["turlar"]) for h in hf) == 0, "v1: haftayı aşan tur hafta içinde kurulamıyor")
+m1 = U.spot_metrik(hf)
+ok(not m1["gecti"] and "ölçülebilir hafta" in m1["neden"], "v1: uzun tutucu 'ölçülebilir hafta' ile reddedilir")
+m2 = U.spot_metrik_v2(hf, SON)
+ok(m2["tur"] == 12 and m2["hafta_n"] == 4 and m2["gecti"] and m2["surum"] == U.SURUM_V2, f"v2: uzun tutucu geçer ({m2['neden']})")
+ok(abs(m2["medyan_sol"] - 8.0) < 1e-9 and m2["tutma_dk"] > 60 * 24, "v2: medyan alım ve tutma süresi")
+# 28 Kas: okuma sınırını dolduran (kuyruğu örneklenmiş) hafta varsa cüzdan "örnekleme yetersiz" ile reddedilir
+hf_d = haftala(har)
+hf_d[2]["doygun"] = True
+md = U.spot_metrik_v2(hf_d, SON)
+ok(not md["gecti"] and "örnekleme yetersiz" in md["neden"] and md["doygun_hafta"] == 1, "doygun hafta -> örnekleme yetersiz")
+ok(m2["doygun_hafta"] == 0, "doygun hafta yoksa etkilenmez")
+# küçük alım (1 SOL) geçmez
+m = U.spot_metrik_v2(haftala([h for i in range(12) for h in har_tur(f"K{i}", 1 + i % 4, i % 4, sol=1.0)]), SON)
+ok(not m["gecti"] and "küçük" in m["neden"], "v2: medyan alım 1 SOL -> küçük")
+# hızlı çevirici (5 dk tutma) geçmez
+m = U.spot_metrik_v2(haftala([h for i in range(12) for h in har_tur(f"H{i}", i % 4, 0, tut_dk=5)]), SON)
+ok(not m["gecti"] and "kopyalanamaz" in m["neden"], "v2: medyan tutma 5 dk -> kopyalanamaz")
+# az tur geçmez; kâr tek işlemdeyse geçmez; haftaların çoğu zarardaysa geçmez
+m = U.spot_metrik_v2(haftala([h for i in range(6) for h in har_tur(f"A{i}", 1 + i % 4, i % 4)]), SON)
+ok(not m["gecti"] and "kapanmış tur 6" in m["neden"], "v2: 6 tur yetmez")
+tek = [h for i in range(11) for h in har_tur(f"T{i}", 1 + i % 4, i % 4, kar=-0.05)] + har_tur("TB", 2, 1, kar=5.0)
+m = U.spot_metrik_v2(haftala(tek), SON)
+ok(not m["gecti"] and "en iyi işlem hariç" in m["neden"], "v2: kâr tek işlemde -> geçmez")
+kotu = [h for i in range(12) for h in har_tur(f"Z{i}", 1 + i % 4, i % 4, kar=(0.9 if i % 4 == 0 else -0.1))]
+m = U.spot_metrik_v2(haftala(kotu), SON)
+ok(not m["gecti"] and "kârlı hafta" in m["neden"], "v2: 4 haftanın 1'i kârlı -> geçmez")
+# iki haftaya sıkışmış tur: etkin hafta yetmez
+m = U.spot_metrik_v2(haftala([h for i in range(12) for h in har_tur(f"S{i}", 1 + i % 2, i % 2)]), SON)
+ok(not m["gecti"] and "etkin hafta 2" in m["neden"], "v2: 2 etkin hafta yetmez")
+# kuyruk: olgun havuz alıcısı başa; v1 ile reddedilen beklemeden yeniden aday; v2 ile reddedilen 14 gün bekler
+W1, W2, W3, W4, W5 = ("A" * 40, "B" * 40, "C" * 40, "D" * 40, "E" * 40)
+alici = {W1: [1, 200.0], W2: [2, 5000.0], W3: [1, 3000.0], W4: [1, 900.0], W5: [1, 100.0], "kisa": [3, 1.0]}
+red = {W3: {"ts": 1000.0, "neden": "x"}, W4: {"ts": 1000.0, "neden": "x", "surum": U.SURUM_V2}}
+q = U.Uzun.kuyruk_birlestir(["ESKI" * 10], alici, {W2, W3}, {W5}, red, 30, now=2000.0)
+ok(q[:2] == [W2, W3] and q[2] == "ESKI" * 10 and q[3:] == [W1], f"kuyruk: olgun başa, v1 reddi yeniden aday, v2 reddi bekler ({q})")
+q = U.Uzun.kuyruk_birlestir([], alici, {W2}, set(), red, 30, now=1000.0 + 15 * 86400)
+ok(W4 in q, "v2 reddi 14 gün sonra yeniden aday")
+ok(len(U.Uzun.kuyruk_birlestir([f"{i:040d}" for i in range(299)], alici, {W2}, set(), {}, 30, now=2000.0)) == 300, "kuyruk 300 ile sınırlı")
+ok(U.Uzun.kuyruk_birlestir([f"{i:040d}" for i in range(299)], alici, {W2}, set(), {}, 30, now=2000.0)[0] == W2, "dolu kuyrukta da olgun aday başta")
 print(f"{GECEN} test geçti, {len(KALAN)} başarısız")
 sys.exit(1 if KALAN else 0)

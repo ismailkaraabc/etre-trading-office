@@ -215,7 +215,7 @@ class SahteRpc:
             return self.yukseklik
         return None
 
-    async def tx(self, imza, tries=5):             # 12 Kas: süresi doldu demeden önce işlem bir kez daha aranır
+    async def tx(self, imza, tries=5, hata=False):             # 12 Kas: süresi doldu demeden önce işlem bir kez daha aranır
         return None
 
 

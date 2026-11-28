@@ -83,26 +83,29 @@ class Gecis:
             usd = hesap_degeri(await m.hl.durum(m.kal_cuzdan.adres)) if m.kal_cuzdan.adres else None
         except Exception:  # noqa: BLE001
             pass
-        K2.append({"ad": f"Hesapta ≥ {min_usd:,.0f} $ USDC", "ok": (usd or 0) >= min_usd * 0.98, "deger": usd})
+        K2.append({"ad": f"Hesapta ≥ {min_usd:,.0f} $ USDC (vadeli)", "ok": (usd or 0) >= min_usd * 0.98, "deger": usd})
+        # 15 Kas: Hyperliquid içi gönderimle gelen USDC SPOT bakiyesine düşer; bot vadeli bakiyeyi kullanır -> görünür kılınır,
+        # "Spot USDC'yi vadeliye aktar" adımıyla (kaldirac_aktar) taşınır.
+        kal["spot_usdc"] = 0.0
+        try:
+            if m.kal_cuzdan.adres:
+                sp = await m.hl.info({"type": "spotClearinghouseState", "user": m.kal_cuzdan.adres})
+                kal["spot_usdc"] = sum(float(b.get("total") or 0) - float(b.get("hold") or 0)
+                                       for b in (sp or {}).get("balances", []) if b.get("coin") == "USDC")
+        except Exception:  # noqa: BLE001
+            pass
         d2 = m.db.meta("kaldirac_deneme")
         K2.append({"ad": "~11 $ BTC aç-kapat denemesi", "ok": bool(d2 and d2.get("ok")), "deger": d2})
         K2.append({"ad": "Anahtar yedeği doğrulandı", "ok": bool((yd.get("kaldirac") or {}).get("ok")), "yedek": "kaldirac"})
-        if m.ayar.get("kaldirac.secim_ana"):
-            # 11 Kas (kullanıcı: "Evet, kur"): kâr piyasa yönünden (düşen piyasada short) gelebilir -> gerçek paraya ancak
-            # piyasadan arındırılmış karne artıdaysa geçilir (bekci.piyasasiz; sim karnesi, bekçinin son hesabı).
-            pz = {}
-            try:
-                import json as _j
-                bk = m.db.meta("bekci_karne", {}) or {}
-                bk = _j.loads(bk) if isinstance(bk, str) else bk
-                pz = ((bk or {}).get("secim") or {}).get("piyasasiz") or {}
-            except Exception:  # noqa: BLE001
-                pz = {}
-            K2.append({"ad": "Seçim karnesi piyasadan arındırılmış artıda", "ok": bool(pz.get("gecti")),
-                       "deger": "; ".join(pz.get("sorun") or []) or None})
+        # 15 Kas (kullanıcı: "kaldıraçta gerçeğe geçmek için seçim karnesi gibi bir şey var onu kaldır"): 11 Kas'ta eklenen
+        # "Seçim karnesi piyasadan arındırılmış artıda" kapısı KALDIRILDI. Piyasasız karne Bekçi sayfasında ölçüm olarak sürer;
+        # gerçeğe geçişi artık engellemez. Kalan kapılar teknik: cüzdan, bakiye, deneme işlemi, anahtar yedeği.
         kal["hazir"] = all(k["ok"] for k in K2)
-        kal["yatirma_notu"] = ("Hyperliquid teminatı USDC'dir. SOL'u Relay ya da Garden ile doğrudan Hyperliquid perps "
-                               f"hesabına (adres: {m.kal_cuzdan.adres}) USDC olarak gönderin; birkaç dakikada görünür.")
+        kal["yatirma_notu"] = ("Hyperliquid teminatı USDC'dir (vadeli hesap). Kendi Hyperliquid hesabınızdan bu adrese "
+                               f"({m.kal_cuzdan.adres}) USDC gönderin. Spot bakiyesine düşen USDC 'Spot USDC'yi vadeliye aktar' "
+                               "ile vadeliye taşınır (ücretsiz). Doğrudan Arbitrum'a ya da köprü sözleşmesine borsadan göndermeyin.")
+        if kal["spot_usdc"] >= 0.01:
+            kal["yatirma_notu"] += f" Spot'ta bekleyen: {kal['spot_usdc']:.2f} USDC."
         return {"ok": True, "spot": spot, "kaldirac": kal}
 
     def _onay(self, g):
@@ -162,6 +165,20 @@ class Gecis:
         self.m.db.olay("sistem", f"Kaldıraç gerçek deneme: {'başarılı' if r.get('ok') else 'başarısız'} {r}", "kaldirac",
                        onem=3)
         return r
+
+    async def _kaldirac_aktar(self, g):
+        """15 Kas: kaldıraç hesabının SPOT USDC'sinin tamamını vadeli hesaba aktarır (aynı hesap içinde, ücretsiz)."""
+        self._onay(g)
+        m = self.m
+        sp = await m.hl.info({"type": "spotClearinghouseState", "user": m.kal_cuzdan.adres})
+        usdc = sum(float(b.get("total") or 0) - float(b.get("hold") or 0) for b in (sp or {}).get("balances", [])
+                   if b.get("coin") == "USDC")
+        tutar = int(usdc * 100) / 100                       # aşağı yuvarla: bakiyeden fazlası istenmesin
+        if tutar < 0.01:
+            raise ValueError("Spot hesapta aktarılacak USDC yok")
+        r = await m.borsa.sinif_aktar(tutar, vadeliye=True)
+        m.db.olay("sistem", f"Kaldıraç: spot → vadeli {tutar:.2f} USDC aktarıldı ({str(r.get('response'))[:80]})", "kaldirac", onem=3)
+        return {"ok": True, "tutar": tutar}
 
     async def _kaldirac_gec(self, g):
         self._onay(g)

@@ -31,7 +31,9 @@ from .hl.borsa import Borsa
 from .hl.izle import KaldiracIzleyici
 from .kadro import Kadro
 from .kaldirac.gecmis import GecmisDoldurma
+from .kaldirac.cep import KalCep
 from .kaldirac.lab import KaldiracLab
+from .kaldirac.korunma_lab import KorunmaLab
 from .kaldirac.secim import Secim
 from .kaldirac.trend import Trend
 from .kaldirac.uzlasi import Uzlasi
@@ -40,6 +42,7 @@ from .kasa import TARAFLAR, Kasa
 from .risk import Risk
 from .kesif import Kesif
 from .sim import Dolum
+from .spot.cep import SpotCep
 from .spot.lab import SpotLab
 from .spot.masa import SpotMasa
 from .trader import IZLENIR, KOPYALANIR, Kayit
@@ -73,6 +76,9 @@ def dogrudan_telegram(ayar, metin: str) -> bool:
     except Exception:  # noqa: BLE001
         log.warning("doğrudan Telegram uyarısı gönderilemedi")
         return False
+
+
+KAPANIS_BEKLE_SN = 25        # kapanışta uçuştaki gerçek emirlerin bitmesi için en uzun bekleme
 
 
 class _AdayRpc:
@@ -254,9 +260,12 @@ class Motor:
         self.kal_izle = KaldiracIzleyici(A, self.hl, self._kal_olay, self.arsiv_hl_dolum)
         self.spot_masa = SpotMasa(self)
         self.spot_lab = SpotLab(self)
+        self.spot_cep = SpotCep(self)                 # 28 Kas: spot cepleri (çekirdek + koşucu) ve dönem anahtarı
         self.kal_masa = KaldiracMasa(self)
         self.kal_lab = KaldiracLab(self)
+        self.kal_korunma = KorunmaLab(self)     # 24 Kas: net yön dengeleme lab kolu (kâğıt; gerçek emir yok)
         self.kal_secim = Secim(self)            # 6 Kas: seçimli kopya (kaldirac.secim_ana)
+        self.kal_cep = KalCep(self)             # 28 Kas: kaldıraç cepleri (çekirdek + bant) ve dönem anahtarı
         self.kal_trend = Trend(self)            # 5 Kas: ana masa trend modu (kaldirac.trend_ana)
         self.kal_uzlasi = Uzlasi(self)          # 30 Eki: toplu pozisyonlanma lab'ı (ön kayıt uzlasi_v1)
         self.kal_gecmis = GecmisDoldurma(self)
@@ -352,15 +361,25 @@ class Motor:
         ilk = s["yon"] == "buy" and self._ilk_mi(t["id"], s["varlik"], s["ts"], sid, (s.get("ekstra") or {}).get("trade"),
                                                     kaynak=s.get("kaynak"))
         # v3: önce ana masa (para yolu), sonra lab (ölçüm). Önceden masa lab gölgesinin yazılmasını bekliyordu.
+        async def _lab():
+            try:
+                await self.spot_lab.sinyal(s, t, ilk)
+            except Exception:  # noqa: BLE001
+                log.exception("spot lab sinyal hatası")
+        # 23 Kas (dış göz / Gemini, doğrulandı): alımda lab ölçümü masayla EŞZAMANLI başlar. Önceden lab, masanın gerçek alımının
+        # (zincir onayı 5–25 sn) bitmesini bekliyor, gölge / gerçek teklif ikizi 'gec' sınırına takılıyordu (son 14 gerçek spot
+        # işleminin 5'inde ikiz var). Masa lab'ı beklemez (para yolu aynı); satışta sıra eskisi gibi: önce masa.
+        lab_gorev = self.gorev.baslat(_lab(), "spot_lab_sinyal") if (s["yon"] == "buy" and self.spot_masa.kopyalar(t)) else None
+        if s["yon"] == "buy" and t.get("durum") == "elendi" and not self.spot_masa.kopyalar(t) and self.spot_masa.havuz():
+            # 27 Kas: elenmiş trader'ın alımı kopyalanmıyor (spot.kopya_elendi) -> karar boş kalmasın, huni ölçümünde görünsün
+            self.spot_masa._karar(sid, "atlandi", "elendi")
         if self.spot_masa.kopyalar(t) or s["yon"] == "sell":
             try:
                 await self.spot_masa.sinyal(s, t, ilk)
             except Exception:  # noqa: BLE001
                 log.exception("spot masa sinyal hatası")
-        try:
-            await self.spot_lab.sinyal(s, t, ilk)
-        except Exception:  # noqa: BLE001
-            log.exception("spot lab sinyal hatası")
+        if lab_gorev is None:
+            await _lab()
 
     async def _zincir(self, ev: dict):
         t = self.kayit.cuzdanla(ev["cuzdan"])
@@ -391,7 +410,21 @@ class Motor:
             # zincir izlemesi var: akış yalnız yedek -> 30 sn sonra, zincir yakalamadıysa işlenir (akışı bekletmeden)
             self.gorev.baslat(self._akis_yedek(a, t, yon, ts, mint), "akis_yedek")
             return
-        await self._akis_isle(a, t, yon, ts, mint)
+        # 24 Kas (Neon denetimi, doğrulandı): FOMO soketinin okuma döngüsü bu çağrıyı BEKLİYORDU; tek bir gerçek alım / yavaş RPC
+        # (90 sn'ye kadar) bütün diğer trader'ların alarmlarını ve ayna satışlarını bekletiyordu. Artık trader başı sıralı görev:
+        # aynı trader'ın alarmları sırayla (alım satıştan önce), farklı trader'lar birbirini beklemeden.
+        kilitler = self.__dict__.setdefault("_akis_kilit", {})
+        kilit = kilitler.setdefault(t["id"], asyncio.Lock())
+
+        async def _sirali():
+            async with kilit:
+                try:
+                    await self._akis_isle(a, t, yon, ts, mint)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:  # noqa: BLE001  (eskiden fomo.py'deki try/except yakalıyordu)
+                    log.exception("akış alarmı işlenemedi")
+        self.gorev.baslat(_sirali(), "akis_isle")
 
     async def _akis_yedek(self, a, t, yon, ts, mint):
         """Zincirde izlenen trader'ın akış alarmı yedektir. Alım: ts + spot.akis_yedek_sn (8; zincir sinyali p90 ~8 sn)
@@ -673,7 +706,8 @@ class Motor:
                              float(f.get("fee") or 0), float(f.get("startPosition") or 0)))
             except (TypeError, ValueError):
                 continue
-        self.arsiv.xmany("INSERT OR IGNORE INTO hl_dolum VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
+        # 14 Kas (v3): arşiv yazımı arka planda (olay döngüsünü 0,5–1 sn kilitliyordu; sonucu beklenmez, seçim iş parçacığı okur)
+        self.arsiv.xmany_arka("INSERT OR IGNORE INTO hl_dolum VALUES (?,?,?,?,?,?,?,?,?,?,?)", rows)
 
     # ------------------------------------------------------------------ kadro geri çağrıları
     def kadro_sonuc(self, taraf: str, tid: int, sonuc: float):
@@ -709,19 +743,23 @@ class Motor:
         for t in self.kayit.liste("spot", IZLENIR):
             if not t.get("cuzdan"):
                 continue
-            if t["id"] in buyuk_id:
+            if t["id"] in buyuk_id and (t["durum"] != "elendi" or A.get("spot.kopya_elendi")):
+                # 27 Kas (Neon denetimi): kopyalanmayan elenmiş trader büyük alıcı önceliğiyle WS slotu tutmasın
                 buyuk[t["cuzdan"]] = son_buyuk.get(t["id"], 0.0)
             if t["durum"] in KOPYALANIR:
                 oda[t["cuzdan"]] = t.get("ad") or t["cuzdan"][:6]
             elif t["durum"] == "aday":
                 aday[t["cuzdan"]] = t.get("ad") or t["cuzdan"][:6]
-            elif t["durum"] == "izleniyor" or (t["durum"] == "elendi" and t["id"] in buyuk_id):
+            elif t["durum"] == "izleniyor" or (t["durum"] == "elendi" and t["id"] in buyuk_id and A.get("spot.kopya_elendi")):
                 lab[t["cuzdan"]] = t.get("ad") or t["cuzdan"][:6]
         for w in self._oncelikli():
             oda.setdefault(w, w[:6])
         # uzun dönem keşif kohortu (ve kontrol grubu) zincir izleme slotlarına önce girer: lab ölçümü onlara bağlı
+        # 27 Kas: korunan keşif kaynakları (lab_spot.koru_kaynak: Kolscan, uzun-gt) da kohortla aynı öncelikte (puan 35'te
+        # takılıp slot dışında kalıyor, gölge biriktiremiyordu)
+        koru_k = set(A.get("lab_spot.koru_kaynak") or ())
         kohort = {t["cuzdan"] for t in self.kayit.liste("spot", IZLENIR) if t.get("cuzdan")
-                  and '"kohort": "uzun' in (t.get("param") or "")}
+                  and ('"kohort": "uzun' in (t.get("param") or "") or t.get("kaynak") in koru_k)}
         aday_lst = sorted(aday.items(), key=lambda x: (x[0] not in buyuk, -buyuk.get(x[0], 0.0), x[0] not in kohort))[: int(A.get("lab_spot.zincir_aday_max"))]
         # lab: kohort > FOMO akışında görünmeyen (başka ölçüm yolu yok: Kolscan/GT) > FOMO trader'ı (puana göre)
         akista = {t["cuzdan"]: t for t in self.kayit.liste("spot", ("izleniyor",)) if t.get("cuzdan")}
@@ -732,8 +770,10 @@ class Motor:
         def kopyalanir(w):
             pu = (akista.get(w) or {}).get("puan")
             return pu is not None and float(pu) >= mp
-        lab_lst = sorted(lab.items(), key=lambda x: (x[0] not in buyuk, -buyuk.get(x[0], 0.0), not kopyalanir(x[0]),
-                                                     x[0] not in kohort,
+        # 27 Kas (Neon S7, doğrulandı): yorum "kohort önce" derken anahtarda kopyalanabilirlik kohorttan önceydi -> ilk kadro turunda 35
+        # puan alan uzun kohort trader'ları yüzlerce puan ≥45 FOMO trader'ının arkasına düşüp slot dışında kalabiliyordu.
+        lab_lst = sorted(lab.items(), key=lambda x: (x[0] not in buyuk, -buyuk.get(x[0], 0.0), x[0] not in kohort,
+                                                     not kopyalanir(x[0]),
                                                      str((akista.get(x[0]) or {}).get("kaynak") or "").startswith("fomo"),
                                                      -float((akista.get(x[0]) or {}).get("puan") or 0)))
         lab_lst = lab_lst[: int(A.get("lab_spot.zincir_lab_max"))]
@@ -848,6 +888,14 @@ class Motor:
         bırakılır (yoksa bot nakitsiz kalıp durur); (5) hatalar olay olarak bir kez bildirilir."""
         for c in self.kasa.bekleyen_cekimler():
             taraf = c["taraf"]
+            if taraf == "kaldirac" and c["mod"] != "sim":
+                # 17 Kas: gerçek kaldıraç çekimi -> Arbitrum USDC (kendi güvenlik kuralları; kasa hareketini HL defteri yazar)
+                from . import kal_cekim
+                try:
+                    await kal_cekim.isle(self, dict(c))
+                except Exception:  # noqa: BLE001
+                    log.exception("kaldıraç çekimi #%s", c["id"])
+                continue
             o = self.kasa.ozet(taraf)
             kalan = c["istenen_sol"] - (c["gonderilen_sol"] or 0)
             if c["mod"] != "sim" and taraf == "spot":
@@ -1007,10 +1055,14 @@ class Motor:
             if abs(usd) < 0.01:
                 continue
             tur = "yatirma" if usd > 0 else "cekim"
+            # 17 Kas: botun kendi çekim talebi (kal_cekim) de buradan kasaya yazılır; bildirim tekrarlanmaz
+            botun = usd < 0 and ts_ms / 1000 - float(self.db.meta("kal_cekim_son_ts") or 0) < 3600
             self.db.ekle("kasa_hareket", dict(ts=ts_ms / 1000, taraf="kaldirac", tur=tur, sol=usd / su if su else 0, usd=usd,
-                                              mod="gercek", notlar=f"Hyperliquid {d.get('type')}", imza=x.get("hash")))
-            self.db.olay("cekim" if usd < 0 else "sistem", f"Hyperliquid hesabına dışarıdan {'yatırma' if usd > 0 else 'çekim'}: "
-                         f"{abs(usd):,.2f} $", "kaldirac", onem=3)
+                                              mod="gercek", notlar=f"Hyperliquid {d.get('type')}" + (" (bot çekim talebi)" if botun else ""),
+                                              imza=x.get("hash")))
+            if not botun:
+                self.db.olay("cekim" if usd < 0 else "sistem", f"Hyperliquid hesabına dışarıdan {'yatırma' if usd > 0 else 'çekim'}: "
+                             f"{abs(usd):,.2f} $", "kaldirac", onem=3)
         if en_son > son:
             self.db.meta_yaz("kal_yatirma_son", en_son)
 
@@ -1072,10 +1124,10 @@ class Motor:
             acik = {r["varlik"] for r in self.db.q("SELECT varlik FROM pozisyon WHERE taraf='spot' AND defter='ana'"
                                                    " AND gercek=1 AND durum IN ('acik','aciliyor','belirsiz')")}
             cuzdan = {t["mint"] for t in await self.yurutucu.tokenlar() if t["ham"] > 0} - {WSOL_MINT, USDC_MINT}
-            bizim = {r["varlik"] for r in self.db.q("SELECT DISTINCT varlik FROM pozisyon WHERE taraf='spot' AND gercek=1")}
+            bizim = {r["varlik"] for r in self.db.q("SELECT DISTINCT varlik FROM pozisyon WHERE taraf='spot' AND defter='ana' AND gercek=1")}   # 21 Kas: indeks (lab taranmasın)
             for mint in (cuzdan - acik) & bizim:            # gönderilen spam/airdrop tokenları sayılmaz
                 sorunlar.append(("spot", mint, f"cüzdanda {mint[:6]}… tokenı var ama açık pozisyon yok (sahipsiz)"))
-            bekleyen = {r["varlik"] for r in self.db.q("SELECT varlik FROM pozisyon WHERE taraf='spot' AND gercek=1"
+            bekleyen = {r["varlik"] for r in self.db.q("SELECT varlik FROM pozisyon WHERE taraf='spot' AND defter='ana' AND gercek=1"
                                                        " AND durum='acik' AND durum_json LIKE '%bekleyen_satis%'")}
             for mint in acik - cuzdan - bekleyen:
                 if self.db.val("SELECT COUNT(*) FROM pozisyon WHERE taraf='spot' AND defter='ana' AND gercek=1"
@@ -1100,7 +1152,7 @@ class Motor:
         if self.ayar.get("genel.mod_spot") != "gercek" or not self.spot_cuzdan.var() or self.yurutucu.ucusta:
             return
         haric = {r["varlik"] for r in self.db.q(
-            "SELECT DISTINCT varlik FROM pozisyon WHERE taraf='spot' AND gercek=1 AND"
+            "SELECT DISTINCT varlik FROM pozisyon WHERE taraf='spot' AND defter='ana' AND gercek=1 AND"
             " (durum IN ('acik','aciliyor','belirsiz') OR durum_json LIKE '%bekleyen_satis%')")}
         haric |= {r["mint"] for r in self.db.q("SELECT json_extract(ham,'$.mint') mint FROM islem WHERE gercek=1"
                                                " AND durum IN ('gonderiliyor','belirsiz')")}
@@ -1354,6 +1406,7 @@ class Motor:
 
     async def calis(self):
         A = self.ayar
+        self.db.arka_yazim = self.arsiv.arka_yazim = True      # v3: toplu arşiv / mum yazımları olay döngüsü dışında
         try:
             await self.fiyat.sol_usd()
         except Exception:  # noqa: BLE001
@@ -1378,8 +1431,11 @@ class Motor:
         g(dongu("spot_masa", self.spot_masa.izle, lambda: A.get("spot.fiyat_dk_sn")), "spot_masa")
         g(dongu("spot_hizli", self.spot_masa.hizli, lambda: A.get("spot.hizli_sn")), "spot_hizli")
         g(dongu("spot_lab", self.spot_lab.izle, 30, ilk=5), "spot_lab")
+        g(dongu("spot_cep", self.spot_cep.guncelle, lambda: A.get("cep.yenile_sn") or 1800, ilk=25), "spot_cep")
+        g(dongu("kal_cep", self.kal_cep.guncelle, lambda: A.get("kal_cep.yenile_sn") or 1800, ilk=45), "kal_cep")
         g(dongu("kal_masa", self.kal_masa.izle, 5), "kal_masa")
         g(dongu("kal_lab", self.kal_lab.izle, 30, ilk=7), "kal_lab")
+        g(dongu("kal_korunma", self.kal_korunma.tur, 60, ilk=40), "kal_korunma")
         g(dongu("kal_uzlasi", self.kal_uzlasi.izle, 60, ilk=11), "kal_uzlasi")
         g(dongu("kal_trend", self.kal_trend.tur, 300, ilk=30), "kal_trend")
         g(dongu("kal_secim", self.kal_secim.tur, 1800, ilk=310), "kal_secim")
@@ -1458,6 +1514,8 @@ class Motor:
 
     def saglik(self) -> dict:
         s = self.arkaplan.saglik() if self.arkaplan else {}
+        s["db_arka"] = {"ana": dict(self.db.arka_say, kuyruk=self.db._arka_q.qsize()),
+                        "arsiv": dict(self.arsiv.arka_say, kuyruk=self.arsiv._arka_q.qsize())}
         try:
             s["risk"] = self.risk.ozet()               # v3: kanıt düzeyi ve boy çarpanı (/api/saglik)
         except Exception:  # noqa: BLE001
@@ -1620,6 +1678,17 @@ def ana():
                 except OSError:
                     pass
                 log.info("gözetmen kapatma isteği: düzgün kapanış")
+                # 24 Kas (Neon denetimi, doğrulandı): görevler hemen iptal ediliyordu; uçuştaki gerçek emir (HL isteği / Solana
+                # işlemi) yarıda kesilince pozisyon 'aciliyor' / çekim 'gonderiliyor' kalabiliyordu. Önce uçuştakilerin bitmesi
+                # beklenir (en çok KAPANIS_BEKLE_SN; gözetmen 40 sn sonra sert sonlandırır), sonra iptal.
+                t0, sakin = time.time(), 0
+                while time.time() - t0 < KAPANIS_BEKLE_SN and sakin < 2:
+                    mesgul = bool(getattr(getattr(m, "yurutucu", None), "ucusta", None)) or \
+                        getattr(getattr(m, "borsa", None), "ucusta", 0) > 0
+                    sakin = 0 if mesgul else sakin + 1
+                    await asyncio.sleep(0.5)
+                if sakin < 2:
+                    log.warning("kapanış: uçuştaki gerçek işlem %d sn'de bitmedi, yine de kapatılıyor", KAPANIS_BEKLE_SN)
                 dur()
                 return
 

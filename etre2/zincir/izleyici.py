@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import random
 import time
 from collections import OrderedDict
 
@@ -22,6 +23,18 @@ class Izleyici:
     DENETIM_YENIDEN_SN = 600.0
     GURULTU_DK = 30               # dakikada bundan çok bildirim üreten cüzdan (bot/aşırı aktif) 6 saat dışarıda
     BUTCE_PENCERE_SN = 900.0      # 12 Kas: bildirim bütçesi bu pencerenin hızıyla denetlenir
+    SAHIPSIZ_TEKRAR = 15          # 14 Kas: bırakılmış abonelikten bu kadar bildirim gelirse bırakma isteği bir kez yinelenir
+    SAHIPSIZ_KOPAR = 60           # ... bu kadar gelirse bağlantı yenilenir (sunucuda yetim abonelik kalmasın)
+    # 28 Kas: her motor başlatmasında aday bağlantısında ~60.000 sahipsiz bildirim geliyordu (11 dk'da 60.393 bildirimin 60.302'si;
+    # aylık kotanın ~%2'si, gece 5 başlatma = +366 bin) ve hiçbir eşik tetiklenmiyordu: abonelik başına sayaç, bırakma sonrası
+    # TOLERANS süresindeki bildirimleri saymaz; çok yoğun tek bir abonelik o sürede on binlerce bildirim gönderebilir. Bağlantı
+    # başına TOPLAM sahipsiz tavanı: aşılınca en çok gönderen abonelik günlüğe yazılır, cüzdanı biliniyorsa izleme dışına alınır ve
+    # bağlantı yenilenir. Saatte en çok SAHIPSIZ_TOPLAM_SAAT kez (yenileme döngüsüne girmesin).
+    SAHIPSIZ_TOPLAM = 10000
+    SAHIPSIZ_TOPLAM_SAAT = 3
+    ESITLE_SN = 10.0              # 15 Kas: açık bağlantıda liste eşitlemesi en sık bu aralıkla (arada sunucu mesajları okunur)
+    SAHIPSIZ_TOLERANS_SN = 120.0  # 15 Kas: bırakma ONAYLANMADAN önce, bırakmadan sonraki bu süre içinde gelen bildirim sahipsiz
+                                  # eşiğine sayılmaz (yanıt / bildirimler eşitleme sırasında okunmayan kuyrukta bekliyor olabilir)
 
     def __init__(self, ad: str, ws_fn, rpc, sol_usd_fn, emit, denetim_sn: float = 900, oncelik_fn=None,
                  abone_paket: int = 20, abone_ara: float = 0.3, denetim_maks: int = 0, db=None, kota_fn=None, parca_fn=None,
@@ -68,6 +81,8 @@ class Izleyici:
         self._p_abone: dict[int, int] = {}
         self._liste_degisti = False
         self.sahipsiz = 0                            # eşlemesi olmayan abonelikten gelen bildirim
+        self.sahipsiz_kopma = 0                      # 14 Kas: sahipsiz bildirim seli yüzünden yenilenen bağlantı sayısı
+        self.abone_red = 0                           # 15 Kas: sunucunun reddettiği abonelik isteği
         self._sira_kilit: dict[str, asyncio.Lock] = {}   # cüzdan -> işlem sırası kilidi
 
     def gurultu_suresi(self, a: str) -> float:
@@ -196,6 +211,16 @@ class Izleyici:
                 async with websockets.connect(url, ping_interval=20, ping_timeout=30, max_size=None, max_queue=None,
                                               open_timeout=15) as ws:
                     bekleyen, abonelik, adres_abone, nid = {}, {}, {}, [0]
+                    # 14 Kas: SAHİPSİZ ABONELİK KAÇAĞI. Bırakılan aboneliğin eşlemesi hemen silinir; sunucu logsUnsubscribe'ı
+                    # uygulamazsa (yanıt hatası / yok sayma) o abonelik bu bağlantı boyunca bildirim göndermeye devam eder:
+                    # hiçbir cüzdana yazılamadığı için gürültü süzgeci ve bildirim bütçesi onu göremez, her bildirim kotadan
+                    # düşer (14 Kas: 5 saatte 41 bin bildirimin 36 bini sahipsizdi = o günkü kota harcamasının çoğu).
+                    # Artık: abonelik başına sahipsiz bildirim sayılır; SAHIPSIZ_TEKRAR'da bırakma isteği yinelenir,
+                    # SAHIPSIZ_KOPAR'da bağlantı yenilenir (temiz bağlantıda yalnız istenen cüzdanlar vardır).
+                    birakilan: dict = {}              # abonelik no -> (cüzdan, bırakma anı)
+                    sahipsiz_say: dict = {}           # abonelik no -> bırakıldıktan sonra gelen bildirim sayısı
+                    yetim_sid: dict = {}              # abonelik no -> bu bağlantıdaki TÜM sahipsiz bildirim (tolerans dahil)
+                    yetim_top = [0]
                     deneme = [0]                      # bu bağlantıdaki abonelik denemesi (herkese açık uç bunu sayar)
                     tavan = int((self._parca_son or 0) * 1.2)      # 80 -> 96 (< 100)
 
@@ -209,28 +234,59 @@ class Izleyici:
                             if k % self.abone_paket == 0:
                                 await asyncio.sleep(self.abone_ara)
 
+                    # 15 Kas: bırakmalar da abonelik gibi aralıklı gönderilir. Önceden hepsi bir anda gidiyordu: kadro değişince
+                    # aday ucuna (Chainstack ücretsiz, ~2 istek/sn) onlarca logsUnsubscribe birden düşüyor, -32005 "RPS limit" ile
+                    # reddediliyor, abonelikler yaşamaya devam edip sahipsiz bildirim seliyle bağlantıyı koparıyordu (günde yüzlerce).
+                    # Sınır yüzünden reddedilen bırakma birkaç kez, artan beklemeyle yinelenir.
+                    bi_sid: dict = {}                 # istek no -> (abonelik no, cüzdan, deneme)
+                    bekleyen_red = [0]                # bu bağlantıda istek sınırıyla reddedilen abonelik (günlüğe bir kez)
+                    birak_onay: dict = {}             # abonelik no -> sunucunun bırakmayı onayladığı an
+
+                    async def birak_gonder(sid, a, deneme_n=0):
+                        nid[0] += 1
+                        bekleyen[nid[0]] = ("bi", a)
+                        bi_sid[nid[0]] = (sid, a, deneme_n)
+                        await ws.send(json.dumps({"jsonrpc": "2.0", "id": nid[0], "method": "logsUnsubscribe", "params": [sid]}))
+
+                    async def birak_yinele(sid, a, deneme_n):
+                        try:
+                            await asyncio.sleep(1.5 * deneme_n + random.random())
+                            await birak_gonder(sid, a, deneme_n)
+                        except Exception:  # noqa: BLE001 — bağlantı kapandıysa yeni bağlantı zaten temizdir
+                            pass
+
                     async def birak(adresler):
+                        k = 0
                         for a in adresler:
                             sid = adres_abone.pop(a, None)
                             if sid is None:
                                 continue
                             abonelik.pop(sid, None)
-                            nid[0] += 1
-                            bekleyen[nid[0]] = ("bi", a)
-                            await ws.send(json.dumps({"jsonrpc": "2.0", "id": nid[0], "method": "logsUnsubscribe",
-                                                      "params": [sid]}))
+                            birakilan[sid] = (a, time.time())
+                            await birak_gonder(sid, a)
+                            k += 1
+                            if k % self.abone_paket == 0:
+                                await asyncio.sleep(self.abone_ara)
                         self._p_abone[pk] = len(abonelik)
+                        self.abone = sum(self._p_abone.values())    # 15 Kas: bırakmadan sonra toplam sayı eski kalıyordu
 
                     olay.clear()
                     await abone_ol(benim)
                     self._p_bagli[pk], acilis = True, time.time()
                     self._durum_topla()
                     self._baglanti_sonrasi(acilis, set(benim))
+                    son_esit = 0.0                    # ilk eşitleme beklemeden; sonrakiler ESITLE_SN aralıklı
                     while True:
                         if pk in self._kopar_p or self.ws_fn() != url:
                             self._kopar_p.discard(pk)
                             break                     # yeni bağlantı yalnız kalan cüzdanlara abone olur
-                        if olay.is_set():
+                        # 15 Kas: liste eşitlemesi en sık ESITLE_SN'de bir. Aday listesi (lab sırası) birkaç saniyede bir değişiyor;
+                        # önceden her değişiklikte hemen abone ol / bırak yapılıp `continue` ediliyordu ve abone_ara (0,45 sn)
+                        # beklemeleri arasında sunucudan gelen YANITLAR HİÇ OKUNMUYORDU: abonelik eşlemesi boş kalıyor
+                        # (sağlıkta abone 0, dakikalarca bildirim 0), sonra birikmiş bildirimler "sahipsiz" sayılıp bağlantı
+                        # koparılıyordu. Artık arada gelen mesajlar okunur.
+                        if olay.is_set() and time.time() - son_esit >= self.ESITLE_SN:
+                            son_esit = time.time()
                             olay.clear()
                             istenen = set(self._p_cuzdan(pk))
                             var = set(adres_abone) | {a for k, a in bekleyen.values() if k == "ab"}
@@ -248,6 +304,18 @@ class Izleyici:
                         if m.get("id") in bekleyen:
                             tur, a = bekleyen.pop(m["id"])
                             if tur != "ab":
+                                # bırakma yanıtı: sunucu reddettiyse kayda geçer; abonelik gerçekten yaşıyorsa aşağıdaki
+                                # sahipsiz sayacı bağlantıyı yeniler (yanıta göre hemen koparmak gereksiz yeniden abonelik olurdu)
+                                bs = bi_sid.pop(m["id"], None)
+                                if m.get("result") is True and bs:
+                                    birak_onay[bs[0]] = time.time()
+                                if m.get("result") is not True:
+                                    e = m.get("error") or {}
+                                    if bs and isinstance(e, dict) and e.get("code") in (-32005, 429, -32429) and bs[2] < 4:
+                                        asyncio.create_task(birak_yinele(bs[0], bs[1], bs[2] + 1))   # istek sınırı: sonra yinele
+                                    else:
+                                        log.info("%s izleyici: %s… aboneliği bırakma yanıtı olumsuz: %s", self.ad, str(a)[:6],
+                                                 str(e or m.get("result"))[:80])
                                 continue
                             if "result" in m:
                                 abonelik[m["result"]], adres_abone[a] = a, m["result"]
@@ -257,7 +325,12 @@ class Izleyici:
                                 self.abone = sum(self._p_abone.values())
                             else:
                                 e = m.get("error") or {}
+                                self.abone_red += 1          # 15 Kas: reddedilen abonelik sayısı (sağlıkta; önceden hiç görünmüyordu)
                                 if isinstance(e, dict) and e.get("code") in (-32005, 429, -32429):
+                                    if not bekleyen_red[0]:
+                                        log.info("%s izleyici: abonelik istek sınırına takıldı (%s); 3 sn sonra kalanlar yeniden",
+                                                 self.ad, str(e.get("message"))[:60])
+                                    bekleyen_red[0] += 1
                                     asyncio.get_running_loop().call_later(3.0, olay.set)
                                 else:
                                     log.warning("%s abonelik hatası: %s", self.ad, str(e)[:120])
@@ -269,6 +342,46 @@ class Izleyici:
                             self.bildirim += 1
                             if not a:
                                 self.sahipsiz += 1
+                                sid = p.get("subscription")
+                                yetim_top[0] += 1
+                                yetim_sid[sid] = yetim_sid.get(sid, 0) + 1
+                                if yetim_top[0] >= self.SAHIPSIZ_TOPLAM:
+                                    simdi = time.time()
+                                    self._toplam_kopma = [t for t in getattr(self, "_toplam_kopma", []) if simdi - t < 3600]
+                                    en = max(yetim_sid, key=lambda x: yetim_sid[x])
+                                    adr = (birakilan.get(en) or (None,))[0]
+                                    if len(self._toplam_kopma) < self.SAHIPSIZ_TOPLAM_SAAT:
+                                        self._toplam_kopma.append(simdi)
+                                        log.warning("%s izleyici: bağlantıda %d sahipsiz bildirim (%d abonelikten; en çok %s: %d) -> "
+                                                    "bağlantı yenileniyor", self.ad, yetim_top[0], len(yetim_sid),
+                                                    (str(adr)[:6] + "…") if adr else "bilinmeyen abonelik", yetim_sid[en])
+                                        if adr and yetim_sid[en] >= 0.5 * yetim_top[0]:
+                                            self._disari_al(adr, f"bırakıldıktan sonra {yetim_sid[en]} bildirim (sel)")
+                                        self.sahipsiz_kopma += 1
+                                        break
+                                    if yetim_top[0] == self.SAHIPSIZ_TOPLAM:
+                                        log.warning("%s izleyici: bağlantıda %d sahipsiz bildirim ama saatlik yenileme sınırı (%d) doldu; "
+                                                    "en çok %s: %d", self.ad, yetim_top[0], self.SAHIPSIZ_TOPLAM_SAAT,
+                                                    (str(adr)[:6] + "…") if adr else "bilinmeyen abonelik", yetim_sid[en])
+                                # 15 Kas: bırakmadan hemen sonra gelenler yolda / tamponda olan bildirimlerdir (bırakma henüz işlenmedi):
+                                # sayılırsa yoğun bir cüzdan bağlantıyı boşuna koparıyordu (19:02 DYmkXj). Tolerans sonrası sayılır.
+                                # Sunucu bırakmayı ONAYLADIYSA (result true) bundan sonra gelen her bildirim gerçek sızıntıdır (mesajlar
+                                # sıralı gelir); onay yoksa yanıt kuyrukta olabilir: tolerans dolana kadar sayılmaz.
+                                bt = (birakilan.get(sid) or (None, 0.0))[1]
+                                n = 0 if (sid not in birak_onay and bt and time.time() - bt < self.SAHIPSIZ_TOLERANS_SN) else \
+                                    sahipsiz_say.setdefault(sid, 0) + 1
+                                if n:
+                                    sahipsiz_say[sid] = n
+                                if n == self.SAHIPSIZ_TEKRAR:            # bırakma isteği kaybolmuş olabilir: bir kez yinele
+                                    nid[0] += 1
+                                    bekleyen[nid[0]] = ("bi", (birakilan.get(sid) or ("?",))[0])
+                                    await ws.send(json.dumps({"jsonrpc": "2.0", "id": nid[0], "method": "logsUnsubscribe",
+                                                              "params": [sid]}))
+                                elif n >= self.SAHIPSIZ_KOPAR:
+                                    log.warning("%s izleyici: bırakılan abonelik (%s…) hâlâ bildirim gönderiyor (%d): bağlantı "
+                                                "yenileniyor", self.ad, str((birakilan.get(sid) or ("?",))[0])[:6], n)
+                                    self.sahipsiz_kopma += 1
+                                    break
                             if a:
                                 self._adres_say[a] = self._adres_say.get(a, 0) + 1
                                 if time.time() - self._say_ts >= 60:
@@ -453,6 +566,7 @@ class Izleyici:
         return {"ad": self.ad, "bagli": self.bagli, "abone": self.abone, "cuzdan": len(self.cuzdanlar),
                 "kopma": self.kopma, "bildirim": self.bildirim, "takas": dict(self.takas), "atlanan": self.atlanan,
                 "son_denetim": self.son_denetim, "gurultu": len(self.gurultu), "sahipsiz": self.sahipsiz,
+                "sahipsiz_kopma": self.sahipsiz_kopma, "abone_red": self.abone_red,
                 "bildirim_gunluk": round(self.bildirim_gunluk),
                 "kopuk_sn": 0 if self.bagli else round(time.time() - self._son_bagli),
                 "parca": sum(1 for k in self._gorev if self._p_cuzdan(k)) or (1 if self.cuzdanlar else 0),

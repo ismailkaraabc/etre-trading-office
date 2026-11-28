@@ -39,6 +39,14 @@ log = logging.getLogger("uzun")
 SURUM = "uzun-v1 · 2026-10-21"
 SPOT_KRITER = {"hafta": 6, "min_tur_hafta": 4, "min_hafta": 4, "pozitif_oran": 0.75, "min_tutma_dk": 3.0,
                "maks_token_gun": 60.0, "min_tur_sol": 0.05}
+# 27 Kas (kullanıcı: "kaliteli trader bulmayı çözmeliyiz"; "Evet, kur") — uzun-v2. v1 sonucu: 1247 cüzdandan 11'i geçti (%0,9); retlerin
+# ~1100'ü "ölçülebilir hafta < 4": v1 her haftada ≥4 KAPANMIŞ tur istiyor ve turları hafta İÇİNDE kuruyordu (bir haftada alıp sonraki
+# hafta satan tur hiç sayılmıyordu) -> az işlem yapan / günlerce tutan trader yapısal olarak geçemiyordu. v2: turlar 6 haftanın TAMAMI
+# üzerinden kurulur (haftayı aşan tur sayılır, kapandığı haftaya yazılır); haftalık tur şartı yerine toplam tur + etkin hafta;
+# alım büyüklüğü şartı eklendi (v1 geçenlerin alımları < 500 $: kural büyüklüğünde sinyal üretmiyorlardı).
+SURUM_V2 = "uzun-v2 · 2026-11-27"
+SPOT_KRITER_V2 = {"v": 2, "hafta": 6, "min_tur": 10, "min_hafta": 3, "pozitif_oran": 0.6, "min_tutma_dk": 30.0,
+                  "maks_token_gun": 60.0, "min_tur_sol": 0.05, "min_medyan_sol": 5.0}
 KAL_KRITER = {"hafta": 12, "min_hafta": 6, "pozitif_oran": 0.70, "en_kotu_hafta": -0.20}
 DEGER_KRITER = {"min_gun": 5, "min_golge": 150, "min_trader": 8, "gun_oran": 0.60}
 WSOL = "So11111111111111111111111111111111111111112"
@@ -142,6 +150,54 @@ def spot_metrik(haftalar: list[dict], K: dict = SPOT_KRITER) -> dict:
     return out
 
 
+def spot_metrik_v2(haftalar: list[dict], son_ts: float, K: dict = SPOT_KRITER_V2) -> dict:
+    """uzun-v2: haftalar [{hafta, har[], token_gun}] -> özet + 'gecti'. Turlar bütün pencerenin hareketlerinden kurulur."""
+    har = [h for w in haftalar for h in (w.get("har") or [])]
+    tum = turlar(har, K["min_tur_sol"])
+    hf: dict = defaultdict(list)
+    for t in tum:
+        hf[int((son_ts - t["bit"]) // HAFTA)].append(t)
+    hs = []
+    for k in sorted(hf):
+        mal = sum(t["maliyet"] for t in hf[k])
+        hs.append((sum(t["gelen"] for t in hf[k]) - mal) / mal)
+    out = {"surum": SURUM_V2, "tur": len(tum), "hafta_n": len(hs), "hafta_getiri": [round(x, 4) for x in hs]}
+    if tum:
+        mal, gel = sum(t["maliyet"] for t in tum), sum(t["gelen"] for t in tum)
+        en = max(tum, key=lambda t: t["gelen"] - t["maliyet"])
+        mal2, gel2 = mal - en["maliyet"], gel - en["gelen"]
+        out.update(roi=(gel - mal) / mal, ex_best=(gel2 - mal2) / mal2 if mal2 > 0 else None,
+                   tutma_dk=st.median((t["bit"] - t["bas"]) / 60 for t in tum),
+                   kazanma=sum(t["sonuc"] > 0 for t in tum) / len(tum),
+                   medyan_sol=st.median(t["maliyet"] for t in tum))
+    tg = [h["token_gun"] for h in haftalar if h.get("token_gun") is not None]
+    out["token_gun"] = max(tg) if tg else None
+    out["pozitif_oran"] = (sum(x > 0 for x in hs) / len(hs)) if hs else None
+    out["medyan_hafta"] = st.median(hs) if hs else None
+    neden = []
+    doygun = sum(1 for h in haftalar if h.get("doygun"))
+    out["doygun_hafta"] = doygun
+    if doygun:
+        neden.append(f"örnekleme yetersiz ({doygun} haftada okuma sınırından çok işlem)")
+    if len(tum) < K["min_tur"]:
+        neden.append(f"kapanmış tur {len(tum)} < {K['min_tur']}")
+    if len(hs) < K["min_hafta"]:
+        neden.append(f"etkin hafta {len(hs)} < {K['min_hafta']}")
+    if out["pozitif_oran"] is not None and out["pozitif_oran"] < K["pozitif_oran"]:
+        neden.append(f"kârlı hafta oranı %{out['pozitif_oran']*100:.0f}")
+    if out.get("ex_best") is None or out["ex_best"] <= 0:
+        neden.append("en iyi işlem hariç kâr yok")
+    if out.get("tutma_dk") is not None and out["tutma_dk"] < K["min_tutma_dk"]:
+        neden.append(f"medyan tutma {out['tutma_dk']:.1f} dk (kopyalanamaz)")
+    if out.get("medyan_sol") is not None and out["medyan_sol"] < K["min_medyan_sol"]:
+        neden.append(f"medyan alım {out['medyan_sol']:.2f} SOL (küçük)")
+    if out["token_gun"] is not None and out["token_gun"] > K["maks_token_gun"]:
+        neden.append(f"günde {out['token_gun']:.0f} token (bot)")
+    out["gecti"] = not neden
+    out["neden"] = "; ".join(neden) or "tutarlı"
+    return out
+
+
 # ======================================================================= kaldıraç
 def kal_metrik(pf: dict, son_ts: float | None = None, K: dict = KAL_KRITER) -> dict:
     """HL portfolio -> haftalık getiriler (allTime pnlHistory haftalık nokta, hesap = accountValueHistory)."""
@@ -178,9 +234,56 @@ def kal_metrik(pf: dict, son_ts: float | None = None, K: dict = KAL_KRITER) -> d
 
 
 # ======================================================================= spot: zincirden çekme
+def tx_hareket_rpc(tx: dict, w: str, sol_usd: float) -> tuple[str, float, float, float] | None:
+    """23 Kas: tx_hareket'in standart RPC getTransaction (jsonParsed) karşılığı — cüzdanın net SOL ve token bakiye değişimi
+    (meta.pre/postBalances, pre/postTokenBalances; owner = cüzdan). Aynı dönüş: (mint, token Δ, kotasyon Δ SOL, ts) ya da None."""
+    meta = (tx or {}).get("meta") or {}
+    if not meta or meta.get("err"):
+        return None
+    anahtar = (((tx.get("transaction") or {}).get("message") or {}).get("accountKeys")) or []
+    q = 0.0
+    for i, a in enumerate(anahtar):
+        if (a.get("pubkey") if isinstance(a, dict) else a) == w:
+            try:
+                q += (meta["postBalances"][i] - meta["preBalances"][i]) / 1e9
+            except (KeyError, IndexError, TypeError):
+                pass
+            break
+    tok = defaultdict(float)
+    for liste, isaret in ((meta.get("postTokenBalances"), 1.0), (meta.get("preTokenBalances"), -1.0)):
+        for b in liste or []:
+            if b.get("owner") != w:
+                continue
+            ua = b.get("uiTokenAmount") or {}
+            try:
+                v = isaret * int(ua.get("amount") or 0) / 10 ** int(ua.get("decimals") or 0)
+            except (TypeError, ValueError):
+                continue
+            m = b.get("mint")
+            if m == WSOL:
+                q += v
+            elif m in STABIL:
+                q += v / (sol_usd or 1)
+            elif m:
+                tok[m] += v
+    tok = {m: v for m, v in tok.items() if abs(v) > 0}
+    if len(tok) != 1:
+        return None
+    (m, v), = tok.items()
+    if (v > 0) == (q > 0) or abs(q) < 1e-6:
+        return None
+    return m, v, q, float(tx.get("blockTime") or 0)
+
+
+RPC_HAFTA_TX = 120       # hafta başına en çok okunan işlem (haftanın sonundan geriye)
+RPC_HAFTA_SWAP = 100     # Helius sayfasıyla aynı: hafta başına en çok 100 takas
+
+
 async def spot_analiz(http: httpx.AsyncClient, imza_cek, helius_key: str, w: str, sol_usd: float,
-                      son_ts: float | None = None, K: dict = SPOT_KRITER) -> dict:
-    """imza_cek(w, before) -> getSignaturesForAddress sonucu (Helius RPC). Döner: spot_metrik + 'istek' sayaçları."""
+                      son_ts: float | None = None, K: dict = SPOT_KRITER_V2, tx_cek=None) -> dict:
+    """imza_cek(w, before) -> getSignaturesForAddress sonucu (Helius RPC). Döner: spot_metrik + 'istek' sayaçları.
+    tx_cek(imza) verilirse (23 Kas) işlem içerikleri Helius gelişmiş API yerine standart RPC getTransaction ile okunur
+    (ücretsiz ikinci sağlayıcının boş kotası; eski işlemler arşivsiz planda da dönüyor — 37 günlük denendi)."""
     son_ts = son_ts or time.time()
     bas = son_ts - K["hafta"] * HAFTA
     imzalar, onceki, rpc_n = [], None, 0
@@ -193,12 +296,37 @@ async def spot_analiz(http: httpx.AsyncClient, imza_cek, helius_key: str, w: str
         onceki = r[-1]["signature"]
         if (r[-1].get("blockTime") or 0) < bas or len(r) < 1000:
             break
-    haftalar, hel_n = [], 0
+    haftalar, hel_n, tx_n = [], 0, 0
     for k in range(K["hafta"]):
         h_son, h_bas = son_ts - k * HAFTA, son_ts - (k + 1) * HAFTA
         icinde = [s for s in imzalar if h_bas <= s[1] < h_son]
         if not icinde:
             haftalar.append({"hafta": k, "turlar": [], "token_gun": None})
+            continue
+        if tx_cek is not None:
+            har, ts_ = [], []
+            for imza, bt in icinde[:RPC_HAFTA_TX]:            # imzalar yeniden eskiye sıralı
+                try:
+                    tx = await tx_cek(imza)
+                except Exception:  # noqa: BLE001
+                    tx = None
+                tx_n += 1
+                h = tx_hareket_rpc(tx, w, sol_usd) if tx else None
+                if h:
+                    har.append(h)
+                    ts_.append(h[3] or bt)
+                    if len(har) >= RPC_HAFTA_SWAP:
+                        break
+            har.sort(key=lambda h: h[3])
+            tl = turlar(har, K["min_tur_sol"])
+            tg = None
+            if len(har) >= 5:
+                gun = max(1 / 24, (max(ts_) - min(ts_)) / 86400)
+                tg = len({h[0] for h in har if h[1] > 0}) / gun
+            # 28 Kas (bağımsız denetim): hafta, okuma sınırından çok işlem içeriyorsa yalnız kuyruğu örneklenmiştir -> alımı okunmayan
+            # satış / satışı okunmayan alım tur kurmayı bozar (v2 bütün pencereden tur kurduğu için ilgisiz alım-satım eşleşebilir)
+            haftalar.append({"hafta": k, "turlar": tl, "token_gun": tg, "har": har,
+                             "doygun": len(icinde) > RPC_HAFTA_TX or len(har) >= RPC_HAFTA_SWAP})
             continue
         sonraki = [s for s in imzalar if s[1] >= h_son]
         p = {"api-key": helius_key, "type": "SWAP", "limit": 100}
@@ -218,10 +346,11 @@ async def spot_analiz(http: httpx.AsyncClient, imza_cek, helius_key: str, w: str
             ts_ = [t["timestamp"] for t in txs]
             gun = max(1 / 24, (max(ts_) - min(ts_)) / 86400)
             tg = len({h[0] for h in har if h[1] > 0}) / gun
-        haftalar.append({"hafta": k, "turlar": tl, "token_gun": tg})
+        haftalar.append({"hafta": k, "turlar": tl, "token_gun": tg, "har": har, "doygun": len(txs) >= 100})
         await asyncio.sleep(0.25)
-    out = spot_metrik(haftalar, K)
-    out.update(istek={"imza": rpc_n, "helius": hel_n}, son_ts=son_ts, ts=time.time())
+    out = spot_metrik_v2(haftalar, son_ts, K) if K.get("v") == 2 else spot_metrik(haftalar, K)
+    out.update(istek={"imza": rpc_n, "helius": hel_n, "rpc_tx": tx_n}, son_ts=son_ts, ts=time.time(),
+               kaynak="rpc" if tx_cek is not None else "helius")
     return out
 
 
@@ -247,6 +376,8 @@ class Uzun:
         if not self.m.db.meta("uzun_kayit"):
             self.m.db.meta_yaz("uzun_kayit", {"surum": SURUM, "ts": time.time(), "spot": SPOT_KRITER, "kal": KAL_KRITER,
                                               "deger": DEGER_KRITER})
+        if not self.m.db.meta("uzun_kayit_v2"):
+            self.m.db.meta_yaz("uzun_kayit_v2", {"surum": SURUM_V2, "ts": time.time(), "spot": SPOT_KRITER_V2})
 
     async def spot_tur(self):
         """Kuyruktaki (GT) yeni cüzdanlar, sonra izlenen ama analiz edilmemiş cüzdanlar; günlük bütçeyle."""
@@ -255,28 +386,39 @@ class Uzun:
         self._kayit_et()
         from .kesif import _helius_key
         key = _helius_key(self.m.ayar.get("anahtar.helius_rpc") or "")
-        if not key:
+        # 23 Kas (kullanıcı: "Evet, taşı"): işlem içerikleri ikinci sağlayıcıdan (rpc2) — kotası doluysa / yoksa eski Helius yolu
+        r2 = getattr(self.m, "rpc2", None)
+        rpc_yol = bool(self.ayar("rpc_gecmis", True)) and r2 is not None and bool(r2.url_fn()) and not r2.kota_dolu()
+        if not key and not rpc_yol:
             return
+
+        async def tx_cek(imza):
+            await asyncio.sleep(float(self.ayar("rpc_ara_sn", 0.6)))        # canlı yolun rpc2 payını yememek için yavaş
+            return await r2.call("getTransaction", [imza, {"encoding": "jsonParsed", "commitment": "confirmed",
+                                                           "maxSupportedTransactionVersion": 1}], tries=2)
         now = time.time()
         self._gun = [x for x in self._gun if now - x < 86400]
-        n = min(int(self.ayar("tur_cuzdan", 2)), int(self.ayar("gunluk_cuzdan", 40)) - len(self._gun))
+        gunluk = int(self.ayar("gunluk_cuzdan_rpc", 40)) if rpc_yol else int(self.ayar("gunluk_cuzdan", 40))
+        n = min(int(self.ayar("tur_cuzdan", 2)), gunluk - len(self._gun))
         if n <= 0:
             return
         su = self.m.fiyat.sol_usd_hizli() or 100.0
         kuyruk = list(self.m.db.meta("uzun_kuyruk", []) or [])
         K = self.m.kayit
         isler = []
-        while kuyruk and len(isler) < n:
+        bekleyen = [t for t in K.liste("spot", ("oda", "aday", "izleniyor")) if t.get("cuzdan")
+                    and ((json.loads(t.get("param") or "{}").get("uzun") or {}).get("surum") != SURUM_V2)]
+        bekleyen.sort(key=lambda t: {"oda": 0, "aday": 1}.get(t["durum"], 2))
+        # 28 Kas (bağımsız denetim): kuyruk hiç boşalmadığı için izlenen cüzdanların v2 ile yeniden ölçümüne sıra gelmiyordu ->
+        # turda birden çok iş varsa biri izlenenlere ayrılır
+        pay = 1 if (bekleyen and n >= 2) else 0
+        while kuyruk and len(isler) < n - pay:
             isler.append(("gt", kuyruk.pop(0)))
-        if len(isler) < n:
-            bekleyen = [t for t in K.liste("spot", ("oda", "aday", "izleniyor")) if t.get("cuzdan")
-                        and "uzun" not in json.loads(t.get("param") or "{}")]
-            bekleyen.sort(key=lambda t: {"oda": 0, "aday": 1}.get(t["durum"], 2))
-            isler += [("izlenen", t["cuzdan"]) for t in bekleyen[:n - len(isler)]]
+        isler += [("izlenen", t["cuzdan"]) for t in bekleyen[:n - len(isler)]]
         self.m.db.meta_yaz("uzun_kuyruk", kuyruk)
         for kaynak, w in isler:
             try:
-                mt = await spot_analiz(self.c, self._imza, key, w, su)
+                mt = await spot_analiz(self.c, self._imza, key or "", w, su, tx_cek=tx_cek if rpc_yol else None)
             except Exception as e:  # noqa: BLE001
                 log.info("uzun analiz %s: %s", w[:6], e)
                 continue
@@ -293,11 +435,13 @@ class Uzun:
         if mt["gecti"]:
             self.say["spot_gecti"] += 1
         ozet = {k: mt.get(k) for k in ("surum", "gecti", "neden", "hafta_n", "pozitif_oran", "medyan_hafta", "ex_best",
-                                       "roi", "tutma_dk", "token_gun", "tur", "hafta_getiri", "ts")}
+                                       "roi", "tutma_dk", "token_gun", "tur", "hafta_getiri", "ts", "medyan_sol")}
         if t is None:
             if kaynak != "gt":
                 return
-            kontrol = (not mt["gecti"] and mt["hafta_n"] >= 2 and
+            # 28 Kas: okuma sınırını dolduran (aşırı etkin / bot) cüzdan kontrol grubuna da alınmaz — izlemeye girince cüzdan başı WS
+            # aboneliği bildirim seli üretip RPC kotasını yiyor (01:02'de tek bağlantıda 60 bin sahipsiz bildirim)
+            kontrol = (not mt["gecti"] and mt["hafta_n"] >= 2 and not mt.get("doygun_hafta") and
                        self.say["kontrol"] < self.say["eklenen"] + 1 and random.random() < 0.5)
             if not (mt["gecti"] or kontrol):
                 self._red_yaz(w, ozet)
@@ -310,7 +454,7 @@ class Uzun:
         once = dict(prm)
         prm["uzun"] = ozet
         if mt["gecti"] and prm.get("kohort") != "uzun":
-            prm.update(kohort="uzun", kohort_ts=time.time())
+            prm.update(kohort="uzun", kohort_ts=time.time(), kohort_surum=str(mt.get("surum") or ""))
         elif not mt["gecti"] and kaynak == "gt" and "kohort" not in prm:
             prm.update(kohort="uzun_kontrol", kohort_ts=time.time())
         K.param_fark_yaz(t["id"], once, prm)          # 24 Eki: puan/param ezilmez, yalnız uzun/kohort alanları
@@ -321,7 +465,7 @@ class Uzun:
 
     def _red_yaz(self, w, ozet):
         red = dict(self.m.db.meta("uzun_red", {}) or {})
-        red[w] = {"ts": time.time(), "neden": ozet.get("neden")}
+        red[w] = {"ts": time.time(), "neden": ozet.get("neden"), "surum": ozet.get("surum")}
         if len(red) > 5000:
             red = dict(sorted(red.items(), key=lambda x: x[1]["ts"])[-4000:])
         self.m.db.meta_yaz("uzun_red", red)
@@ -347,10 +491,18 @@ class Uzun:
                 except (TypeError, ValueError):
                     continue
             await asyncio.sleep(GT_GAP)
+        # 27 Kas (uzun-v2): OLGUN HAVUZ kaynağı — masanın işlem yaptığı evren (havuz ≥ 7 gün, likidite 30 bin–2 M $) içinde son 3 günde
+        # izlenen trader'ların ≥1000 $ alım yaptığı tokenlerin havuzları; alıcı eşiği uzun.gt_olgun_min_usd (öne çıkan havuzlar
+        # çoğunlukla saatlik yeni token + 150 $'lık alıcı veriyordu: 1236 adaydan 11'i geçti).
+        olgun = await self._olgun_havuzlar()
+        olgun_set = set(olgun)
+        sira = olgun + [h for h in havuzlar if h not in olgun_set]
         alici = defaultdict(lambda: [0, 0.0])
-        for adr in havuzlar[: int(self.ayar("gt_havuz", 12))]:
+        olgun_alici: set = set()
+        for adr in sira[: max(len(olgun), int(self.ayar("gt_havuz", 12)))]:
+            esik = float(self.ayar("gt_olgun_min_usd", 1000)) if adr in olgun_set else 150
             try:
-                j = (await self.c.get(f"{GT_API}/pools/{adr}/trades", params={"trade_volume_in_usd_greater_than": 150},
+                j = (await self.c.get(f"{GT_API}/pools/{adr}/trades", params={"trade_volume_in_usd_greater_than": esik},
                                       headers=hdr)).json()
             except (httpx.HTTPError, ValueError):
                 j = {}
@@ -362,18 +514,46 @@ class Uzun:
                     alici[a["tx_from_address"]][1] += float(a.get("volume_in_usd") or 0)
             for w in kim:
                 alici[w][0] += 1
+            if adr in olgun_set:
+                olgun_alici |= kim
             await asyncio.sleep(GT_GAP)
         bilinen = {t.get("cuzdan") for t in self.m.kayit.liste("spot") if t.get("cuzdan")}
         red = self.m.db.meta("uzun_red", {}) or {}
         kuyruk = list(self.m.db.meta("uzun_kuyruk", []) or [])
-        yeni = [w for w, (h, usd) in sorted(alici.items(), key=lambda x: (-x[1][0], -x[1][1]))
-                if w not in bilinen and w not in kuyruk and (w not in red or time.time() - red[w]["ts"] > 14 * 86400)
-                and len(w) >= 32]
-        kuyruk += yeni[: int(self.ayar("gt_kuyruk_ekle", 30))]
-        self.m.db.meta_yaz("uzun_kuyruk", kuyruk[-300:])
-        self.say["gt_aday"] += len(yeni)
-        log.info("uzun keşif GT: %d havuz, %d alıcı, kuyruğa %d (kuyruk %d)", len(havuzlar), len(alici),
-                 min(len(yeni), int(self.ayar("gt_kuyruk_ekle", 30))), len(kuyruk))
+        kuyruk = self.kuyruk_birlestir(kuyruk, alici, olgun_alici, bilinen, red, int(self.ayar("gt_kuyruk_ekle", 30)))
+        self.m.db.meta_yaz("uzun_kuyruk", kuyruk)
+        self.say["gt_aday"] += len(alici)
+        log.info("uzun keşif GT: %d olgun + %d öne çıkan havuz, %d alıcı (%d olgun), kuyruk %d", len(olgun),
+                 len(havuzlar), len(alici), len(olgun_alici), len(kuyruk))
+
+    async def _olgun_havuzlar(self) -> list[str]:
+        """Olgun havuzlar: son 3 günde izlenen trader'ların ≥1000 $ alım yaptığı, ≥7 günlük, likiditesi 30 bin–2 M $ tokenlerin havuzu
+        (en çok farklı alıcıdan başlayarak). Sorgu ~0,5 sn: olay döngüsünün dışında."""
+        now = time.time()
+        try:
+            rows = await asyncio.to_thread(
+                self.m.db.q, "SELECT t.havuz havuz, COUNT(DISTINCT s.trader_id) tr, COUNT(*) n FROM sinyal s JOIN token t ON t.mint=s.varlik"
+                " WHERE s.taraf='spot' AND s.yon='buy' AND s.usd>=1000 AND s.ts>? AND t.likidite BETWEEN 30000 AND 2000000"
+                " AND t.olusma>0 AND t.olusma<? AND t.havuz IS NOT NULL GROUP BY s.varlik ORDER BY tr DESC, n DESC LIMIT ?",
+                (now - 3 * 86400, now - 7 * 86400, int(self.ayar("gt_havuz_olgun", 8))))
+        except Exception as e:  # noqa: BLE001
+            log.warning("uzun keşif: olgun havuz sorgusu: %s", e)
+            return []
+        return [r["havuz"] for r in rows if r["havuz"]]
+
+    @staticmethod
+    def kuyruk_birlestir(kuyruk: list, alici: dict, olgun_alici: set, bilinen: set, red: dict, ekle_n: int,
+                         now: float | None = None) -> list:
+        """Yeni adayları kuyruğa katar: olgun havuz alıcıları BAŞA (önce onlar analiz edilir), öne çıkan havuz alıcıları sona.
+        Bilinen / kuyruktaki / kısa cüzdan atlanır; reddedilen 14 gün beklenir — ama ret ESKİ sürümle (v1) verildiyse beklenmez."""
+        now = now or time.time()
+        kuyrukta = set(kuyruk)
+        yeni = [w for w, (h, usd) in sorted(alici.items(), key=lambda x: (x[0] not in olgun_alici, -x[1][0], -x[1][1]))
+                if w not in bilinen and w not in kuyrukta and len(w) >= 32
+                and (w not in red or now - red[w]["ts"] > 14 * 86400 or red[w].get("surum") != SURUM_V2)]
+        ekle = yeni[:ekle_n]
+        on = [w for w in ekle if w in olgun_alici]
+        return (on + kuyruk + [w for w in ekle if w not in olgun_alici])[:300]
 
     def kal_isle(self, t: dict, pf: dict, prm: dict):
         """hl_dogrula'nın çektiği portföyden (ek istek yok) haftalık tutarlılık + kohort etiketi."""

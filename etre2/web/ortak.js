@@ -102,9 +102,49 @@ function pnlCubuk(a, spot) {
     ${zirveEl}
   </div>`;
 }
+// 15 Kas: masaüstü penceresinde (pywebview) navigator.clipboard izin verilmeyince sessizce başarısız oluyordu (kullanıcı adresi
+// kopyalayamadı). Sıra: motor panoya yazar (/api/pano, aynı Windows oturumu; tek tık) -> clipboard API -> gizli metin alanı +
+// execCommand('copy') -> hiçbiri olmazsa adres seçili hâlde kutuda gösterilir.
+function _kopyalaEski(metin) {
+  const t = document.createElement("textarea");
+  t.value = metin;
+  t.setAttribute("readonly", "");
+  t.style.cssText = "position:fixed;top:0;left:0;opacity:0;";
+  document.body.appendChild(t);
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+  t.remove();
+  return ok;
+}
+function _kopyaKutusu(metin) {
+  const eski = document.getElementById("kopya-kutu");
+  if (eski) eski.remove();
+  const d = document.createElement("div");
+  d.id = "kopya-kutu";
+  d.style.cssText = "position:fixed;left:50%;top:20%;transform:translateX(-50%);z-index:9999;background:#fff;border:1px solid #111;"
+    + "padding:14px 16px;max-width:92vw;box-shadow:0 6px 24px rgba(0,0,0,.18);font:13px 'Geist Mono',monospace;";
+  d.innerHTML = `<div style="margin-bottom:8px">Otomatik kopyalanamadı: Ctrl+C ile kopyalayın</div>`
+    + `<input readonly style="width:min(560px,86vw);font:inherit;padding:6px" value="${E(metin)}">`
+    + `<div style="margin-top:8px;text-align:right"><button type="button">Kapat</button></div>`;
+  document.body.appendChild(d);
+  const i = d.querySelector("input");
+  i.focus();
+  i.select();
+  d.querySelector("button").onclick = () => d.remove();
+}
+function kopyala(metin) {
+  const bitti = () => tost("Adres kopyalandı");
+  const eski = () => { if (_kopyalaEski(metin)) bitti(); else _kopyaKutusu(metin); };
+  const tarayici = () => {
+    if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(metin).then(bitti, eski);
+    else eski();
+  };
+  API.gonder("/api/pano", { metin }).then((j) => (j && j.ok ? bitti() : tarayici()), tarayici);
+}
 document.addEventListener("click", (e) => {
   const k = e.target.closest("[data-kopya]");
-  if (k) { navigator.clipboard.writeText(k.dataset.kopya).then(() => tost("Adres kopyalandı")); }
+  if (k) kopyala(k.dataset.kopya);
 });
 // kasa grafiği (canvas): YÜZDE cinsinden, taban (yatırılan) = %0 · yumuşak çizgi + saydam dolgu, ızgara ve yüzde
 // etiketleri, sıfır çizgisi kesikli, zaman işaretleri (saat → gün → ay); seri sütun başına toplanır (aylar sonra da okunur)

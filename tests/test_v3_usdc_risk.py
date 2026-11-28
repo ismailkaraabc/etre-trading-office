@@ -256,8 +256,9 @@ async def risk_masa():
 
 def kaynak_denetimi():
     mo = (KOK / "etre2" / "motor.py").read_text(encoding="utf-8")
-    i, j = mo.index("await self.spot_masa.sinyal(s, t, ilk)"), mo.index("await self.spot_lab.sinyal(s, t, ilk)")
-    ok(i < j, "spot: önce ana masa, sonra lab")
+    # 23 Kas: alımda lab masayla eşzamanlı görev olarak başlar (masa lab'ı BEKLEMEZ); satışta / masa yoksa lab masadan sonra
+    i, j = mo.index("await self.spot_masa.sinyal(s, t, ilk)"), mo.index("if lab_gorev is None:")
+    ok(i < j and 'self.gorev.baslat(_lab(), "spot_lab_sinyal")' in mo, "spot: masa lab'ı beklemez (alımda eşzamanlı, yoksa masadan sonra)")
     i, j = mo.index("await self.kal_masa.olay(e, t, sid)"), mo.index("await self.kal_lab.olay(e, t, sid)")
     ok(i < j, "kaldıraç: önce ana masa, sonra lab")
     km = (KOK / "etre2" / "kaldirac" / "masa.py").read_text(encoding="utf-8")

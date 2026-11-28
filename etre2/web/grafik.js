@@ -189,7 +189,9 @@ const TG = (() => {
       g.font = `11px ${c.num}`; g.textBaseline = "middle"; g.textAlign = "left";
       for (let v = Math.ceil(mn / adim) * adim; v <= mx; v += adim) {
         const y = Math.round(Y(v)) + 0.5; g.strokeStyle = c.ln; g.beginPath(); g.moveTo(P.l, y); g.lineTo(w - P.r, y); g.stroke();
-        g.fillStyle = c.tx3; g.fillText(fmt(v), w - P.r + 8, y);
+        // 28 Kas: işlem grafiğinde sağ eksen girişe göre % (ham fiyat ipucunda); kaldıraç short'ta işaret ters
+        const yz = ayar.yuzde && ayar.giris ? (v / ayar.giris - 1) * 100 * (ayar.yon || 1) : null;
+        g.fillStyle = c.tx3; g.fillText(yz == null ? fmt(v) : `${yz > 0.005 ? "+" : yz < -0.005 ? "−" : ""}%${trS(Math.abs(yz), Math.abs(yz) < 10 ? 1 : 0)}`, w - P.r + 8, y);
       }
       const xn = Math.max(2, Math.floor((w - P.l - P.r) / 110)); g.textAlign = "center"; g.textBaseline = "top";
       for (let i = 0; i <= xn; i++) { const t = t0 + (t1 - t0) * i / xn; g.fillStyle = c.tx3; g.fillText(zamanEt(t, t1 - t0), Math.min(Math.max(X(t), 30), w - P.r - 24), h - P.b + 7); }
@@ -198,7 +200,7 @@ const TG = (() => {
         const y = Math.round(Y(s.fiyat)) + 0.5; if (y < P.t || y > h - P.b) continue;
         g.strokeStyle = s.renk; g.globalAlpha = 0.75; g.setLineDash(s.kesik ? [4, 4] : []); g.beginPath(); g.moveTo(P.l, y); g.lineTo(w - P.r, y); g.stroke();
         g.setLineDash([]); g.globalAlpha = 1; g.fillStyle = s.renk; g.font = `600 10px ${c.ui}`; g.textAlign = "right"; g.textBaseline = "bottom";
-        g.fillText(s.et, w - P.r - 4, y - 2);
+        if (!(ayar.yuzde && s.fiyat === ayar.giris)) g.fillText(s.et, w - P.r - 4, y - 2);   // giriş zaten işaretle etiketli
       }
       // mumlar (çok sıksa çizgi)
       const bw = (w - P.l - P.r) / mumlar.length;
@@ -206,9 +208,25 @@ const TG = (() => {
         // 9 Kas: spot dakika mumlarında açılış bayat okunabiliyor -> kapanış çizgisi + yüksek/düşük bandı
         g.beginPath(); mumlar.forEach((m, i) => (i ? g.lineTo(X(m.ts), Y(m.h)) : g.moveTo(X(m.ts), Y(m.h))));
         for (let i = mumlar.length - 1; i >= 0; i--) g.lineTo(X(mumlar[i].ts), Y(mumlar[i].l));
-        g.closePath(); g.fillStyle = hex2rgba(c.tx2, 0.10); g.fill();
-        g.beginPath(); mumlar.forEach((m, i) => (i ? g.lineTo(X(m.ts), Y(m.c)) : g.moveTo(X(m.ts), Y(m.c))));
-        g.strokeStyle = c.tx; g.lineWidth = 1.4; g.lineJoin = "round"; g.stroke();
+        g.closePath(); g.fillStyle = hex2rgba(c.tx2, ayar.giris ? 0.05 : 0.10); g.fill();
+        const yol = () => { g.beginPath(); mumlar.forEach((m, i) => (i ? g.lineTo(X(m.ts), Y(m.c)) : g.moveTo(X(m.ts), Y(m.c)))); };
+        if (ayar.giris && ayar.yuzde) {
+          // girişin kârlı tarafı yeşil, zararlı tarafı kırmızı: çizgi ve girişe kadar hafif dolgu (short'ta yön ters)
+          const gy = Math.min(Math.max(Y(ayar.giris), P.t), h - P.b), x0 = X(mumlar[0].ts), x1 = X(mumlar[mumlar.length - 1].ts);
+          const ust = (ayar.yon || 1) > 0 ? c.pos : c.neg, alt = (ayar.yon || 1) > 0 ? c.neg : c.pos;
+          for (const [y0, y1, renk] of [[P.t, gy, ust], [gy, h - P.b, alt]]) {
+            g.save(); g.beginPath(); g.rect(P.l, y0, w - P.l - P.r, Math.max(0, y1 - y0)); g.clip();
+            yol(); g.lineTo(x1, gy); g.lineTo(x0, gy); g.closePath(); g.fillStyle = hex2rgba(renk, 0.09); g.fill();
+            yol(); g.strokeStyle = renk; g.lineWidth = 1.6; g.lineJoin = "round"; g.stroke(); g.restore();
+          }
+          const son = mumlar[mumlar.length - 1], sy = (son.c / ayar.giris - 1) * 100 * (ayar.yon || 1), rk2 = sy >= 0 ? c.pos : c.neg;
+          g.fillStyle = rk2; g.beginPath(); g.arc(x1, Y(son.c), 3.5, 0, 7); g.fill();
+          // güncel % sağ eksen boşluğunda, renkli kutu içinde (eksen yazılarının üstüne)
+          const et2 = `${sy >= 0 ? "+" : "−"}%${trS(Math.abs(sy), Math.abs(sy) < 100 ? 1 : 0)}`;
+          g.font = `600 11px ${c.num}`; g.textAlign = "left"; g.textBaseline = "middle";
+          const ew = g.measureText(et2).width + 10, ey = Math.min(Math.max(Y(son.c), P.t + 8), h - P.b - 8);
+          g.fillStyle = rk2; g.fillRect(w - P.r + 4, ey - 8, ew, 16); g.fillStyle = "#fff"; g.fillText(et2, w - P.r + 9, ey + 0.5);
+        } else { yol(); g.strokeStyle = c.tx; g.lineWidth = 1.4; g.lineJoin = "round"; g.stroke(); }
       } else {
         for (const m of mumlar) {
           const x = X(m.ts), up = m.c >= m.o; g.strokeStyle = g.fillStyle = up ? c.pos : c.neg; g.globalAlpha = 0.85;
@@ -224,7 +242,10 @@ const TG = (() => {
         const [rk, sembol] = stil[i.tur] || [c.tx, "●"]; const x = X(i.ts), y = Y(i.fiyat);
         g.strokeStyle = rk; g.globalAlpha = 0.35; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x, P.t); g.lineTo(x, h - P.b); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
         g.fillStyle = rk; g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fill(); g.strokeStyle = c.bg; g.lineWidth = 1.5; g.stroke();
-        g.font = `600 10px ${c.ui}`; g.textAlign = "center"; g.textBaseline = "bottom"; g.fillText(i.et || stil[i.tur]?.[2] || "", x, y - 8);
+        // 28 Kas: trader ve giriş işaretleri çoğu kez aynı noktada -> trader etiketi ALTA, diğerleri üste; kenarda taşmasın
+        const altta = i.tur === "sinyal";
+        g.font = `600 10px ${c.ui}`; g.textAlign = x < P.l + 24 ? "left" : "center"; g.textBaseline = altta ? "top" : "bottom";
+        g.fillText(i.et || stil[i.tur]?.[2] || "", x < P.l + 24 ? x + 7 : x, altta ? y + 8 : y - 8);
       }
       const cv = kap.querySelector("canvas");
       cv.onmousemove = (e) => {

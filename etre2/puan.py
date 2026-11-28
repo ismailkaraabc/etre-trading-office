@@ -121,9 +121,17 @@ def yuzdelik(degerler: dict[int, float | None], dusuk_iyi: bool = False) -> dict
     var = sorted((v, k) for k, v in degerler.items() if v is not None)
     out = {k: 35.0 for k in degerler}
     n = len(var)
-    for i, (v, k) in enumerate(var):
-        p = 100.0 * (i + 0.5) / n if n else 50.0
-        out[k] = 100.0 - p if dusuk_iyi else p
+    # 23 Kas (Neon denetimi, doğrulandı): eşit değerler trader_id sırasıyla diziliyordu (yeni eklenen trader aynı değerle daha
+    # yüksek sıra alıyordu). Eşit değerler ORTALAMA sırayı paylaşır.
+    i = 0
+    while i < n:
+        j = i
+        while j + 1 < n and var[j + 1][0] == var[i][0]:
+            j += 1
+        p = 100.0 * ((i + j) / 2 + 0.5) / n
+        for q in range(i, j + 1):
+            out[var[q][1]] = 100.0 - p if dusuk_iyi else p
+        i = j + 1
     return out
 
 

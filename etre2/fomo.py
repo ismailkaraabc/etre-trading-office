@@ -22,10 +22,23 @@ GECIKMELI = VERI / "fomo_gecikmeli.json"          # ücretsiz plan anahtarları:
 
 
 class FomoApi:
+    # 27 Kas: kredi bilgisi yalnız istek yanıtından öğreniliyor, bütün tüketiciler de "kredi < eşik ise istek atma" diyordu ->
+    # kredi bir kez 0 görülünce (402) yenilense bile motor yeniden başlayana dek HİÇBİR istek atılmıyor, liderlik keşfi /
+    # geçmiş puanı / cüzdan çözme sessizce ölü kalıyordu. Artık bilgi KREDI_TAZE_SN'den eskiyse "bilinmiyor" sayılır
+    # (tek deneme isteği gider; kredi yoksa 402 döner, harcama olmaz).
+    KREDI_TAZE_SN = 6 * 3600
+
     def __init__(self, ayar):
         self.ayar = ayar
         self.c = httpx.AsyncClient(timeout=45)
         self._kredi: dict[str, int] = {}          # anahtar -> son bilinen kalan kredi
+        self._kredi_ts: dict[str, float] = {}     # anahtar -> o bilginin zamanı
+        self.tukendi_ts = 0.0                     # bütün anahtarlar son kez ne zaman 401/402 döndü
+        self._tukendi_uyari_ts = 0.0
+
+    def _kredi_yaz(self, k: str, v: int):
+        self._kredi[k] = v
+        self._kredi_ts[k] = time.time()
 
     def anahtarlar(self) -> list[str]:
         ana = self.ayar.get("anahtar.fomo_api_key") or ""
@@ -37,7 +50,8 @@ class FomoApi:
         """Anahtarların en yüksek kalan kredisi (keşif eşikleri buna bakar). Kredisi henüz bilinmeyen anahtar varsa
         None (eşik engellemez; ilk istek o anahtarla gider ve kredisi öğrenilir)."""
         ks = self.anahtarlar()
-        if any(k not in self._kredi for k in ks):
+        now = time.time()
+        if any(k not in self._kredi or now - self._kredi_ts.get(k, 0.0) > self.KREDI_TAZE_SN for k in ks):
             return None
         v = [self._kredi[k] for k in ks]
         return max(v) if v else None
@@ -53,25 +67,38 @@ class FomoApi:
         ks = self.anahtarlar()
         if not ks:
             raise RuntimeError("fomoapi anahtarı yok")
-        ks.sort(key=lambda k: -self._kredi.get(k, 10 ** 9))     # bilinmeyen önce (kredisi öğrenilsin), sonra en çok kalan
+        # bilinmeyen / bilgisi BAYAT anahtar önce (kredisi öğrenilsin), sonra en çok kalan. 28 Kas (bağımsız denetim): bayat anahtar
+        # sıralamada eski değeriyle duruyordu -> istek hep en dolu anahtara gidiyor, öteki hiç tazelenmiyor, `kredi` kalıcı None olup
+        # bütün kredi eşikleri devre dışı kalıyordu.
+        now = time.time()
+        ks.sort(key=lambda k: -(10 ** 9 if (k not in self._kredi or now - self._kredi_ts.get(k, 0.0) > self.KREDI_TAZE_SN)
+                                else self._kredi[k]))
         son = None
         for k in ks:
             for i in range(3):
                 r = await self.c.get(f"{API}{yol}", params=p or None, headers={"Authorization": f"Bearer {k}"})
                 kalan = r.headers.get("x-credits-remaining")
                 if kalan and kalan.isdigit():
-                    self._kredi[k] = int(kalan)
+                    self._kredi_yaz(k, int(kalan))
                 if r.status_code == 503 and i < 2:
                     await asyncio.sleep(3 * (i + 1))
                     continue
                 break
             if r.status_code in (401, 402, 403, 429):
                 if r.status_code in (401, 402):
-                    self._kredi[k] = 0
+                    self._kredi_yaz(k, 0)
                 son = r
                 continue                                   # bu anahtar tükendi/geçersiz: sıradakine
             r.raise_for_status()
             return r.json()
+        if son.status_code in (401, 402):
+            now = time.time()
+            self.tukendi_ts = now
+            if now - self._tukendi_uyari_ts >= self.KREDI_TAZE_SN:
+                self._tukendi_uyari_ts = now
+                log.warning("FOMO API: %d anahtarın hepsi %s döndü (kredi bitti / anahtar geçersiz) — liderlik keşfi, geçmiş puanı "
+                            "ve cüzdan çözme çalışmıyor; %d saat sonra yeniden denenecek", len(ks), son.status_code,
+                            self.KREDI_TAZE_SN // 3600)
         son.raise_for_status()
 
     async def liderlik(self, pencere: str = "7d", n: int = 150) -> list[dict]:
@@ -133,14 +160,22 @@ class FomoAkis:
             try:
                 async with websockets.connect(f"{WS}?key={k}", ping_interval=20, ping_timeout=30, max_size=None) as ws:
                     self.bagli, bekle = True, 1
+                    son_gecerli = time.time()
                     while True:
-                        # 24 Eki: bağlantı açık ama alarm gelmiyorsa (sunucu tarafı takılma) sessizce beklenmez:
-                        # tüm FOMO kullanıcılarının akışında SESSIZ_SN boyunca hiç mesaj yoksa yeniden bağlanılır
-                        try:
-                            ham = await asyncio.wait_for(ws.recv(), timeout=self.SESSIZ_SN)
-                        except asyncio.TimeoutError:
+                        # 24 Eki: bağlantı açık ama alarm gelmiyorsa (sunucu tarafı takılma) sessizce beklenmez.
+                        # 15 Kas: ölçüt "hiç mesaj yok" değil "GEÇERLİ Solana alım/satım alarmı yok": sunucu başka zincir /
+                        # başka tür mesaj göndermeyi sürdürünce zamanlayıcı sıfırlanıyor, Solana alarmları 20+ dk kesik kalıyordu
+                        # (20:02–20:20; kalite uyarısı fomo_sessiz). Normal hız ~1 alarm/dk.
+                        kalan = self.SESSIZ_SN - (time.time() - son_gecerli)
+                        ham = None
+                        if kalan > 0:
+                            try:
+                                ham = await asyncio.wait_for(ws.recv(), timeout=kalan)
+                            except asyncio.TimeoutError:
+                                ham = None
+                        if ham is None:
                             self.sessiz += 1
-                            log.warning("FOMO akışı %d sn sessiz, yeniden bağlanılıyor", self.SESSIZ_SN)
+                            log.warning("FOMO akışı %d sn'dir Solana alarmı göndermiyor, yeniden bağlanılıyor", self.SESSIZ_SN)
                             break
                         try:
                             a = json.loads(ham)
@@ -160,7 +195,7 @@ class FomoAkis:
                         if str(a.get("chain")).lower() != "solana" or not a.get("tokenAddress"):
                             continue
                         self.alarm += 1
-                        self.son_alarm = time.time()
+                        self.son_alarm = son_gecerli = time.time()
                         try:
                             await self.cb(a)
                         except Exception:  # noqa: BLE001

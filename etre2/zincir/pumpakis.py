@@ -91,6 +91,10 @@ class PumpAkis:
         self._bagli: dict[str, bool] = {}
         self._imza: OrderedDict = OrderedDict()             # imza -> 1 (yedekli bağlantıdan gelen kopya atılır)
         self._ham_akis: dict[str, deque] = {}               # akış adı -> alınış − zincir zamanı (sn)
+        # 24 Kas (dış göz / Gemini, doğrulandı): geride kalan bacağın mesajları imza tekilleştirmesinde atıldığı için gecikmesi hiç
+        # ölçülmüyordu (ölçüm yalnız İLK gelen mesajdan) -> bacak hiç yenilenmiyordu. Göreli gecikme: aynı imzayı ilk getiren bacağa
+        # göre kaç sn geç (ilk gelen 0).
+        self._goreli: dict[str, deque] = {}
         self._son_med: dict[str, tuple] = {}                # 27 Eki: akış adı -> (son ham gecikme medyanı, ts)
         self._son_yenile: dict[str, float] = {}             # 3 Kas: akış adı -> son yenileme ts
         self._kilit: dict[str, asyncio.Lock] = {}          # cüzdan başı sıra (alım satıştan önce işlenir)
@@ -185,6 +189,7 @@ class PumpAkis:
                     self._bagli[ad] = True
                     self.bagli = True
                     self._ham_akis[ad] = deque(maxlen=30)       # yeni bağlantının ölçümü sıfırdan
+                    self._goreli[ad] = deque(maxlen=60)
                     son_kontrol = time.time()
                     async for m in ws:
                         self.son_mesaj = time.time()
@@ -193,8 +198,9 @@ class PumpAkis:
                             son_kontrol = self.son_mesaj
                             if self.son_mesaj - acilis >= 20 and self._geride(ad):
                                 self.say[f"yenileme_{ad}"] = self.say.get(f"yenileme_{ad}", 0) + 1
-                                log.info("pump akış (%s) geride (ham gecikme medyan %.0f sn): bağlantı yenileniyor",
-                                         ad, sorted(self._ham_akis[ad])[len(self._ham_akis[ad]) // 2])
+                                hd, gd = sorted(self._ham_akis.get(ad) or [0.0]), sorted(self._goreli.get(ad) or [0.0])
+                                log.info("pump akış (%s) geride (ham gecikme medyan %.0f sn, eşine göre %.1f sn): bağlantı yenileniyor",
+                                         ad, hd[len(hd) // 2], gd[len(gd) // 2])
                                 break
             except asyncio.CancelledError:
                 raise
@@ -216,6 +222,13 @@ class PumpAkis:
         """27 Eki: göreli — bacak hem mutlak eşiği (yenile_sn) aşmalı hem de en iyi diğer bacaktan GERIDE_FARK_SN geride
         olmalı. Ücretsiz RPC'de dört bacak da 15-18 sn gerideydi; mutlak kural her bacağı dakikada bir koparıyordu (saatte
         200-550 yenileme, 25 Eki'den beri) ve yenileme anlarında olay kaçıyordu. Takılan tek bacak yine yakalanır."""
+        now = time.time()
+        gr = self._goreli.get(ad)
+        if gr and len(gr) >= 30:                   # 24 Kas: aynı işlemi eşinden sürekli geç getiren bacak (medyan göreli gecikme)
+            if (sorted(gr)[len(gr) // 2] > float(self.ayar("geride_fark_sn", self.GERIDE_FARK_SN))
+                    and now - self._son_yenile.get(ad, 0) >= float(self.ayar("yenile_ara_sn", self.YENILE_ARA_SN))):
+                self._son_yenile[ad] = now
+                return True
         d = self._ham_akis.get(ad)
         if not d or len(d) < 20:
             return False
@@ -249,10 +262,15 @@ class PumpAkis:
         i = m.find('"signature":"')
         if i > 0:
             imza = m[i + 13:i + 101].split('"', 1)[0]
-            if imza in self._imza:
+            ilk = self._imza.get(imza)
+            aile = ad.rstrip("0123456789")
+            if ilk is not None:
                 self.say["cift"] = self.say.get("cift", 0) + 1
+                if ilk[1] == aile:                # yalnız aynı aboneliğin eşi (pump1 <-> pump2): fomo / amm ile kıyas anlamsız
+                    self._goreli.setdefault(ad, deque(maxlen=60)).append(time.time() - ilk[0])
                 return
-            self._imza[imza] = 1
+            self._imza[imza] = (time.time(), aile)
+            self._goreli.setdefault(ad, deque(maxlen=60)).append(0.0)
             if len(self._imza) > self.IMZA_BELLEK:
                 self._imza.popitem(last=False)
         try:
@@ -302,6 +320,7 @@ class PumpAkis:
         if self.m.kayit.cuzdanla(w) is None:
             if o["tur"] == "pump" and self.ayar("kesif", True):
                 self._kesif(o)
+            self._kontrol_aday(o)                          # 14 Kas: listemizde olmayan büyük alıcı -> kontrol grubu ölçümü
             return
         g = getattr(self.m, "gorev", None)
         coro = self._sirali(w, o, imza)
@@ -378,6 +397,72 @@ class PumpAkis:
                               "fiyat_usd": (usd / miktar) if usd and miktar else None,
                               "ts": float(o["ts"] or time.time()), "kaynak": "zincir-pump", "imza": imza,
                               "oran": oran, "kalan": kalan})
+
+    # ------------------------------------------------------------------ kontrol grubu (14 Kas, v3)
+    def _kontrol_aday(self, o: dict):
+        """Listemizde olmayan cüzdanın kural büyüklüğündeki ALIMI: saatlik sınır içindeyse lab'da kontrol gölgesi açılır.
+        Eşzamanlı ve ucuz ön süzgeç (akışta saniyede yüzlerce olay var); ağ gerektiren kısım ayrı görevde."""
+        if not o.get("alim") or not self.ayar("kontrol", True) or not getattr(self.m, "spot_lab", None):
+            return
+        try:
+            su = float(self.m.fiyat.sol_usd_hizli() or 0)
+            esik = float(self.m.ayar.get("spot.kopya_min_usd") or 3000)
+        except Exception:  # noqa: BLE001
+            return
+        usd = o["lamport"] / 1e9 * su
+        if not su or usd < esik:
+            return
+        a = self._aday.get(o["user"])
+        if a and a.get("bot"):                               # keşfin bot saydığı cüzdan kontrol grubuna girmez
+            return
+        now = time.time()
+        if not hasattr(self, "_kontrol_ts"):
+            self._kontrol_ts, self._kontrol_mint = deque(), {}
+        while self._kontrol_ts and now - self._kontrol_ts[0] > 3600:
+            self._kontrol_ts.popleft()
+        if len(self._kontrol_ts) >= int(self.ayar("kontrol_saatlik", 8)):
+            self.say["kontrol_sinir"] = self.say.get("kontrol_sinir", 0) + 1
+            return
+        self._kontrol_ts.append(now)                         # yer ayrılır; gölge açılamazsa _kontrol geri bırakır
+        g = getattr(self.m, "gorev", None)
+        coro = self._kontrol(o, usd, now)
+        if g is not None:
+            g.baslat(coro, "pump_kontrol")
+        else:
+            asyncio.ensure_future(coro)
+
+    async def _kontrol(self, o: dict, usd: float, yer: float):
+        acildi = False
+        try:
+            if o["tur"] == "amm":
+                hv = await self._havuz_bilgi(o["pool"])
+                if not hv:
+                    return
+                mint, ondalik = hv
+                miktar = o["token"] / 10 ** ondalik
+            else:
+                mint, miktar = o["mint"], o["token"] / 1e6
+            now = time.time()
+            if now - self._kontrol_mint.get(mint, 0) < float(self.ayar("kontrol_token_dk", 120)) * 60:
+                return
+            if not miktar:
+                return
+            acildi = bool(await self.m.spot_lab.kontrol_ac(mint, usd, usd / miktar, float(o.get("ts") or now), o["user"]))
+            if acildi:
+                self._kontrol_mint[mint] = now
+                self.say["kontrol"] = self.say.get("kontrol", 0) + 1
+                if len(self._kontrol_mint) > 5000:
+                    self._kontrol_mint = {k: v for k, v in self._kontrol_mint.items() if now - v < 86400}
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            log.exception("kontrol grubu gölgesi")
+        finally:
+            if not acildi:
+                try:
+                    self._kontrol_ts.remove(yer)             # açılmadı: saatlik yer geri bırakılır
+                except ValueError:
+                    pass
 
     def _gurultulu(self, w: str) -> bool:
         now = time.time()

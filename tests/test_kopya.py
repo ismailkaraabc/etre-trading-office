@@ -38,7 +38,7 @@ lab._kopya_bekleyen[1] = {"bizim": 1.04, "kx": 0.04, "kn": None}
 lab._kopya_birlestir(p, dj)
 ok("kopya" in dj["kollar"] and abs(dj["jx"] - 1 / 1.04) < 1e-12, "bant içi teklif: kol eklendi, jx doğru")
 ok(abs(LAB._kx(dj, "kopya", 1.04) - 1.0) < 1e-12 and LAB._kx(dj, "ana", 1.04) == 1.04, "kopya x kendi girişine göre")
-ok(1 not in lab._kopya_bekleyen, "bekleyen temizlendi")
+ok(1 in lab._kopya_bekleyen, "28 Kas: bekleyen kayıt satır yazılana dek durur (_kaydet sonunda silinir)")
 
 # bant dışı: kol yok, neden yazılır
 p2 = {"id": 2, "giris_fiyat": 1.0}

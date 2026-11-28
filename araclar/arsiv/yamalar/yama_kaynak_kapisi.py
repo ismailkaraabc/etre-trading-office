@@ -32,7 +32,7 @@ y = """        eksik = [a for a in isler if not (ONBELLEK / "S2hd" / f"{anahtar(
 assert s.count(e) == 1, "havuz bloğu"
 s = s.replace(e, y)
 e2 = "def uret_hd(p: dict, hedef: Path, kaydet, yaz, paralel: bool = False) -> dict:"
-y2 = r'''_KAYNAK_YOL = os.environ.get("ETRE_KAYNAK_YOL", "")   # isteğe bağlı dış kaynak kapısı modülü; boşsa kapalı
+y2 = r'''_KAYNAK_YOL = r"C:\Users\Ismail-Personal\Desktop\youtube-classic\1-Programlar\_cekirdek"
 
 
 def _kaynak_kapisi():

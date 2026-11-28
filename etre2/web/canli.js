@@ -7,13 +7,13 @@ const cikisTr = (n) => CIKIS_TR[n] || (/^kar_(\d+)x$/.test(n || "") ? `${n.slice
 const nedenSinif = (n) => (/stop|likidasyon/.test(n || "") ? "nd-eksi" : /^kar_|sureli_kar|zirve|ana_para/.test(n || "") ? "nd-arti" : "nd");
 const ATLA_TR = {
   bant_ust: "fiyat trader'ın %1'den fazla üstünde", bant_alt: "fiyat trader'ın %2'den fazla altında",
-  bant_bilinmiyor: "trader fiyatı bilinmiyor", gec_sinyal: "sinyal geç geldi", toz_alim: "trader alımı çok küçük", kalabalik: "kalabalık token (çok trader aldı)",
+  bant_bilinmiyor: "trader fiyatı bilinmiyor", gec_sinyal: "sinyal geç geldi", pump_kaynak: "pump akışı kaynaklı alım (kopyalanmıyor)", pilot_dolu: "genç havuz pilotu: açık pozisyon sınırı dolu", pilot_bitti: "genç havuz pilotu bitti", toz_alim: "trader alımı çok küçük", kalabalik: "kalabalık token (çok trader aldı)", kalabalik_24sa: "kalabalık token (24 saatte çok trader aldı)", genc_havuz: "havuz 7 günden genç", yuksek_likidite: "likidite üst sınırın üstünde",
   tekrar_giris: "bu tokendan yeni çıkıldı", patlama_freni: "trader'a fren (çok hızlı alım)", trader_arada: "trader molada",
-  nakit_yok: "serbest nakit yok", maruziyet: "kasa tavanı dolu", deneme_tavani: "deneme tavanı dolu", trader_tavani: "trader payı dolu", marj_tavani: "kaldıraç teminat tavanı dolu", trader_poz_siniri: "trader'ın açık pozisyon sınırı", teklif_yok: "teklif alınamadı", fiyat_etkisi: "havuz sığ", riskli_token: "riskli token (rug koruması)", satilamaz: "geri satılamıyor", kural_buyuk: "kural: 3000$+ alım", kural_oran: "kural: alım havuzun %10+'ı", kural_bant: "kural: ek alım bandı",
+  nakit_yok: "serbest nakit yok", maruziyet: "kasa tavanı dolu", deneme_tavani: "deneme tavanı dolu", trader_tavani: "trader payı dolu", boy_sisme: "en küçük emir hedef boyun çok üstünde", marj_tavani: "kaldıraç teminat tavanı dolu", trader_poz_siniri: "trader'ın açık pozisyon sınırı", teklif_yok: "teklif alınamadı", fiyat_etkisi: "havuz sığ", riskli_token: "riskli token (rug koruması)", satilamaz: "geri satılamıyor", kural_buyuk: "kural: 3000$+ alım", kural_oran: "kural: alım havuzun %10+'ı", kural_bant: "kural: ek alım bandı",
   dondurulabilir: "dondurulabilir token", vergili_token: "vergili token", durduruldu: "girişler durduruldu",
   yogun_arz: "aşırı yoğun arz (tek cüzdanda yüksek pay)",
   token_okunamadi: "token okunamadı", fiyat_yok: "fiyat yok",
-  dusuk_puan: "trader puanı düşük", dusen_trend: "token 12 saattir düşüyor", taze_degil: "tokende yakın zamanda büyük alım var",
+  dusuk_puan: "trader puanı düşük", dusen_trend: "token 12 saattir düşüyor", yukselen_trend: "token 12 saatte fırlamış", taze_degil: "tokende yakın zamanda büyük alım var",
   ilk_alim_degil: "trader'ın ilk alımı değil", acik_var: "bu tokende açık işlem var", kucuk_alim: "alım kural eşiğinin altında",
   dusuk_likidite: "likidite kural eşiğinin altında", secim_siniri: "seçimli kopya dolu", net_siniri: "long/short dengesi sınırı",
   asiri_fonlama: "fonlama oranı aşırı", ters_yon_acik: "aynı coinde ters yönde işlem açık",

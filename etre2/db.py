@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import re
 import sqlite3
 import threading
@@ -92,6 +93,9 @@ CREATE TABLE IF NOT EXISTS kasa_hareket (id INTEGER PRIMARY KEY AUTOINCREMENT, t
 CREATE TABLE IF NOT EXISTS kasa_seri (ts REAL, taraf TEXT, mod TEXT, deger REAL, deger_usd REAL, nakit REAL,
   acik REAL, sol_usd REAL);
 CREATE INDEX IF NOT EXISTS ix_kseri ON kasa_seri(taraf, ts);
+CREATE TABLE IF NOT EXISTS korunma_lab (ts REAL, mod TEXT, net_usd REAL, poz_usd REAL, btc REAL, kz_usd REAL,
+  ucret_usd REAL, fnd_usd REAL, islem INTEGER);
+CREATE INDEX IF NOT EXISTS ix_korunma_lab ON korunma_lab(ts);
 CREATE TABLE IF NOT EXISTS cekim (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, taraf TEXT, istenen_sol REAL,
   gonderilen_sol REAL DEFAULT 0, hedef TEXT, durum TEXT DEFAULT 'bekliyor', son_ts REAL, imzalar TEXT DEFAULT '[]',
   notlar TEXT, mod TEXT);
@@ -106,6 +110,8 @@ CREATE TABLE IF NOT EXISTS olay (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, 
   metin TEXT, veri TEXT, onem INTEGER DEFAULT 1, tg INTEGER DEFAULT 0);
 CREATE INDEX IF NOT EXISTS ix_olay ON olay(ts);
 CREATE INDEX IF NOT EXISTS ix_olay_tg ON olay(tg, ts);
+-- 19 Kas (dış inceleme): Telegram sorgusu (tg=0 AND tur IN (...) AND id>?) 23 bin gönderilmeyen kadro olayını tarıyordu (0,5–1,2 sn)
+CREATE INDEX IF NOT EXISTS ix_olay_tg_tur ON olay(tg, tur, id);
 
 CREATE TABLE IF NOT EXISTS ajan_not (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, ajan TEXT, tur TEXT, metin TEXT,
   veri TEXT, onem INTEGER DEFAULT 1);
@@ -180,6 +186,13 @@ class DB:
         self.yazma_hata = 0
         self.sizinti = 0
         self._sizinti_log = 0.0
+        # 14 Kas (v3): arka plan yazıcısı. Toplu, sonucu beklenmeyen yazımlar (HL dolum arşivi, dakika mumları) olay döngüsünü
+        # 0,5–1 sn kilitliyordu (yazma kilidi beklemesi + yüzlerce satır). arka_yazim açıkken xmany_arka bunları tek bir iş
+        # parçacığına sıraya koyar (kendi bağlantısı, sıra korunur). Kapalıyken (varsayılan; testler) eşzamanlı yazar.
+        self.arka_yazim = False
+        self._arka_q: queue.Queue = queue.Queue()
+        self._arka_t: threading.Thread | None = None
+        self.arka_say = {"yazilan": 0, "hata": 0, "en_uzun_kuyruk": 0}
         self._kolonlar_guncelle()
 
     # --- bağlantı seçimi: ana iş parçacığı ana bağlantıyı, diğerleri kendi bağlantısını kullanır
@@ -325,6 +338,46 @@ class DB:
                 c = self.c
                 self._yaz(c, lambda: c.executemany(sql, rows))
 
+    def xmany_arka(self, sql: str, rows: list):
+        """Sonucu beklenmeyen toplu yazım. arka_yazim açıksa ve çağıran ana iş parçacığıysa (olay döngüsü) yazım arka plan
+        iş parçacığına bırakılır; değilse xmany gibi hemen yazar. Para yolu ve okunup hemen kullanılan yazımlar için DEĞİL."""
+        if not rows:
+            return
+        if not self.arka_yazim or threading.get_ident() != self._ana_tid:
+            return self.xmany(sql, rows)
+        if self._arka_t is None or not self._arka_t.is_alive():
+            self._arka_t = threading.Thread(target=self._arka_dongu, name=f"db-arka-{self.yol.stem}", daemon=True)
+            self._arka_t.start()
+        self._arka_q.put((sql, list(rows)))
+        self.arka_say["en_uzun_kuyruk"] = max(self.arka_say["en_uzun_kuyruk"], self._arka_q.qsize())
+
+    def _arka_dongu(self):
+        while True:
+            sql, rows = self._arka_q.get()
+            try:
+                for deneme in range(3):
+                    try:
+                        self.xmany(sql, rows)
+                        self.arka_say["yazilan"] += len(rows)
+                        break
+                    except sqlite3.OperationalError as e:      # yazma kilidi: kısa bekleyip yeniden (iş parçacığında, döngü dışı)
+                        if deneme == 2 or not any(k in str(e).lower() for k in ("locked", "busy")):
+                            raise
+                        log.info("arka plan yazımı bekliyor (%s): %s", self.yol.name, e)
+                        time.sleep(2.0)
+            except Exception:  # noqa: BLE001
+                self.arka_say["hata"] += 1
+                log.exception("arka plan yazımı başarısız (%d satır atıldı): %s", len(rows), " ".join(sql.split())[:90])
+            finally:
+                self._arka_q.task_done()
+
+    def arka_bosalt(self, sure: float = 15.0) -> bool:
+        """Sıradaki arka plan yazımlarının bitmesini bekler (kapanış, testler). Döner: sıra boşaldı mı."""
+        son = time.monotonic() + sure
+        while self._arka_q.unfinished_tasks and time.monotonic() < son:
+            time.sleep(0.02)
+        return not self._arka_q.unfinished_tasks
+
     def checkpoint(self) -> tuple | None:
         """3 Kas: WAL checkpoint, ana döngü dışında (iş parçacığı, kendi bağlantısı). PASSIVE: okuyucuları/yazıcıyı
         beklemez, kopyalayabildiği kadar kopyalar. WAL çok büyüdüyse uyarı (uzun okuyucu: yedek, büyük sorgu)."""
@@ -437,6 +490,8 @@ class DB:
         return hedef, kontrol
 
     def kapat(self):
+        if not self.arka_bosalt():
+            log.warning("kapanışta arka plan yazımları bitmedi (%s): %d iş kaldı", self.yol.name, self._arka_q.unfinished_tasks)
         try:
             self._ana.close()
         except sqlite3.Error:

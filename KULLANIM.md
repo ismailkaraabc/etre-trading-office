@@ -61,3 +61,6 @@ Komutlar (menüde ve `/yardim`'da): `/durum` `/gunluk` `/spot` `/kaldirac` `/kas
 `etre2\` kod · `etre2\web\` panel arayüzü · `veri\etre2.db` canlı veritabanı · `veri\arsiv.db` arşiv (v1'in
 tüm tabloları `v1_*`, `v1e_*`) · `veri\cuzdan\` şifreli anahtarlar (DPAPI) · `veri\kayit\` kayıtlar · `veri\raf\` gece rafı ·
 `araclar\` kontrol ve bakım araçları (`araclar\arsiv\` yalnız geçmiş).
+
+## Donanım notu (25 Eki)
+Bot, video render ve yükleme yapan iş istasyonunda çalışıyor; 25 Eki'de boş RAM 2 GB'a düştü ve 6 MB/sn yükleme akış gecikmesini artırdı. Motor süreci artık 'normal üstü' öncelikle çalışır, ama en sağlam çözüm botu kendi makinesine almak: eski bir dizüstü ya da ikinci el mini PC (tek seferlik maliyet, aylık ücret yok). Kurulum: klasörü kopyala, `kur.py`, settings.json ve `veri/` taşı, bu makinede `veri/motor_durdur.txt` ile motoru durdur. Aynı makinede kalınacaksa render işlerini bot saatlerinden ayır; `/api/saglik` -> kalite.ram_bos_mb ve pump.ham_akis değerleri yükü gösterir.

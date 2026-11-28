@@ -8,13 +8,15 @@ import logging
 import time
 
 from . import durum as DR
+from . import kurallar as KR
 from .kurallar import neden_tr
 from .trader import ad
 
 log = logging.getLogger("islem_detay")
 _HL_ONBELLEK: dict = {}
 KURAL_TR = {
-    "kural_buyuk": "büyük alım kuralı", "kural_bant": "ek alım bandı", "kural_oran": "alım/likidite oranı kuralı",
+    "kural_buyuk": "büyük alım kuralı", "genc_pilot": "genç havuz pilotu (küçük boy)", "kural_bant": "ek alım bandı", "kural_oran": "alım/likidite oranı kuralı",
+    "cep_kosucu": "koşucu cebi",
     None: "kural kaydı yok",
 }
 ISLEM_TR = {"alim": "alım", "satim": "satış", "acilis": "açılış", "ekleme": "ekleme", "azaltma": "azaltma", "kapanis": "kapanış"}
@@ -141,9 +143,28 @@ def islem_detay(m, pid: int) -> dict | None:
             gec = (p["acilis_ts"] - s["ts"]) if s.get("ts") else p.get("gecikme_sn")
             A.append(f"{tad}, {_para(s['usd'] or 0, 'USD')} tutarında {p['sembol'] or 'token'} aldı "
                      f"({'zincirden' if (s.get('kaynak') or '').startswith('zincir') else 'FOMO akışından'} yakalandı).")
-            A.append(f"Giriş nedeni: {KURAL_TR.get(s.get('karar_neden'), s.get('karar_neden'))} — "
-                     f"alım ≥ {m.ayar.get('spot.kopya_min_usd'):,.0f} $ ve likidite ≥ {m.ayar.get('spot.kopya_min_lik') / 1000:,.0f} bin $, "
-                     "trader'ın bu tokende 24 saatteki ilk alımı.".replace(",", "."))
+            # 28 Kas (kullanıcı: "3000 üstü alımdan aldı diyor ama 354 $'lık almış"): açıklama HER işlemde büyük alım kuralının
+            # koşullarını yazıyordu. Artık işlemin kendi kuralına göre (koşucu cebi / genç havuz pilotu / büyük alım).
+            kn = s.get("karar_neden")
+            oz = dj.get("oz") or {}
+            if kn == "cep_kosucu" or oz.get("cep") == "kosucu":
+                C = m.ayar["cep"]
+                A.append(f"Giriş nedeni: koşucu cebi — piyasa değeri {float(C['kosucu_mcap_alt']) / 1000:.0f}–{float(C['kosucu_mcap_ust']) / 1000:.0f} bin $"
+                         + (f" (girişte {_para(oz['mcap'], 'USD')})" if oz.get("mcap") else "")
+                         + f", trader puanı ≥ {float(C['kosucu_min_puan']):.0f}" + (f" (girişte {float(oz['puan']):.0f})" if oz.get("puan") is not None else "")
+                         + f", alım ≥ {float(C['kosucu_min_usd']):.0f} $; trader'ın bu tokende 24 saatteki ilk alımı. "
+                           "Büyük alım kuralı bu alımı elemişti (küçük alım / sığ ya da genç havuz / trend); cep küçük sabit boyla alır.")
+                Kk = KR.spot_kural_cep(KR.spot_kural(m.ayar), "kosucu")
+                A.append(f"Çıkış kuralı (koşucu): stop −%{Kk.stop * 100:.0f}, ana para {Kk.ana_x:g}x'te yarısı, kademe "
+                         f"{'·'.join(f'{x[0]:g}' for x in Kk.merdiven)}x"
+                         + (f", zirveden −%{Kk.zirve_dusus * 100:.0f} düşüşte kalan" if Kk.zirve_dusus > 0 else "")
+                         + "; süreli kâr yok; trader satınca aynı oranda.")
+            elif kn == "genc_pilot":
+                A.append("Giriş nedeni: genç havuz pilotu — havuz 24 saatten genç ve fiyat trader'ın alımından sonra kaçmış; çeyrek boy.")
+            else:
+                A.append(f"Giriş nedeni: {KURAL_TR.get(kn, kn)} — "
+                         f"alım ≥ {m.ayar.get('spot.kopya_min_usd'):,.0f} $ ve likidite ≥ {m.ayar.get('spot.kopya_min_lik') / 1000:,.0f} bin $, "
+                         "trader'ın bu tokende 24 saatteki ilk alımı.".replace(",", "."))
             if gec is not None:
                 A.append(f"Trader'dan {gec:.1f} sn sonra girdik; giriş fiyatı trader'ın fiyatına göre {_yuz(p.get('kayma_pct'))}.")
         if birim == "SOL":
@@ -165,7 +186,11 @@ def islem_detay(m, pid: int) -> dict | None:
         if dj.get("secim"):
             A.append(f"Seçimli kopya: trader son {m.ayar.get('kaldirac.secim_gun')} günde kapattığı işlemlerde ortalama "
                      f"> %{m.ayar.get('kaldirac.secim_min_ort') * 100:.1f} getirmiş; coin hacimde ilk {m.ayar.get('kaldirac.secim_coin_n')} altcoin içinde.")
-            A.append(f"Kural: {p['kaldirac']:.0f}x, teminat kasanın 1/{m.ayar.get('kaldirac.secim_maks_poz')}'i, stop yok; "
+            if dj.get("cep") == "bant":
+                A.append(f"Bant cebi: trader'ın ortalaması seçim eşiğinin hemen altında (%{float(m.ayar.get('kal_cep.bant_alt') or 0) * 100:g}–"
+                         f"%{m.ayar.get('kaldirac.secim_min_ort') * 100:g}); cebin dönem anahtarı açık olduğu için küçük sınırla kopyalandı.")
+            A.append(f"Kural: {p['kaldirac']:.0f}x, teminat {_para(p['maliyet'] or 0, 'USD')} (kasa × {float(m.ayar.get('kaldirac.secim_marj_oran') or 0.5):g} / "
+                     f"{m.ayar.get('kaldirac.secim_maks_poz')} × kanıt çarpanı), {'fiyat %' + format(float(m.ayar.get('kaldirac.secim_stop_fiyat_pct') or 0), 'g') + ' aleyhe gelince stop' if float(m.ayar.get('kaldirac.secim_stop_fiyat_pct') or 0) > 0 else 'stop yok'}; "
                      f"trader kapatınca ya da {m.ayar.get('kaldirac.secim_maks_saat'):.0f} saat dolunca çıkılır.")
         elif dj.get("trend"):
             A.append("Trend modu pozisyonu (7/14/30 gün yön çoğunluğu).")
@@ -188,7 +213,17 @@ def islem_detay(m, pid: int) -> dict | None:
                                  "durum": (t or {}).get("durum"), "puan": (t or {}).get("puan")},
         "sinyal": ({k: s.get(k) for k in ("ts", "alinan_ts", "usd", "fiyat_usd", "kaynak", "karar_neden")} | {"ekstra": sx}) if s else None,
         "islemler": islemler, "olaylar": olaylar, "mum": mum, "aciklama": A, "durum_json": dj,
+        # 28 Kas: işlemin kendi çıkış seviyeleri (koşucu cebinde ana para 2x) ve giriş kuralının okunur adı
+        "olcek": _olcek(m, dj) if spot else None,
+        "kural_tr": KURAL_TR.get((s or {}).get("karar_neden"), (s or {}).get("karar_neden")) if spot else
+                    ("bant cebi" if dj.get("cep") == "bant" else "seçimli kopya" if dj.get("secim") else None),
     }
+
+
+def _olcek(m, dj: dict) -> list:
+    """[stop katsayısı, ana para katsayısı] — pozisyonun cebine göre (panel grafiğindeki seviyeler)."""
+    K = KR.spot_kural_cep(KR.spot_kural(m.ayar), "kosucu" if (dj.get("oz") or {}).get("cep") == "kosucu" else None)
+    return [1 - K.stop, K.ana_x]
 
 
 def islem_defteri(m, gun: float = 14, limit: int = 400) -> list[dict]:
@@ -199,6 +234,9 @@ def islem_defteri(m, gun: float = 14, limit: int = 400) -> list[dict]:
     for p in m.db.q("SELECT * FROM pozisyon WHERE defter='ana' AND acilis_ts>=? ORDER BY acilis_ts DESC LIMIT ?", (bas, limit)):
         p = dict(p)
         spot = p["taraf"] == "spot"
+        # 24 Kas (Neon denetimi): liste sim + gerçek kayıtları karıştırıyordu -> her masa yalnız geçerli modunun işlemleri
+        if int(p.get("gercek") or 0) != (1 if m.kasa.mod(p["taraf"]) == "gercek" else 0):
+            continue
         try:
             if p["durum"] == "kapali":
                 o = DR._kapali(m, p, su)

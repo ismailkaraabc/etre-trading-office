@@ -110,14 +110,19 @@ class Dolum:
         return self.kal.lik_maliyet(likidite) + 0.004
 
     # ---- kaldıraç
+    def hl_makas_bps(self, coin: str) -> float:
+        """Gidiş-dönüş makas (bps). 28 Kas: kaldıraç lab'ı da bunu kullanır (önceden lab 'varsayilan' 0,69 bps'yi altcoine de
+        uyguluyordu; masa / sim tabanı 4 bps -> lab 'canli' kolu gerçeğe göre 5–8 bps iyimserdi)."""
+        mk = self.kal.d["hl_makas_bps"]
+        return float(mk[coin]) if coin in mk else max(float(mk.get("varsayilan", 2.0)),
+                                                      0.0 if coin in BUYUK_COIN else ALT_MAKAS_BPS)
+
     def hl_dolum(self, mid: float, alis: bool, notional: float, coin: str, tohum, defter: dict | None = None) -> dict:
         """mid ± (makas/2 + derinlik etkisi) ; ücret = notional × taker."""
         r = self.rng(("h", tohum))
-        mk = self.kal.d["hl_makas_bps"]
         # 10 Kas: 'varsayilan' (0,69 bps) BTC/HYPE/ETH ağırlıklı ölçümün medyanı; seçimli kopyanın işlem yaptığı altcoinlerin
         # çoğunun kendi ölçümü yok -> kendi değeri olmayan coin için taban ALT_MAKAS_BPS (ölçülenler: PUMP 2,4 · PYTH 3,1 · STX 7,5)
-        bps = float(mk[coin]) if coin in mk else max(float(mk.get("varsayilan", 2.0)),
-                                                     0.0 if coin in BUYUK_COIN else ALT_MAKAS_BPS)
+        bps = self.hl_makas_bps(coin)
         etki = 0.0
         if defter:
             derin = defter.get("alis_derinlik" if alis else "satis_derinlik") or 0

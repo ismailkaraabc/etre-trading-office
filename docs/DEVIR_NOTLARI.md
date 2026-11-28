@@ -1,10 +1,13 @@
 # DEVİR NOTLARI — 14 Kas 2026 (v3 sıfırlama ve elden geçirme sonrası)
 
 > Yeni sohbette önce bunu, sonra `DURUM.md`'nin son bölümünü ("14 Kas — v3") oku.
-> İki masa da simülasyon, 14 Kas'ta 200 $ + 200 $ ile yeniden başladı. Gerçek para YOK.
+> **15 Kas 20:53'ten beri İKİ MASA GERÇEK PARA** (spot 3,1656 SOL, kaldıraç 246,79 USDC). Aşağıdaki §1–2 anlatımı v3 sim
+> dönemine ait; güncel durum DURUM.md son bölümleri ve §5 (akşam kontrolü).
+> **15 Kas 18:40: spot SOL birimine döndü ve yalnız spot sıfırlandı (2,8071 SOL = 200 $); kaldıraç 14 Kas döneminde sürüyor.**
+> Aşağıdaki USDC anlatımı kod yolu olarak geçerli (spot.birim "USDC" yapılırsa); canlı ayar "SOL".
 
 ## 0. Hızlı yön bulma
-- Proje kökü bu depodur (canlı kopya ayrı bir klasörde çalışır).
+- Proje: `FomBot\EtreV2` (git deposu; dal `v3`, `master` = 10 Kas). Açık kaynak kopyası: `FomBot/etre-acik-kaynak`.
 - Çalışma düzeni:
   - `EtreV2.pyw` masaüstü uygulaması gözetmeni (`calistir.py`) ayakta tutar; gözetmen `etre2/**/*.py` değişince içe aktarma testi
     yapıp motoru yeniden başlatır (en az 10 dk arayla).
@@ -33,14 +36,30 @@
   zirvesinden ≥ %10 gerideyse ayrıca ×0,5. İşlemi durdurmaz. Görünür: `/api/saglik` -> `risk`, Telegram durum metni.
 - Sinyal sırası: önce ana masa, sonra lab (para yolu ölçümü beklemez).
 
-### Spot (Solana büyük alım kopyası, sim, **USDC tabanlı**)
-- `spot.birim = "USDC"`: alım USDC -> token, satış token -> USDC; nakit dolar kalır. (19 Eki–13 Kas: kasa SOL cinsinden +%9,5, SOL
+### Spot (Solana büyük alım kopyası, sim, **15 Kas'tan beri SOL tabanlı**; aşağısı USDC yolunun anlatımı)
+- 15 Kas (kullanıcı): `spot.birim = "SOL"` -> alım SOL -> token, satış token -> SOL; kasa doları SOL fiyatıyla oynar. Gerçeğe geçiş
+  sihirbazı SOL'de "Bakiye ≥ genel.gercek_min_usd $ karşılığı SOL" ve "0,01 SOL deneme alım-satımı" ister: spot cüzdanına SOL yatırılır.
+- `spot.birim = "USDC"` (14–15 Kas): alım USDC -> token, satış token -> USDC; nakit dolar kalır. (19 Eki–13 Kas: kasa SOL cinsinden +%9,5, SOL
   104 -> 80 $ olduğu için dolar cinsinden −%16 idi.) Ücret ve kira SOL ölçümünden o anki kurla USDC'ye çevrilir.
   Defterde `_sol` adlı alanlar hesap birimi tutarıdır; `kasa.ozet("spot")["sol_usd"]` = hesap biriminin $ fiyatı (USDC'de 1,0).
-- Giriş: izlenen trader'ın ≥3000 $ alımı, likidite ≥30k $, 24 sa içindeki ilk alım, token başına tek açık işlem, kalabalık yok,
-  fiyat bandı +%3/−%5, gecikmeli sıçrama yok, rug/satılabilirlik denetimi, trader puanı ≥45, token 12 sa öncesinden yukarıda.
-- Boyut: kasanın %8'i × risk çarpanı (pilotta %4 ≈ 8 $). Çıkış: stop −%30, 1,5x'te ana para, merdiven 3/6/12x, zirveden −%30,
+- Giriş: izlenen trader'ın ≥3000 $ alımı, likidite 30 bin–1 M $ (19 Kas üst sınır), havuz ≥7 gün (19 Kas; yaş bilinmiyorsa geçer),
+  24 sa içindeki ilk alım, token başına tek açık işlem, kendi çıkışımızdan sonra aynı tokene 48 sa yok (27 Kas), elenmiş trader kopyalanmaz (27 Kas), kalabalık yok (10 dk + 24 sa'te <30 trader, 19 Kas), fiyat bandı +%3/−%5,
+  gecikmeli sıçrama yok, token 12 sa içinde %10+ yükselmemiş (27 Kas; `spot.trend_maks_pct` 10), rug/satılabilirlik denetimi, trader puanı ≥45 (ML harmanı 23 Kas'ta kapatıldı), token 12 sa öncesinden yukarıda. Pump akışı kaynaklı (zincir-pump) alım kopyalanmaz (24 Kas; `spot.kopya_pump_kaynak` False). GENÇ HAVUZ PİLOTU (25 Kas; `spot.genc_pilot`; 27 Kas 01:19 KAPATILDI, kullanıcı — gerçekte bant hatası yüzünden hiç açılmamıştı, düzeltildi): havuz <24 sa ve teklif trader fiyatının +%10..+%100 üstündeyse çeyrek boyla girilir, en çok 2 açık; 30 kapanış ya da −0,25 SOL'de kendiliğinden durur, kanıt karnesine girmez.
+- Boyut: kasanın %8'i × risk çarpanı (pilotta %4 ≈ 8 $). Çıkış: stop −%40 (15 Kas, kullanıcı; öncesi −%30), 1,5x'te ana para, merdiven 3/6/12x, zirveden −%30,
   süreli stop/kâr, ayna satış, 48 sa.
+- **SPOT CEPLERİ (28 Kas, kullanıcı: "spotu baştan dizayn et"; `etre2/spot/cep.py`, ayar `cep.*`, `/api/saglik -> cep`)**: yukarıdaki
+  kural artık ÇEKİRDEK cep; dönem anahtarı kapalıyken boyu yarım (kasanın ~%2'si). İkinci cep KOŞUCU: çekirdeğin küçük alım / sığ havuz /
+  genç havuz / trend diye elediği sinyallerden piyasa değeri 150–500 bin $ + trader puanı ≥ 60 + alım ≥ 100 $ olanlar; kasanın %0,7'si
+  (anahtar açıkken %1,5), aynı anda 3 / günde 3 (açıkken 5 / 6), net −0,15 SOL'de durur; çıkışı ayrı (2x'te yarım, merdiven 4/8/16x,
+  süreli kâr yok). Dönem anahtarı = cebin kendi süzgecindeki gölgelerin gerçek teklif kolu, son 7 gün, ortalama > 0 VE en iyi 3 token
+  hariç > 0 (genişlik). Anahtar yalnız boyu / sınırı değiştirir. Koşucu kanıt karnesine girmez. İzleme: `araclar/olcum_kosucu.py`.
+  Kanıtlı kenar YOK: koşucu kümesi kötü ayda başa baş civarı piyango; amaç meme hareketi geldiğinde hazır olmak. Kapatma: `cep.aktif` False.
+  Spot gerçek alımı kapatma önerilmez (kullanıcı kararı 28 Kas).
+- **KALDIRAÇ CEPLERİ (28 Kas; `etre2/kaldirac/cep.py`, ayar `kal_cep.*`, `/api/saglik -> kal_cep`)**: boy zaten borsanın en küçük
+  emrinde olduğu için dönem anahtarı kapalıyken seçimli kopyanın eşzamanlı pozisyon sınırı 15 -> 9, net yön sınırı 8 -> 4 (açıkken
+  ayardaki değerler). İkinci cep BANT: 14 g ortalaması %0,5–%1 olan (eşiğin elediği) trader'lar; gölgede `sb` etiketi, gerçek giriş
+  yalnız bandın anahtarı açıkken, en çok 3 pozisyon, −6 $'da durur. Anahtar = gölgenin 'canli' kolu, son 7 gün, YÖN DENGELİ ortalama
+  > 0 ve en iyi 3 coin hariç > 0. Kapatma: `kal_cep.aktif` False.
 - **Gerçek yürütme USDC'ye taşındı (14 Kas 01:00) ama zincirde HİÇ denenmedi.** Alım USDC -> token, satış token -> USDC; dolum
   karşı paradan okunur (`kendi_dolum(..., kote)`, işlem `ham.kote`); kasa nakdi zincirdeki USDC bakiyesi; SOL yalnız gaz
   (`spot.gaz_min_sol` 0,02 altında alım gönderilmez, `gaz_uyari_sol` 0,05 altında uyarı). Dışarıdan USDC yatırma/çekme USDC token
@@ -48,10 +67,12 @@
   deftere 0 yazılır (SOL gaz bakiyesinin işi). Geçiş için sihirbaz: ≥100 USDC, gaz ≥0,05 SOL, **1 USDC deneme alım-satımı**
   (eski SOL denemesi sayılmaz). İlk gerçek doğrulama o denemedir.
 
-### Kaldıraç (Hyperliquid seçimli kopya, sim)
-- Son 14 günde kopya getirisi ort > %0,5 (n≥5, medyan tutuş ≥15 dk) trader'ların altcoin açılışları; 2x (coin maksimumunun en az 1 altı),
-  teminat = kasa × 0,5 / 10 × risk çarpanı (pilotta ≈ 5 $), en çok 10 pozisyon, |long−short| ≤ 4, fiyat %10 aleyhe stop,
-  geç sinyal sınırı 90 sn, inanç ≥1,5 elenir, trader kapatınca çıkış, 48 sa, fonlama süzgeci.
+### Kaldıraç (Hyperliquid seçimli kopya, GERÇEK — 15 Kas'tan beri)
+- Seçim (24 Kas): son 14 günde EN AZ 10 kapanmış tur, medyan tutuş ≥15 dk, kapanan turlar + AÇIK pozisyonların gerçekleşmemiş getirisi
+  ortalaması > **%1** (28 Kas; öncesi %0,5; ±%10 kırpık; turlar kapanışa göre pencereye alınır, açılış 30 gün geriye aranır — 28 Kas düzeltmesi). Seçilenlerin üst 2/3'ü 'güçlü': ×1,25 teminat (23 Kas). Altcoin açılışları; 2x (coin maksimumunun
+  en az 1 altı), teminat = kasa × 0,75 / 15 × risk çarpanı × güçlü katı, en çok 15 pozisyon (19 Kas), |long−short| ≤ 8 (25 Kas; öncesi 4),
+  fiyat %15 aleyhe stop (23 Kas; öncesi %10), en küçük emir hedefin 1,5 katını aşarsa girilmez (23 Kas), geç sinyal sınırı 90 sn,
+  inanç ≥1,5 elenir, trader kapatınca çıkış, 48 sa, fonlama süzgeci.
 - v3: kapanış pozisyon başı kilitli (`_kapat` -> `_kapat_ic`): izle / trader olayı / mutabakat aynı pozisyonu iki kez kapatamaz.
 
 ## 3. Bilinen açıklar / sıradaki işler
@@ -61,6 +82,10 @@
   motor / masa / yürütücü arasında dağınık; olay döngüsünde eşzamanlı DB çağrıları (`kasa.ozet` her tutar hesabında 5+ SUM);
   ~50 sessiz `except Exception`. Paket yeniden yapılandırması (alt paketlere bölme) YAPILMADI.
 - Kural sinyallerinin ~%55'i cüzdanı bilinmeyen FOMO trader'larından geliyor ve 18–60 sn geç.
+- Spot trader evreni (27 Kas ölçümü): ≥3000 $ alımların %92'si FOMO uygulaması trader'larından; olgun havuzda hiçbir kaynak / trader
+  özelliği (puan, tutuş süresi, büyüklük) gerçek teklifte artıda değil (~−%2..−%3). Keşif 27 Kas'ta yeniden kuruldu: `etre2/uzun.py`
+  uzun-v2 (turlar bütün pencereden, aday = olgun havuzların ≥1000 $ alıcıları), `lab_spot.izle_max` 1500. İzlenecek ölçütler DURUM.md
+  "27 Kas 22:50": v2 geçme oranı %3–15; v2 kohortu 60 gölge / 15 token / 8 trader birikince karar.
 - `veri/yedek/settings_*.json` ve `settings.json.bak` anahtar içerir: `veri/` klasörünü hiçbir yere kopyalama.
 
 ## 4. Araçlar
@@ -69,3 +94,23 @@
 - Sıfırlama: `araclar/sifirla_v3.py [--uygula]` (motor kapalıyken; açıkları kapatır, ana defteri arşivler, 200 $ + 200 $).
 - Ölçüm: `araclar/kural_sinav.py`, `ileri_test_spot_suzgec.py`, `esik_takip.py`, panel Bekçi sekmesi, Telegram `/bekci`.
 - Arşiv (çalışan sistemin parçası değil): `araclar/arsiv/OKU.md` (kapanan testler `kapanan_testler/`).
+
+## 5. Akşam kontrolü (15 Kas'tan beri GERÇEK PARA; kullanıcı her akşam bu konuşmaya gelir)
+- Tek komut: `.venv\Scripts\python.exe -X utf8 araclar\aksam_kontrol.py` (salt okunur; `--hepsi` tüm gerçek işlemler,
+  `--kaydetme` deneme, `--saat N` elle pencere). Pencere = son kontrolden bu yana (`veri/aksam/son.json`); her çalıştırma
+  `veri/aksam/AAAAAAGG_SSDD.json` anlık görüntüsü yazar, ertesi akşam FARK bölümü ondan hesaplanır.
+- Sıra: (1) zincir SOL ↔ defter nakit, sahipsiz token, HL hesap değeri + pozisyonlar (public info API) ↔ defter; (2) motor
+  sürekliliği — stoplar BORSADA DEĞİL motorun içinde (HL emirleri IOC; motor kapalıyken yalnız izole 2x teminat korur), kasa_seri
+  boşlukları, gözetmen yeniden başlatmaları; (3) Telegram son başarılı gönderim; (4) yalnız gercek=1 işlemler, her biri lab ikiziyle
+  (aynı sinyal_id); (5) kontrol_risk kanıt + devre kesici (TAVSİYE, motora bağlı değil); (6) motor.log WARNING/ERROR gruplu;
+  (7) sağlık; (8) geçişten kalan sim pozisyonlar. Sonda bayraklar (KIRMIZI/SARI).
+- Sürekli deney düzeni (20 Kas): `araclar/deney.py` ön kayıtlı hipotezler; akşam kontrolü bölüm 9. Kullanıcı sistemi durdurmak
+  istemiyor: karar sorusu "durdur mu" değil "sıradaki deney ne". Yeni fikir -> DENEYLER'e ekle (ölçüt önce yazılır), GEÇTİ ise
+  öneriyi kanıtıyla sun.
+- Kural: her akşam kesit/ölçüm aranmaz (çoklu test). Pilot n<30; "daha kârlı yol" haftalık (pazar) ölçüm araçlarıyla, yeni kural
+  yalnız kanıtla önerilir. `kontrol_islem.py` gercek filtresi YAPMAZ: gerçek sonuç için akşam aracını kullan.
+- Dış göz (21 Kas, kullanıcı): akşam kontrolünden sonra Claude yorumunu `veri/dis_goz/claude_<tarih>.md` olarak yazar, sonra
+  `.venv\Scripts\python.exe -X utf8 araclar\dis_goz.py --aksam <akşam çıktısı> --claude <yorum>` (arka planda, ~5 dk). Antigravity
+  CLI (`agy`, Gemini 4 Neon) paketi + kodu SALT OKUNUR inceler (başsız mod: alan dışı okuma / yazma / komut reddedilir; settings.json
+  ve veri/ alana girmez). Çıktı `veri/dis_goz/<tarih>/gemini_yorum.md`. Claude Gemini'nin iddialarını KODDA / VERİDE doğrular
+  (körü körüne kabul etmez), kullanıcıya iki görüşü + doğrulama sonucunu birlikte sunar.

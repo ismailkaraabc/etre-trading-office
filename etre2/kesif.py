@@ -80,12 +80,20 @@ def kolscan_ayristir(html: str) -> list[dict]:
     return out
 
 
+IMLEC_META = "hl_dolum_imlec2"      # adres -> REST ile kesintisiz çekilen son an (ms)
+IMLEC_PAY_MS = 10 * 60 * 1000
+
+
 class Kesif:
     def __init__(self, m):
         self.m = m
         self.c = httpx.AsyncClient(timeout=30)
         self._akis_eklenen: list[float] = []
         self.say = {"akis_ekle": 0, "lider_ekle": 0, "gecmis": 0, "hl_ekle": 0, "hl_dogrula": 0}
+        # 27 Kas: FOMO liderlik keşfi 17 Kas'tan beri (25 Kas'ta tek tur dışında) SESSİZCE çalışmıyordu — kredi eşiğinin altında
+        # ya da boş yanıtta hiçbir iz bırakmadan dönüyordu. Artık son durum saklanır (/api/saglik -> fomo.lider) ve uyarı yazılır.
+        self.lider_durum: dict = {"son_ok": None, "pencere": None, "satir": None, "atla": 0, "neden": None, "ts": None}
+        self._lider_uyari_ts = 0.0
 
     # ------------------------------------------------------------------ spot
     def akis_trader(self, a: dict) -> dict | None:
@@ -124,18 +132,44 @@ class Kesif:
         self.say["akis_ekle"] += 1
         return K.ekle("spot", f"fomo:{handle.lower()}", handle, None, "fomo-akis", takip="akis")
 
+    def _lider_atla(self, neden: str):
+        """Liderlik turu yapılamadı: durum saklanır, 6 saatte bir uyarı + olay (sessiz kalmasın)."""
+        now = time.time()
+        d = self.lider_durum
+        d.update(atla=int(d.get("atla") or 0) + 1, neden=neden, ts=now)
+        if now - self._lider_uyari_ts >= 6 * 3600:
+            self._lider_uyari_ts = now
+            son = d.get("son_ok") or float(self.m.db.meta("kesif_fomo_son_ok", 0) or 0)
+            gun = f"{(now - son) / 86400:.1f} gündür" if son else "bilinmeyen süredir"
+            log.warning("FOMO liderlik keşfi yapılamıyor (%s): %s", gun, neden)
+            try:
+                self.m.db.olay("uyari", f"FOMO liderlik keşfi yapılamıyor ({gun}): {neden}", taraf="spot", onem=1)
+            except Exception:  # noqa: BLE001
+                log.debug("lider uyarı olayı yazılamadı", exc_info=True)
+
     async def lider(self):
         api = self.m.fomo_api
         if not self.m.ayar.get("anahtar.fomo_api_key"):
+            self._lider_atla("FOMO API anahtarı yok")
             return
-        if api.kredi is not None and api.kredi < 30000:
+        esik = int(self.m.ayar.get("lab_spot.lider_min_kredi") or 0)
+        if api.kredi is not None and api.kredi < esik:
+            self._lider_atla(f"FOMO API kredisi {api.kredi} < {esik}")
             return
         pencere = self.m.db.meta("kesif_fomo_pencere", "7d")
         try:
             rows = await api.liderlik(pencere, 150)
         except Exception as e:  # noqa: BLE001
-            log.warning("FOMO liderlik: %s", e)
+            self._lider_atla(f"istek hatası: {str(e)[:120]}")
             return
+        if not rows:
+            self._lider_atla(f"{pencere} liderliği boş döndü (biçim değişmiş olabilir)")
+            return
+        if not any((r.get("handle") or r.get("username") or r.get("name")) for r in rows):
+            self._lider_atla(f"{pencere} liderliğinde {len(rows)} satır var ama hiçbirinde kullanıcı adı yok (alan adı değişmiş olabilir)")
+            return
+        self.lider_durum.update(son_ok=time.time(), pencere=pencere, satir=len(rows), neden=None, ts=time.time())
+        self.m.db.meta_yaz("kesif_fomo_son_ok", time.time())
         self.m.db.meta_yaz("kesif_fomo_pencere", "30d" if pencere == "7d" else "7d")
         K = self.m.kayit
         eklenen = geri = 0
@@ -235,12 +269,16 @@ class Kesif:
             lst.append(t)
         lst.sort(key=lambda t: ({"aday": 0, "oda": 1, "deneme": 1}.get(t["durum"], 2), -(t.get("puan") or 0)))
         for t in lst[: int(A.get("fomo_gecmis.tur"))]:
+            if api.kredi is not None and api.kredi < float(A.get("fomo_gecmis.min_kredi")):
+                break              # 28 Kas: kredi tur içinde eşiğin altına indiyse kalan istekler atılmaz
             try:
                 j = await api.get(f"/v2/users/{t['ad']}/positions")
             except Exception as e:  # noqa: BLE001
                 log.info("FOMO geçmiş %s: %s", t["ad"], str(e)[:80])
                 if "404" in str(e):
                     K.param_guncelle(t["id"], {"fg_ts": now})
+                if "'402 " in str(e) or "'401 " in str(e):
+                    break          # 27 Kas: kredi bitti / anahtar geçersiz (FomoApi uyarıyı yazar); kalan trader'lar boşa denenmez
                 if any(k in str(e) for k in ("502", "503", "504")):
                     # 4 Kas: FOMO /users geçmişi 3 Kas 16:00'dan beri 503; tur 20 isteği 3,5 sn arayla boşa deniyordu
                     # (günde 563 hata, 71 tur × ~96 sn). Servis yoksa tur biter, 20 dk sonra yeniden denenir.
@@ -263,23 +301,26 @@ class Kesif:
         for t in lst[:n]:
             if (t.get("puan") or 0) < float(self.m.ayar.get("lab_spot.esik_min")):
                 break
+            if api.kredi is not None and api.kredi < 60000:
+                break              # 28 Kas: ilk istek krediyi öğretti ve eşiğin altında -> ikinci 2.500 kredi harcanmaz
             try:
                 u = await api.kullanici(t["ad"])
                 w = ((u or {}).get("wallets") or {}).get("solana") or ""
             except Exception as e:  # noqa: BLE001
                 log.info("FOMO kullanıcı sorgusu %s: %s", t["ad"], e)
                 continue
-            if w and len(w) >= 32 and not w.startswith("0x"):
-                self._cuzdan_bagla(t, w)
+            if w and len(w) >= 32 and not w.startswith("0x") and self._cuzdan_bagla(t, w):
                 log.info("cüzdan bulundu: %s -> %s…", t["ad"], w[:6])
             else:
+                # 27 Kas (denetim): daha önce yanlış diye çözülmüş cüzdan yine dönünce bağlama sessizce reddediliyor, 'cuzdan_yok'
+                # yazılmadığı için aynı trader her tur 2.500 kredi yakıp kuyruğun başını tutuyordu
                 self.m.kayit.param_guncelle(t["id"], {"cuzdan_yok": time.time()})
 
     def _cuzdan_bagla(self, t: dict, w: str, kanit: bool = False):
         # 6 Kas: yanlış diye çözülmüş cüzdan FOMO profilinden 6 saatte bir geri geliyordu (CT003 3 kez); yalnız imza kanıtı geri bağlar
         prm = json.loads(t.get("param") or "{}") if t.get("param") else {}
         if not kanit and any(g.get("cuzdan") == w for g in prm.get("cuzdan_coz_gecmis") or []):
-            return
+            return False
         try:
             # 24 Eki: çağıranın elindeki (eski olabilecek) param kopyası yazılmaz; yalnız cuzdan_ts birleştirilir
             self.m.kayit.param_guncelle(t["id"], {"cuzdan_ts": time.time()})
@@ -290,6 +331,7 @@ class Kesif:
         except Exception:  # noqa: BLE001  (kimlik çakışırsa yalnız cüzdan)
             self.m.db.x("UPDATE trader SET cuzdan=? WHERE id=?", (w, t["id"]))
         self.m.kayit.yenile_tek(t["id"])
+        return True
 
     async def gecmisler(self, n: int = 4):
         """Geçmişi çekilmemiş, cüzdanı bilinen spot trader'lar (önce aday/oda) -> P3 gecmis_roi."""
@@ -297,11 +339,18 @@ class Kesif:
         if not key:
             return
         # 28 Eki: yalnız aday/oda/deneme (izlenen binlerce cüzdan Helius kotasını yiyordu; puan zaten sonucu öngörmüyor)
+        hata_ts = self._gecmis_hata = getattr(self, "_gecmis_hata", {})
+        simdi = time.time()
         ts = [t for t in self.m.kayit.liste("spot", ("aday", "oda", "deneme"))
-              if t.get("cuzdan") and "gecmis_ts" not in json.loads(t.get("param") or "{}")]
+              if t.get("cuzdan") and "gecmis_ts" not in json.loads(t.get("param") or "{}")
+              and simdi - hata_ts.get(t["id"], 0) > 6 * 3600]
         ts.sort(key=lambda t: {"oda": 0, "deneme": 0, "aday": 1}.get(t["durum"], 2))
         for t in ts[:n]:
             roi, adet = await self._helius_gecmis(t["cuzdan"], key)
+            if adet < 0:            # 27 Kas (denetim): HTTP hatası "çekildi" diye damgalanıp bir daha denenmiyordu
+                self.say["gecmis_hata"] = self.say.get("gecmis_hata", 0) + 1
+                hata_ts[t["id"]] = simdi      # 28 Kas: 6 saat sonra yeniden (kalıcı hata veren cüzdan sıranın başını tutmasın)
+                continue
             self.m.kayit.param_guncelle(t["id"], {"gecmis_roi": roi, "gecmis_n": adet, "gecmis_ts": time.time()})
             self.say["gecmis"] += 1
             await asyncio.sleep(1.0)
@@ -312,10 +361,10 @@ class Kesif:
             r = await self.c.get(f"https://api.helius.xyz/v0/addresses/{w}/transactions",
                                  params={"api-key": key, "type": "SWAP", "limit": 100})
             if r.status_code != 200:
-                return None, 0
+                return None, -1
             txs = r.json() or []
         except (httpx.HTTPError, ValueError):
-            return None, 0
+            return None, -1
         giren, cikan = defaultdict(float), defaultdict(float)
         for tx in txs:
             sw = ((tx.get("events") or {}).get("swap")) or {}
@@ -353,6 +402,8 @@ class Kesif:
             log.warning("HL liderlik süreci hata (3 denemede): %s", son[-1][:200] if son else f"çıkış kodu {r.returncode}")
             return
         rows = json.loads(cikti.read_text(encoding="utf-8"))
+        if len(rows) < 100:          # 27 Kas (denetim): API biçimi değişirse süreç [] yazıp 0 ile çıkıyor, iz INFO'da kalıyordu
+            log.warning("HL liderlik: yalnız %d satır geldi (beklenen ~1500; biçim değişmiş olabilir)", len(rows))
         K = self.m.kayit
         # 24 Eki: kimlik eşlemesi TÜM durumlar üzerinden (önceki liste yalnız aktifleri içeriyordu: çıkarılmış trader hiç
         # bulunmuyor, ekle() bekleme no-op'u "yeni" sayılıp 60'lık kota boşa gidiyordu; günlükte hep "0 yeniden")
@@ -386,6 +437,7 @@ class Kesif:
         now = time.time()
         sira = [t for t in izl if now - json.loads(t.get("param") or "{}").get("dogrula_ts", 0) > 86400]
         sira.sort(key=lambda t: {"oda": 0, "deneme": 0, "aday": 1}.get(t["durum"], 2))
+        hata = 0
         for t in sira[:n]:
             a = t["kimlik"]
             prm = json.loads(t.get("param") or "{}")
@@ -393,7 +445,12 @@ class Kesif:
             try:
                 pf = await hl.portfoy(a)
                 dl = await hl.dolumlar(a, int((now - 7 * 86400) * 1000))
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
+                # 27 Kas (denetim): hata iz bırakmıyordu; başarısız trader sıranın başında kalıp turu sürekli boşa çevirebilir
+                hata += 1
+                self.say["hl_dogrula_hata"] = self.say.get("hl_dogrula_hata", 0) + 1
+                if hata == len(sira[:n]):
+                    log.warning("HL doğrulama: turdaki %d trader'ın hepsi hata verdi (son: %s)", hata, str(e)[:120])
                 continue
             prm["dusus"] = portfoy_dusus(pf, "month")
             try:                                   # uzun dönem: haftadan haftaya tutarlılık (aynı portföy, ek istek yok)
@@ -435,7 +492,11 @@ class Kesif:
         if not self.m.ayar.get("kaldirac.secim_ana"):
             return
         now = time.time()
-        son = self._dolum_son = getattr(self, "_dolum_son", {})
+        if not hasattr(self, "_dolum_son"):
+            # 27 Kas (denetim): sıra yalnız bellekteydi; her yeniden başlatmada sıfırlanıp hep listenin başındakiler güncelleniyordu.
+            # Açılışta kayıtlı REST imlecinden tohumlanır (en uzun süredir çekilmeyen önce).
+            self._dolum_son = {a: float(v) / 1000 for a, v in (self.m.db.meta(IMLEC_META, {}) or {}).items()}
+        son = self._dolum_son
         izl = [t["kimlik"].lower() for t in self.m.kayit.liste("kaldirac", ("izleniyor", "aday", "oda", "deneme")) if t.get("kimlik")]
         if not izl:
             return
@@ -449,21 +510,52 @@ class Kesif:
         sira = acil + sorted((a for a in izl if a not in acil), key=lambda a: son.get(a, 0))
         gun = float(self.m.ayar.get("kaldirac.secim_gun") or 14)
         taban = int((now - gun * 86400) * 1000)
+        # 27 Kas (denetim): başlangıç noktası arşivdeki MAX(ts_ms) idi. Arşive başka yollar da yazıyor (canlı WS dolumları, hl_dogrula'nın
+        # son 7 günü) -> MAX ileri sıçrayınca aradaki dolumlar (yeni trader'da 14–7 gün arası; WS'e alınmadan önceki açılış dolumu) bir
+        # daha istenmiyordu; delikteki açılış yüzünden tur "ortasından yakalanmış" sayılıp düşüyordu (786 trader'ın 258'inde arşiv < 14 g).
+        # Artık adres başına REST İMLECİ tutulur (meta 'hl_dolum_imlec': bu yolla KESİNTİSİZ çekilen son an). İmleci olmayan trader
+        # pencerenin başından yeniden çekilir (INSERT OR IGNORE: yinelenen dolum yazılmaz).
+        # 28 Kas (bağımsız denetim): (1) seçim açılışı GERI_GUN gün geriye arıyor ama imleçsiz trader yalnız pencere başından çekiliyordu
+        # (799 trader'ın 295'inde arşiv ≤ 15 gün) -> taban = pencere + GERI_GUN; anahtar 'hl_dolum_imlec2' (eski imleçler 14 günle
+        # kurulmuştu, herkes bir kez daha geriden çekilir). (2) imleç IMLEC_PAY_MS geride tutulur: arşiv yazımı arka kuyrukta (kilitte
+        # düşebilir), yerel saat / HL dizin gecikmesi -> örtüşen dilim yeniden istenir (INSERT OR IGNORE, bedava).
+        from .kaldirac.secim import GERI_GUN
+        taban = int((now - (gun + GERI_GUN) * 86400) * 1000)
+        imlec = self._dolum_imlec = getattr(self, "_dolum_imlec", None) or dict(self.m.db.meta(IMLEC_META, {}) or {})
+        hata, son_hata = 0, ""
         for a in sira[:n]:
             son[a] = now
             try:
-                bas = max(taban, int(self.m.arsiv.val("SELECT MAX(ts_ms) FROM hl_dolum WHERE adres=?", (a,), 0) or 0) + 1)
+                bas = max(taban, int(imlec.get(a) or 0) + 1)
+                istek_ms = int(time.time() * 1000) - IMLEC_PAY_MS
+                tam = False
                 for _ in range(sayfa):
                     dl = await self.m.hl.dolumlar(a, bas)
                     if not dl:
+                        tam = True
                         break
                     self.m.arsiv_hl_dolum(a, dl)
                     self.say["hl_dolum"] = self.say.get("hl_dolum", 0) + len(dl)
+                    en_son = max(int(f.get("time") or 0) for f in dl)
                     if len(dl) < 2000:
+                        tam = True
                         break
-                    bas = max(int(f.get("time") or 0) for f in dl) + 1
-            except Exception:  # noqa: BLE001
+                    # sayfa doldu: aynı milisaniyedeki kalan dolumlar atlanmasın diye imleç en son ANIN bir öncesinde kalır
+                    bas = en_son
+                    imlec[a] = en_son - 1
+                if tam:
+                    imlec[a] = istek_ms          # bu ana kadar kesintisiz
+            except Exception as e:  # noqa: BLE001
+                hata += 1
+                son_hata = str(e)[:120]
+                self.say["hl_dolum_hata"] = self.say.get("hl_dolum_hata", 0) + 1
                 log.debug("hl_dolum_guncelle %s", a[:10], exc_info=True)
+        if hata and hata == len(sira[:n]):
+            log.warning("HL dolum güncelleme: turdaki %d trader'ın hepsi hata verdi (son: %s)", hata, son_hata)
+        izl_set = set(izl)
+        for a in [x for x in imlec if x not in izl_set]:      # izlenmeyen adresin imleci tutulmaz (geri gelirse baştan çekilir)
+            del imlec[a]
+        self.m.db.meta_yaz(IMLEC_META, imlec)
 
     async def kapat(self):
         await self.c.aclose()

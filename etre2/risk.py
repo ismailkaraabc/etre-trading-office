@@ -65,6 +65,7 @@ class Risk:
     def __init__(self, m):
         self.m = m
         self._karne: dict[str, tuple[float, dict]] = {}
+        self.alfa: dict | None = None      # 24 Kas: piyasadan arındırılmış kaldıraç kanıtı (bekci.alfa_karnesi); YALNIZ gösterim
 
     def _ayar(self, ad: str, varsayilan):
         v = self.m.ayar.get(f"risk.{ad}")
@@ -87,7 +88,13 @@ class Risk:
         rows = self.m.db.q(
             "SELECT pnl, sonuc_pct FROM pozisyon WHERE taraf=? AND defter='ana' AND durum='kapali' AND gercek=?"
             " AND COALESCE(trader_id, 0) != 0 AND COALESCE(cikis_neden, '') != 'elle' AND pnl IS NOT NULL"
-            " AND sonuc_pct IS NOT NULL AND acilis_ts>=? ORDER BY kapanis_ts", (taraf, gercek, donem))
+            " AND sonuc_pct IS NOT NULL AND acilis_ts>=?"
+            # 25 Kas: genç havuz pilotu (çeyrek boy, ±%100 uç sonuçlar) kanıt karnesine girmez; ayrı izlenir (akşam kontrolü)
+            ' AND COALESCE(durum_json, \'\') NOT LIKE \'%"pilot": "genc"%\''
+            # 28 Kas: koşucu cebi (çok küçük boy, piyango dağılımı, kendi bütçesi) çekirdek kanıt karnesine girmez (spot/cep.py)
+            ' AND COALESCE(durum_json, \'\') NOT LIKE \'%"cep": "kosucu"%\''
+            # 28 Kas: kaldıraç bant cebi (eşik altı trader'lar, kendi bütçesi) çekirdek kanıt karnesine girmez (kaldirac/cep.py)
+            ' AND COALESCE(durum_json, \'\') NOT LIKE \'%"cep": "bant"%\' ORDER BY kapanis_ts', (taraf, gercek, donem))
         d = kanit([float(x["sonuc_pct"]) for x in rows], [float(x["pnl"]) for x in rows],
                   int(self._ayar("min_n", 30)), int(self._ayar("kanit_n", 60)))
         carpan = {"pilot": float(self._ayar("pilot_carpan", 0.5)), "zayif": float(self._ayar("zayif_carpan", 0.25)),
@@ -103,15 +110,35 @@ class Risk:
         return d
 
     def _dusus(self, taraf: str) -> float | None:
-        """Kasanın dönem zirvesinden geriliği (oran, $ değeriyle)."""
+        """Kasanın dönem zirvesinden geriliği (oran). 21 Kas (dış göz / Gemini): spot HESAP BİRİMİYLE (SOL kasada SOL) ölçülür —
+        önceden $ değeriyle ölçülüyordu, SOL fiyatının düşüşü işlem düşüşü sayılıp spot boyu yarılanıyordu (20 Kas ×0,25;
+        kontrol_risk.py zaten SOL birimiyle ölçüyor). Kaldıraç $."""
         try:
             mod = self.m.kasa.mod(taraf)
             donem = float(self.m.db.meta(f"kasa_donem_ts:{taraf}") or 0)
-            zirve = self.m.db.val("SELECT MAX(deger_usd) FROM kasa_seri WHERE taraf=? AND mod=? AND ts>=?", (taraf, mod, donem))
-            simdi = self.m.kasa.ozet(taraf)["toplam_usd"]
-            if not zirve or zirve <= 0:
+            sut, anah = ("deger", "toplam") if taraf == "spot" else ("deger_usd", "toplam_usd")
+            simdi = self.m.kasa.ozet(taraf)[anah]
+            # 28 Kas (kullanıcı: "para çekişlerinde sorun olmasın"): düşüş PARA GİRİŞ / ÇIKIŞINDAN ARINDIRILIR. Önceden zirve ham
+            # kasa değeriydi: kasadan %10+ para çekmek "düşüş" sayılıp boyu yarıya indiriyor (dusus_carpan), para yatırmak da
+            # gerçek bir düşüşü gizliyordu. Artık kâr/zarar eğrisi (kasa değeri − o ana kadarki net yatırılan) zirvesinden gerileme
+            # ölçülür, bugünkü kasaya oranlanır: akış yokken eski formülle aynı sonucu verir.
+            hs = "sol" if taraf == "spot" else "usd"
+            akis = self.m.db.q(f"SELECT ts, {hs} v FROM kasa_hareket WHERE taraf=? AND mod=? AND tur IN ('yatirma','cekim') ORDER BY ts",
+                               (taraf, mod))
+            net = sum(float(a["v"] or 0) for a in akis)                 # bugüne kadarki net yatırılan (çekim eksi yazılır)
+            sinir = [donem] + [float(a["ts"]) for a in akis if float(a["ts"]) > donem] + [float("inf")]
+            zirve_kz = None
+            for bas, son in zip(sinir[:-1], sinir[1:]):
+                mx = self.m.db.val(f"SELECT MAX({sut}) FROM kasa_seri WHERE taraf=? AND mod=? AND ts>=? AND ts<?",
+                                   (taraf, mod, bas, son if son != float("inf") else 9e18))
+                if mx is None:
+                    continue
+                net_o = sum(float(a["v"] or 0) for a in akis if float(a["ts"]) <= bas)     # o aralıktaki net yatırılan
+                zirve_kz = max(zirve_kz, mx - net_o) if zirve_kz is not None else mx - net_o
+            if zirve_kz is None or simdi <= 0:
                 return None
-            return max(0.0, 1 - simdi / max(zirve, simdi))
+            kayip = zirve_kz - (simdi - net)                             # kâr/zarar eğrisinin zirvesinden gerileme (birim)
+            return max(0.0, kayip / (simdi + kayip)) if kayip > 0 else 0.0
         except Exception:  # noqa: BLE001
             log.debug("düşüş hesaplanamadı", exc_info=True)
             return None
@@ -127,7 +154,16 @@ class Risk:
             return float(self._ayar("pilot_carpan", 0.5))
 
     def ozet(self) -> dict:
-        return {"aktif": bool(self._ayar("aktif", False)), **{t: self.karne(t) for t in TARAFLAR}}
+        out = {"aktif": bool(self._ayar("aktif", False)), **{t: self.karne(t) for t in TARAFLAR}}
+        if self.alfa is None:                # yeniden başlatmadan sonra son hesap (bekçi saatte bir yeniler)
+            try:
+                a = self.m.db.meta("risk_alfa")
+                self.alfa = a if isinstance(a, dict) else {}
+            except Exception:  # noqa: BLE001
+                self.alfa = {}
+        if self.alfa:
+            out["alfa"] = self.alfa          # boyu / düzeyi etkilemez
+        return out
 
     def ozet_satirlari(self) -> list[str]:
         """Telegram / panel için kısa satırlar."""

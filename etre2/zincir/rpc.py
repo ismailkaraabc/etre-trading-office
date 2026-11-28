@@ -143,7 +143,9 @@ class Rpc:
         son = None
         for i in range(tries):
             await self._hiz()
-            hedef = url if (i < tries - 1 or not self.yedek) else self.yedek
+            # 19 Kas (dış inceleme): tries=1 iken i < tries-1 hiç doğru olmuyordu -> TEK denemeli her çağrı (gerçek
+            # sendTransaction'ların hepsi) birincil sağlayıcı yerine public yedeğe gidiyordu. Yedek yalnız ÇOK denemenin sonuncusu.
+            hedef = url if (tries <= 1 or i < tries - 1 or not self.yedek) else self.yedek
             self._id += 1
             try:
                 self.sayac.append((time.time(), method))
@@ -197,18 +199,22 @@ class Rpc:
                 await asyncio.sleep(0.3 * (i + 1) + random.random() * 0.2)
         raise RpcHata(f"{self.ad} {method}: {son}")
 
-    async def tx(self, imza: str, tries: int = 5) -> dict | None:
+    async def tx(self, imza: str, tries: int = 5, hata: bool = False) -> dict | None:
         # 22 Eki: FOMO uygulaması işlemleri sürüm 1 (ücreti AgmLJB… öder, USDC ile takas); 0 ile istenince RPC hata
         # dönüyordu -> bu cüzdanlar zincirde görünmüyordu (85 trader yalnız akıştan). jsonParsed yapısı aynı.
+        son_hata = None
         for i in range(tries):
             try:
                 r = await self.call("getTransaction", [imza, {"encoding": "jsonParsed", "commitment": "confirmed",
                                                                "maxSupportedTransactionVersion": 1}], tries=2)
-            except RpcHata:
-                r = None
+                son_hata = None
+            except RpcHata as e:
+                r, son_hata = None, e
             if r:
                 return r
             await asyncio.sleep(0.6 * (i + 1))
+        if hata and son_hata is not None:      # 19 Kas: son deneme de RPC hatasıysa 'yok' denmez (mutabakat çift çekim koruması)
+            raise son_hata
         return None
 
     async def kapat(self):
@@ -241,8 +247,8 @@ class Bolusum:
     async def call(self, method: str, params: list | None = None, tries: int = 3, arka: bool = False):
         return await self._sec(method, arka).call(method, params, tries)
 
-    async def tx(self, imza: str, tries: int = 5):
-        return await (self.ikinci if self._ikinci_uygun() else self.ana).tx(imza, tries)
+    async def tx(self, imza: str, tries: int = 5, hata: bool = False):
+        return await (self.ikinci if self._ikinci_uygun() else self.ana).tx(imza, tries, hata)
 
     def durum(self) -> dict:
         d = {"ana": self.ana.saatlik(), "ana_yontem": self.ana.yontemler()}

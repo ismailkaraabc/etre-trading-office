@@ -81,20 +81,23 @@ const ODALAR = {
     return kart("Cüzdanlar", cz("Spot cüzdanı · Solana", mod(s.mod), s.adres, `${sayi(s.sol, 4)} SOL · ${usd(s.usd)}`, s.hata ? `<div class="eksi">${E(s.hata)}</div>` : "")
         + cz("Kaldıraç cüzdanı · Hyperliquid", mod(k.mod), k.adres, `${usd(k.usd || 0)} USDC`, k.hata ? `<div class="eksi">${E(k.hata)}</div>` : "")
         + cz("Ana cüzdan · kâr çekimi", "", a.adres, a.sol != null ? `${sayi(a.sol, 4)} SOL · ${usd(a.usd)}` : "—")
-        + `<div class="form"><input id="f-ana" placeholder="Ana cüzdan Solana adresi" value="${E(a.adres || "")}"><button class="dugme" id="f-ana-kaydet">Kaydet</button></div>`,
+        + `<div class="form"><input id="f-ana" placeholder="Ana cüzdan Solana adresi" value="${E(a.adres || "")}"><button class="dugme" id="f-ana-kaydet">Kaydet</button></div>`
+        + cz("Kaldıraç çekim adresi · Arbitrum USDC", "", (c.ana_evm || {}).adres, (c.ana_evm || {}).adres ? "kayıtlı" : "—")
+        + `<div class="form"><input id="f-evm" placeholder="Arbitrum / EVM adresi (0x…)" value="${E((c.ana_evm || {}).adres || "")}"><button class="dugme" id="f-evm-kaydet">Kaydet</button></div>`,
       "Adrese tıklayınca kopyalanır. Simülasyonda gerçek bakiyeler yalnız gösterilir, işlem yapılmaz.")
       + kart("Spot cüzdanındaki tokenlar", tok(s.tokenlar, "Zincirde token yok."), "Zincirdeki gerçek token bakiyeleri.", ODA_RENK.spot)
       + kart("Simülasyon pozisyonları", tok(s.sim_tokenlar, "Açık simülasyon pozisyonu yok."), "Sim defterinde tutulan tokenlar.", ODA_RENK.spot)
-      + kart(`Para çekme (ana cüzdana, ${E(hb)})`, `<div class="form"><select id="f-taraf"><option value="spot">Spot</option><option value="kaldirac">Kaldıraç</option></select>
-        <input id="f-sol" placeholder="Miktar (${E(hb)})"><button class="dugme altin" id="f-cek">Çek</button></div>
+      + kart(`Para çekme (spot: ana cüzdana ${E(hb)} · kaldıraç: Arbitrum adresine USDC)`, `<div class="form"><select id="f-taraf"><option value="spot">Spot</option><option value="kaldirac">Kaldıraç</option></select>
+        <input id="f-sol" placeholder="Miktar (spot ${E(hb)} · kaldıraç $)"><button class="dugme altin" id="f-cek">Çek</button></div>
         <div class="form"><button class="dugme" id="f-fazla">Fazla parayı çek (10.000$ üstü)</button></div>
         <h3 class="bas">Çekim talepleri</h3>${liste(v.cekimler, (x) => satir(x.durum === "tamam" ? "arti" : "", `#${x.id} · ${x.taraf}`, `${E(x.durum)}${x.notlar ? " · " + E(x.notlar) : ""}`,
-          tutar(x.istenen_sol), `gönderilen ${solKasa ? sayi(x.gonderilen_sol, 4) : usd(x.gonderilen_sol)}`, _oRenk), "Çekim talebi yok.")}`,
+          x.taraf === "kaldirac" && x.mod === "gercek" ? usd(x.istenen_sol) : tutar(x.istenen_sol),
+          `gönderilen ${x.taraf === "kaldirac" && x.mod === "gercek" ? usd(x.gonderilen_sol) : solKasa ? sayi(x.gonderilen_sol, 4) : usd(x.gonderilen_sol)}`, _oRenk), "Çekim talebi yok.")}`,
       "Açık işlemler etkilenmez: serbest nakit hemen gönderilir, kalanı işlemler kapandıkça en yakın güvenli anda.")
       + kart("İşlem tutarı eğrisi", liste(v.egri, ([kk, t]) => satir("", `Kasa ${usd(kk)}`, `kasanın ${yuzde(t / kk)}`, usd(t), "işlem başı", _oRenk)),
         "Kasa büyüdükçe işlem tutarı azalan oranla büyür; 10.000$'dan sonra sabit kalır.")
       + kart("Kasa hareketleri", liste(v.hareket, (h) => satir(renk(h.sol || h.usd), `${E(h.tur)} · ${h.taraf}`, `${tarih(h.ts)}${h.notlar ? " · " + E(h.notlar) : ""}`,
-        solKasa && h.sol ? `${sayi(h.sol, 4)} SOL` : usd(h.usd), solKasa && h.sol ? usd(h.usd) : "", _oRenk)) + `<p class="acikla">Kira iadesi (kapanan token hesapları): <b>${tutar(v.kira, 5)}</b></p>`);
+        solKasa && h.taraf === "spot" && h.sol ? `${sayi(h.sol, 4)} SOL` : usd(h.usd), solKasa && h.taraf === "spot" && h.sol ? usd(h.usd) : "", _oRenk)) + `<p class="acikla">Kira iadesi (kapanan token hesapları): <b>${tutar(v.kira, 5)}</b></p>`);
   },
   denetim(v) {
     const s = v.saglik || {}, r = s.rpc || {};
@@ -297,14 +300,41 @@ async function traderKarne(id) {
       return satir("", P_AD[k] || k, typeof h === "number" ? `ham ${sayi(h, 2)}` : "veri yok — puanda 35 sayılır",
         typeof s === "number" ? sayi(s, 0) : "—", "sıra 0–100", _oRenk);
     });
+    // 19 Kas (kullanıcı): kart kararı GERÇEKTEN veren bilgiyi gösterir. Kaldıraç: seçim ölçütleri (trader'ın kendi 14 g kapanan
+    // işlemleri) + canlı masa ikizi gölgesi; puan / oda testi kaldıraç kararına girmediği için gösterilmez. Spot: puan eşiği +
+    // gerçek teklifli 'kopya' gölgesi (okunan fiyatlı eski 'Lab testi' değil).
+    const kr = v.karar || {}, gol = (L) => liste((L || []).slice(-20).reverse(), (r) => satir(renk(r.sonuc),
+      `<span class="${nedenSinif(r.neden)}">${E(cikisTr(r.neden))}</span>`, tarih(r.cikis_ts), `<span class="${renk(r.sonuc)}">${yuzde(r.sonuc)}</span>`, "", _oRenk),
+      "Henüz kapanan gölge yok.");
+    const ort = (L) => L && L.length ? L.reduce((a, r) => a + (r.sonuc || 0), 0) / L.length : null;
+    let ust, govde;
+    if (t.taraf === "kaldirac") {
+      const sc = kr.secim || {}, tamam = (k, x) => (x ? "arti" : "eksi");
+      ust = izgara(olcu("Durum", E(t.durum)), olcu("Seçimli kopya", sc.secili ? "seçili · kopyalanır" : "seçili değil", sc.secili ? "arti" : "eksi"),
+        olcu(`Son ${sayi(sc.gun || 14, 0)} gün işlem`, sc.n != null ? `${sc.n} (en az ${sc.min_n})` : "—", tamam("n", sc.n >= sc.min_n)),
+        olcu("Ortalama getiri", sc.ort != null ? `${yuzde(sc.ort)} (eşik ${yuzde(sc.min_ort)})` : "—", tamam("o", sc.ort > sc.min_ort)),
+        olcu("Açık pozisyonlar", sc.acik_n ? `${sc.acik_n} · ${yuzde(sc.acik_ort)}` : "yok", sc.acik_n ? renk(sc.acik_ort) : ""),
+        olcu("Kazanma", sc.kazanma != null ? `%${sayi(sc.kazanma * 100, 0)}` : "—"),
+        olcu("Tutma (medyan)", sc.tutma_sa != null ? `${sayi(sc.tutma_sa, 1)} sa` : "—", tamam("h", sc.tutma_sa >= sc.min_tutma_sa)));
+      const o = ort(kr.golge);
+      govde = `<div class="iki"><div>${kart(`Trader'ın kendi kapanan işlemleri (${sayi(sc.gun || 14, 0)} g)`, liste(sc.son || [], (r) => satir(renk(r.r), E(r.c), tarih(r.t),
+          `<span class="${renk(r.r)}">${yuzde(r.r)}</span>`, "", _oRenk), "Bu dönemde kapanan işlemi yok."),
+          "Seçim bu işlemlere bakar: kaldıraçsız fiyat getirisi, ücret ve funding düşülmüş, ±%10'da kırpılır.")}</div>
+        <div>${kart(`Canlı kural gölgesi · ${sayi(kr.kaldirac || 2, 0)}x · %${sayi(kr.stop_pct || 0, 0)} stop · ${sayi(kr.maks_saat || 48, 0)} sa`, gol(kr.golge),
+          `Masanın kuralıyla kâğıt üstünde: trader kapatınca çık. ${kr.golge && kr.golge.length ? `${kr.golge.length} gölge, ortalama ${yuzde(o)} (teminata göre).` : "Bu kol 19 Kas'ta eklendi; yeni gölgelerle dolar."}`)}</div></div>`;
+    } else {
+      const o = ort(kr.golge);
+      ust = izgara(olcu("Durum", E(t.durum)), olcu("Puan", sayi(t.puan || 0, 0)),
+        olcu("Kopya şartı", t.puan == null ? "puan yok · girilir" : kr.gecer ? `puan ≥ ${sayi(kr.esik || 0, 0)} · girilir` : `puan < ${sayi(kr.esik || 0, 0)} · girilmez`, kr.gecer ? "arti" : "eksi"),
+        olcu("Gerçek teklif gölgesi", kr.golge && kr.golge.length ? `${kr.golge.length} · ${yuzde(o)}` : "—", renk(o)));
+      govde = `<div class="iki"><div>${kart("10 parametre", prm, "Puanı oluşturan parametreler; her biri diğer trader'lara göre yüzdelik sıradır.")}</div>
+        <div>${kart("Gerçek teklif gölgesi (kopya)", gol(kr.golge), "Masanın kuralıyla, gerçek Jupiter teklif fiyatından; yalnız kural büyüklüğündeki (≥3000 $) alımlar.")}</div></div>`;
+    }
     Uygulama.modal(`<div class="oda-bas"><h1>${E(t.ad || kisa(t.kimlik))} · ${t.taraf === "spot" ? "SPOT" : "KALDIRAÇ"}</h1>
       <button class="dugme" onclick="Uygulama.modalKapat()">Kapat ✕</button></div>
-      ${kart("Kimlik", `<p>${kopyalanir(t.kimlik)}</p>` + izgara(olcu("Durum", E(t.durum)), olcu("Puan", sayi(t.puan || 0, 0)),
-        olcu("Lab testi", `${v.test.n}/${v.test.gerek} · ${yuzde(v.test.toplam)}`, renk(v.test.toplam)), olcu("Test", v.test.gecti ? "geçti" : "sürüyor", v.test.gecti ? "arti" : ""))
-        + (t.durum_neden ? `<p class="acikla">${E(t.durum_neden)}</p>` : "") + (p.bayrak ? `<p class="eksi">${E(p.bayrak)}</p>` : ""))}
-      <div class="iki"><div>${kart("10 parametre", prm, "Her parametre diğer trader'lara göre yüzdelik sıradır.")}</div>
-      <div>${kart("Gölge sonuçları", liste(v.lab.slice(-20).reverse(), (r) => satir(renk(r.sonuc), `<span class="${nedenSinif(r.neden)}">${E(cikisTr(r.neden))}</span>`, tarih(r.cikis_ts),
-        `<span class="${renk(r.sonuc)}">${yuzde(r.sonuc)}</span>`, "", _oRenk)))}</div></div>
+      ${kart("Kimlik", `<p>${kopyalanir(t.kimlik)}</p>` + ust
+        + (t.durum_neden && t.taraf === "spot" ? `<p class="acikla">${E(t.durum_neden)}</p>` : "") + (p.bayrak ? `<p class="eksi">${E(p.bayrak)}</p>` : ""))}
+      ${govde}
       ${kart("Ana defter işlemleri", liste(v.ana, (r) => satir(renk(r.sonuc_pct), E(r.sembol || kisa(r.varlik)), `${tarih(r.acilis_ts)}${r.cikis_neden ? " · " + E(r.cikis_neden) : ""}`,
         r.sonuc_pct != null ? `<span class="${renk(r.sonuc_pct)}">${yuzde(r.sonuc_pct)}</span>` : "açık", "", _oRenk), "Ana defterde işlemi yok."))}
       ${kart("Kadro geçmişi", liste(v.log, (l) => sar(satir("", `${E(l.eski || "—")} → ${E(l.yeni)}`, E(l.neden || ""), "", tarih(l.ts), _oRenk))))}`);

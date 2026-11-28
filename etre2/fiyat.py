@@ -92,6 +92,14 @@ class Fiyat:
         self._ref: dict[str, tuple[float, float]] = {}       # mint -> (ts, son kabul edilen fiyat)
         self._supheli: dict[str, tuple[float, float]] = {}   # mint -> (ts, bekleyen sıçrama fiyatı)
 
+    def referans(self, mint: str, p: float, now: float | None = None):
+        """17 Kas: alım dolumundan gelen fiyatı sıçrama referansı yap. Önceden referansı olmayan tokenın İLK okuması koşulsuz
+        kabul ediliyordu: 98sMhvDw (HYPE) iki kaynakta 70 $ / 342.466 $; alımdan 7 sn sonraki ilk okuma bozuk kaynaktan
+        gelince pozisyon zirvesi x4905 yazıldı. Dolum fiyatı gerçek işlemden geldiği için güvenilir referanstır."""
+        if mint and p and p > 0:
+            self._supheli.pop(mint, None)
+            self._ref[mint] = (now or time.time(), float(p))
+
     def _makul(self, mint: str, p: float, now: float, kaynak: str = "?") -> bool:
         """Fiyat kabul edilebilir mi? Kabul edilirse referans güncellenir.
         10 Kas: sıçramayı AYNI kaynağın 3 sn sonraki ikinci okuması doğruluyordu — DexScreener yanlış çifti iki kez üst üste
@@ -305,8 +313,10 @@ class Fiyat:
         if not hazir:
             return 0
         rows = [(k[0], k[1], v[0], v[1], v[2], v[3], v[4]) for k, v in hazir]
-        self.db.xmany("INSERT INTO mum(varlik,ts,o,h,l,c,v) VALUES (?,?,?,?,?,?,?) ON CONFLICT(varlik,ts) DO UPDATE SET"
-                      " h=MAX(h,excluded.h), l=MIN(l,excluded.l), c=excluded.c, v=v+excluded.v", rows)
+        # 14 Kas (v3): 30 sn'lik düzenli yazım arka planda (300+ satır olay döngüsünü ~1 sn kilitliyordu); kapanışta eşzamanlı
+        yaz = self.db.xmany if hepsi or not hasattr(self.db, "xmany_arka") else self.db.xmany_arka
+        yaz("INSERT INTO mum(varlik,ts,o,h,l,c,v) VALUES (?,?,?,?,?,?,?) ON CONFLICT(varlik,ts) DO UPDATE SET"
+            " h=MAX(h,excluded.h), l=MIN(l,excluded.l), c=excluded.c, v=v+excluded.v", rows)
         for k, _ in hazir:
             self._mum.pop(k, None)
         return len(rows)

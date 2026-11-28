@@ -14,17 +14,29 @@ import time
 from datetime import datetime
 
 from .. import durum as DR
-from ..gorsel.kart import ciz_kart
+from ..ayar import KORUMALI_ONEK, ayar_denetle
+from ..gorsel.mobil import ciz_kart_mobil as ciz_kart      # 28 Kas: telefon biçimli dar kart (yatay pano gorsel/kart.py'de durur)
 from ..puan import KAL_P, SPOT_P
 from ..trader import DURUM_TR, ad
 from ..yardim import sayi, sure, usd, yuzde
 from . import metin as MT
 from .api import TgApi
 
+
+def taraf_coz(x: str) -> str | None:
+    """19 Kas (2. dış inceleme): büyük/küçük harf duyarsız, yalnız bilinen adlar; bilinmeyen -> None (sessizce spot değil)."""
+    x = (x or "").strip().lower().replace("ı", "i").replace("ç", "c")
+    if x in ("spot", "s"):
+        return "spot"
+    if x in ("kaldirac", "k", "kal", "hl"):
+        return "kaldirac"
+    return None
+
 log = logging.getLogger("haberci")
 
 
 BULTEN_SN = 45          # ilk olaydan sonra bu kadar bekle, arada gelenleri aynı bültene topla
+BULTEN_N = 10           # 19 Kas: bir bültende en çok bu kadar olay (bulten.ciz_bulten de 10 satır çizer)
 TURLER = ("acilis", "kapanis", "kismi", "cekim", "uyari", "karar", "ara", "sistem")   # 2 Kas: kadro (oda) çıktı
 
 # Tek kaynak: Telegram menüsü (setMyCommands), /yardim metni ve cevap() hep bu listeden. Listede olmayan komut yoktur.
@@ -36,7 +48,7 @@ KOMUTLAR = [
     ("kasa", "Kasalar: toplam, nakit, açık işlem sayısı, başlangıçtan değişim; kanıt / risk özeti"),
     ("trader", "Bir trader'ın karnesi · /trader ad"),
     ("cuzdan", "Cüzdan adresleri ve spot bakiye"),
-    ("cek", "Ana cüzdana çekim · /cek spot 0,5 · /cek spot fazla"),
+    ("cek", "Çekim · /cek spot 0,5 (SOL) · /cek spot fazla · /cek kaldirac 50 ($) · /cek kaldirac fazla"),
     ("kurallar", "İşlem kuralları"),
     ("bekci", "Bekçi karnesi: aktif kural hâlâ kârlı mı, giriş kaybı, kaldıraç piyasadan arındırılmış sonuç"),
     ("ayar", "Ayar değiştir · /ayar yol değer"),
@@ -45,8 +57,8 @@ KOMUTLAR = [
     ("yardim", "Komut listesi"),
 ]
 YETKILI = {"ayar", "cek", "devam"}       # /dur herkese açık (koruyucu)
-KULLANIM = {"trader": "/trader ad  (örnek: /trader fauni)", "ayar": "/ayar yol değer  (örnek: /ayar spot.stop_pct 0,3)",
-            "cek": "/cek spot 0,5  ya da  /cek spot fazla"}
+KULLANIM = {"trader": "/trader ad  (örnek: /trader fauni)", "ayar": "/ayar yol değer  (örnek: /ayar spot.stop_pct 35  — yüzde)",
+            "cek": "/cek spot 0,5  ·  /cek spot fazla  ·  /cek kaldirac 50  ·  /cek kaldirac fazla"}
 YARDIM = "<b>etre · komutlar</b>\n" + "\n".join(f"/{k} — {MT.E(a)}" for k, a in KOMUTLAR)
 
 
@@ -143,11 +155,16 @@ class Haberci:
         if time.time() < getattr(self, "_bulten_bekle", 0):
             return                                        # önceki gönderim başarısız: geri çekilme süresi
         taban = int(self.m.db.meta("tg_taban", 0) or 0)
-        rows = self.m.db.q(f"SELECT * FROM olay WHERE tg=0 AND id>? AND tur IN ({','.join('?' * len(TURLER))})"
-                           " ORDER BY id LIMIT 60", [taban, *TURLER])
+        # 19 Kas (dış inceleme): LIMIT 60 olay alınıp görsele yalnız ilk 10'u çiziliyor, 60'ın hepsi gönderildi işaretleniyordu
+        # (11.+ olay — kritik uyarı dahil — kayboluyordu). Bülten başına en çok BULTEN_N olay; kalanı sonraki turda.
+        # 26 Kas: planlayıcı ORDER BY id yüzünden birincil anahtar aralığını seçiyordu; tg_taban sıfırlamadan beri 1 olduğu için
+        # her 3 sn'de BÜTÜN olay tablosu taranıyordu (56 bin satır; bekleyen tg=0 olayların hepsi 'atla'/'kadro', eşleşme yok).
+        # Olay döngüsünü 8,3 sn'ye kadar kilitliyordu. (tg, tur, id) indeksiyle soğuk önbellekte 180 ms -> 1 ms, sonuç aynı.
+        rows = self.m.db.q(f"SELECT * FROM olay INDEXED BY ix_olay_tg_tur WHERE tg=0 AND id>? AND tur IN ({','.join('?' * len(TURLER))})"
+                           f" ORDER BY id LIMIT {BULTEN_N}", [taban, *TURLER])
         if not rows:
             return
-        if time.time() - rows[0]["ts"] < BULTEN_SN and len(rows) < 10:
+        if time.time() - rows[0]["ts"] < BULTEN_SN and len(rows) < BULTEN_N:
             return
         idler = [o["id"] for o in rows]
         from ..gorsel.bulten import _satirlar, ciz_bulten, kural_seviye
@@ -163,7 +180,9 @@ class Haberci:
                 pid = json.loads(o.get("veri") or "{}").get("pozisyon")
                 if pid:
                     o["_poz"] = self.m.db.one("SELECT giris_fiyat, zirve, dip, son_x, merdiven, ana_para, likidasyon, kaldirac,"
-                                              " notional FROM pozisyon WHERE id=?", (pid,)) or {}
+                                              " notional, durum_json FROM pozisyon WHERE id=?", (pid,)) or {}
+                    if '"cep": "kosucu"' in (o["_poz"].get("durum_json") or ""):      # 28 Kas: cebin kendi seviyeleri
+                        o["_kural"] = kural_seviye(self.m, "kosucu")
             except Exception:  # noqa: BLE001
                 pass
         gecerli = [o for o in rows if _satirlar(o, self.m.kayit)]
@@ -181,7 +200,7 @@ class Haberci:
                 png = await asyncio.to_thread(ciz_bulten, gecerli, self.m.kayit, ozet)
             except Exception:  # noqa: BLE001
                 log.exception("bülten görseli")
-            ok = await self.api.foto(png, alt) if png else False
+            ok = await self.api.foto(png, alt, yedek_metin=False) if png else False
             if not ok:
                 metin = "\n\n".join(t for t in (MT.olay_metni(o, self.m.kayit) for o in gecerli) if t)
                 ok = await self.api.mesaj(f"{alt}\n\n{metin}"[:3900])
@@ -194,6 +213,11 @@ class Haberci:
                     log.warning("bülten gönderilemedi (%d. deneme), %d olay bekletiliyor", self._bulten_hata, len(idler))
                     return
                 log.warning("bülten 10 denemede gönderilemedi, %d olay atlandı", len(idler))
+                # 24 Kas (Neon denetimi): atlanan olaylar 'gönderildi' (tg=1) işaretleniyordu -> akşam kontrolü göremiyordu.
+                # tg=2 = gönderilemedi (yeniden denenmez, ama sayılır / bayraklanır).
+                self._bulten_hata = 0
+                self.m.db.x(f"UPDATE olay SET tg=2 WHERE id IN ({','.join('?' * len(idler))})", idler)
+                return
             self._bulten_hata = 0
         self.m.db.x(f"UPDATE olay SET tg=1 WHERE id IN ({','.join('?' * len(idler))})", idler)
 
@@ -209,7 +233,7 @@ class Haberci:
     async def _durum_zamani(self):
         now = time.time()
         dk = float(self.m.ayar.get("telegram.durum_dk"))
-        if now - self.son_durum < dk * 60:
+        if now - self.son_durum < dk * 60 or now < getattr(self, "_durum_bekle", 0):
             return
         if not self._hareket_var() and now - self.son_durum < float(self.m.ayar.get("telegram.bos_durum_dk")) * 60:
             return
@@ -221,6 +245,11 @@ class Haberci:
         if ok and not sohbet:
             self.son_durum = time.time()
             self.m.db.meta_yaz("tg_son_durum", self.son_durum)
+            self._durum_hata = 0
+        elif not ok and not sohbet:
+            # 24 Kas (Neon denetimi): başarısız kart 3 sn'de bir yeniden çizilip gönderiliyordu -> artan bekleme (30 sn … 10 dk)
+            self._durum_hata = getattr(self, "_durum_hata", 0) + 1
+            self._durum_bekle = time.time() + min(600, 30 * 2 ** min(self._durum_hata - 1, 5))
         return ok
 
     def _kart(self, gun: bool = False) -> bytes:
@@ -245,24 +274,8 @@ class Haberci:
         kal = self.m.kalite.gun_ozeti() if getattr(self.m, "kalite", None) else ""   # 25 Eki: lab kalitesi satırı
         if kal:
             alt += "\n" + kal
-        try:                                                                          # 1 Kas: eşik takibi satırı
-            from .. import esik_takip as ET
-            from ..odalar import esik_ozet
-            es = ET.tg_satir(esik_ozet(self.m))
-        except Exception as e:  # noqa: BLE001
-            log.debug("eşik satırı: %s", e)
-            es = ""
-        if es:
-            alt += "\n" + es
-        try:                                                                          # 2 Kas: kaldıraç ölçümü satırı
-            from .. import kal_olcum as KO
-            from ..odalar import kal_olcum_ozet
-            ks = KO.tg_satir(kal_olcum_ozet(self.m))
-        except Exception as e:  # noqa: BLE001
-            log.debug("kaldıraç ölçüm satırı: %s", e)
-            ks = ""
-        if ks:
-            alt += "\n" + ks
+        # 24 Kas (Neon denetimi S35): süresi dolmuş iki ölçümün (eşik takibi 9 Kas, kaldıraç ölçümü 12 Kas) satırları her gece
+        # altyazıya ekleniyordu (ham '<' ile HTML'i de bozuyordu) -> kaldırıldı; modüller ve panel sayfaları duruyor.
         return await self.api.foto(png, alt, sohbet=sohbet)
 
     # ------------------------------------------------------------------ komutlar
@@ -364,18 +377,23 @@ class Haberci:
             yol, deger = arg[0], " ".join(arg[1:])
             # 12 Kas güvenlik: yönetici listesi (telegram.*) ve nabız adresi de Telegram'dan değişmez — liste boşken
             # gruptaki biri kendini yönetici yapıp gerçek modda da yetkili kalabiliyordu
-            if yol.startswith(("anahtar.", "genel.mod_", "telegram.", "genel.nabiz_url")):
+            if yol.startswith(KORUMALI_ONEK):
                 return f"<b>{MT.E(yol)}</b> Telegram'dan değiştirilemez (çekim adresi / gerçek para modu yalnız panelden)." 
             try:
                 deger_j = json.loads(deger.replace(",", ".")) if deger[:1] in "[{0123456789-" or deger in ("true", "false") else deger
             except ValueError:
                 deger_j = deger
+            red = ayar_denetle({yol: deger_j})          # 19 Kas: panelle aynı sınırlar (stop %0,3 / NaN reddedilir)
+            if red:
+                return f"<b>Ayar reddedildi</b> · {MT.E(red)}"
             o = m.ayar_komutu({yol: deger_j}, f"Telegram: {yol}")
             uyari = (o or {}).get("karar_notu") or ""
             return f"<b>Ayar uygulandı</b> · {MT.E(yol)} = {MT.E(str(deger_j))}" + (
                 "\nUyarı: " + MT.E(uyari) if "uyarı" in uyari else "")
         if k in ("dur", "devam"):
-            taraflar = ["spot", "kaldirac"] if not arg or arg[0] == "hepsi" else ["kaldirac" if arg[0].startswith("k") else "spot"]
+            if arg and arg[0].lower() != "hepsi" and taraf_coz(arg[0]) is None:
+                return "Taraf anlaşılamadı. Kullanım: /dur spot · /dur kaldirac · /dur hepsi"
+            taraflar = ["spot", "kaldirac"] if not arg or arg[0].lower() == "hepsi" else [taraf_coz(arg[0])]
             deg = {f"genel.durdur_{t}": k == "dur" for t in taraflar}
             m.ayar_komutu(deg, f"Telegram /{k}")
             return f"Yeni girişler {'durduruldu' if k == 'dur' else 'açıldı'}: {', '.join(taraflar)} (açık işlemler kurallarla sürer)"
@@ -489,12 +507,16 @@ class Haberci:
 
     def _cek(self, arg: list[str]) -> str:
         m = self.m
-        hedef = m.ayar.get("anahtar.ana_cuzdan")
-        if not hedef:
-            return "Ana cüzdan adresi tanımlı değil (panelde Finans sayfasından girilir)."
         if len(arg) < 2:
-            return "Kullanım: /cek spot 0,5  ya da  /cek spot fazla"
-        taraf = "kaldirac" if arg[0].startswith("k") else "spot"
+            return "Kullanım: /cek spot 0,5 (SOL) · /cek spot fazla · /cek kaldirac 50 ($) · /cek kaldirac fazla"
+        taraf = taraf_coz(arg[0])
+        if taraf is None:            # 19 Kas: 'Kaldirac' (telefon büyük harfi) sessizce spot SOL çekimine dönüyordu
+            return "Taraf anlaşılamadı: /cek spot … ya da /cek kaldirac …"
+        # 17 Kas: kaldıraç çekimi Arbitrum USDC adresine (panelde girilir), tutar $
+        hedef = m.ayar.get("anahtar.ana_cuzdan_evm" if taraf == "kaldirac" else "anahtar.ana_cuzdan")
+        if not hedef:
+            return ("Kaldıraç çekim adresi (Arbitrum, 0x…) tanımlı değil (panelde Finans sayfasından girilir)." if taraf == "kaldirac"
+                    else "Ana cüzdan adresi tanımlı değil (panelde Finans sayfasından girilir).")
         try:
             if arg[1] == "fazla":
                 cid = m.kasa.cekim_iste(taraf, None, hedef, hepsi_fazla=True)

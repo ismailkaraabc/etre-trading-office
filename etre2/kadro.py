@@ -591,9 +591,22 @@ class Kadro:
         acik = {r["trader_id"] for r in self.m.db.q("SELECT DISTINCT trader_id FROM pozisyon WHERE taraf=? AND"
                                                      " durum IN ('acik','aciliyor','belirsiz')", (self.taraf,))}
         # uzun dönem keşif kohortu/kontrolü ölçüm süresince (14 gün) çıkarılmaz: önceden kayıtlı deney bozulmasın
+        koru_k = set(self.ayar("koru_kaynak") or ())
+        koru_sn = float(self.ayar("koru_gun") or 0) * 86400
+
+        def korunur(t):
+            # 27 Kas: Kolscan / uzun keşif trader'ı izlemeye alındıktan (ya da geri alındıktan) sonra koru_gun gün çıkarılmaz
+            return (t.get("kaynak") in koru_k and t["durum"] == "izleniyor"
+                    and now - max(float(t.get("eklenme_ts") or 0), float(t.get("durum_ts") or 0)) < koru_sn)
         aday_olmayan = [t for t in izl if t["durum"] in ("izleniyor", "elendi") and t["id"] not in acik
+                        and not korunur(t)
                         and t["id"] not in buyuk
-                        and now - (t.get("eklenme_ts") or now) > 2 * 86400
+                        # 27 Kas (denetim): koruma yalnız İLK eklenmeye bakıyordu -> geri alınan (cikarildi -> izleniyor) trader ilk turda
+                        # yine atılıp 3 günlük beklemeye giriyordu (21 g: Kolscan geri almalarının 328/411'i < 1 sa'te; FOMO akışı 265/790'ı
+                        # 24 sa içinde). Yalnız GERİ ALMA sayılır (durum_neden "yeniden …"); eleme / kadrodan düşme korumayı yenilemez.
+                        and now - max(float(t.get("eklenme_ts") or now),
+                                      float(t.get("durum_ts") or 0) if (t["durum"] == "izleniyor" and "yeniden" in
+                                                                        str(t.get("durum_neden") or "")) else 0.0) > 2 * 86400
                         and not self._liderde(t, now)
                         and not ('"kohort": "uzun' in (t.get("param") or "") and
                                  now - float(json.loads(t.get("param") or "{}").get("kohort_ts") or 0) < 14 * 86400)]

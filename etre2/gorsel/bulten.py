@@ -35,12 +35,19 @@ ACIKLAMA = {
 }
 
 
-def kural_seviye(m) -> dict:
-    """Bülten için canlı çıkış kuralları (bot ekler)."""
+def kural_seviye(m, cep: str | None = None) -> dict:
+    """Bülten için canlı çıkış kuralları (bot ekler). 28 Kas: cep='kosucu' ise koşucu cebinin seviyeleri (ana para 2x, kademe
+    4·8·16x) — önceden cep işlemlerinin bülteninde de büyük alım kuralının 1,5x / 3·6·12x seviyeleri yazıyordu."""
     A = m.ayar
+    if cep == "kosucu":
+        from .. import kurallar as KR
+        K = KR.spot_kural_cep(KR.spot_kural(A), "kosucu")
+        return {"stop": K.stop, "ana_x": K.ana_x, "merdiven": [x[0] for x in K.merdiven], "spot_saat": K.maks_saat,
+                "kal_saat": A.get("kaldirac.secim_maks_saat"), "kal_stop": float(A.get("kaldirac.secim_stop_fiyat_pct") or 0),
+                "zirve_pct": K.zirve_dusus * 100, "cep": "kosucu"}
     return {"stop": float(A.get("spot.stop_pct")) / 100, "ana_x": float(A.get("spot.ana_para_x")),
             "merdiven": [x[0] for x in (A.get("spot.merdiven") or [])], "spot_saat": A.get("spot.maks_saat"),
-            "kal_saat": A.get("kaldirac.secim_maks_saat"), "zirve_pct": float(A.get("spot.zirve_dusus_pct") or 0)}
+            "kal_saat": A.get("kaldirac.secim_maks_saat"), "kal_stop": float(A.get("kaldirac.secim_stop_fiyat_pct") or 0), "zirve_pct": float(A.get("spot.zirve_dusus_pct") or 0)}
 
 
 def _renk(v):
@@ -92,7 +99,7 @@ def _satirlar(o: dict, kayit) -> dict | None:
     if tur == "acilis" and taraf == "spot":
         g = v.get("fiyat")
         alan = [("Yatırılan", f"{usd(v.get('usd'))} · {sayi(v.get('sol'), 4)} SOL" if sol_b else usd(v.get("usd")), M),
-                ("Kasa payı", f"%{sayi(v.get('kasa_pct') or 0, 0)}", M),
+                ("Kasa payı", f"%{sayi(v.get('kasa_pct') or 0, 0 if float(v.get('kasa_pct') or 0) >= 3 else 1)}", M),
                 ("Giriş fiyatı", _fiyat(g), M), ("Trader fiyatı", _fiyat(v.get("trader_fiyat")), M),
                 ("Bant", yuzde(v.get("bant_fark"), 2), M), ("Kayma", yuzde(v.get("kayma"), 2), M),
                 ("Gecikme", f"{sayi(v.get('gecikme') or 0, 1)} sn", M), ("Kaynak", str(v.get("kaynak") or "—"), M)]
@@ -103,9 +110,13 @@ def _satirlar(o: dict, kayit) -> dict | None:
                      ("Süre sınırı", f"{sayi(K.get('spot_saat') or 48, 0)} sa", M)]
         alan += [("Ücret", _tutar(v.get("ucret"), birim, 5), KURSUN), ("Kira", f"{_tutar(v.get('kira'), birim, 4)} · iade", KURSUN),
                  ("Mod", mod, M), ("Mint", _kisa(v.get("mint")), KURSUN)]
-        return {"renk": rk, "baslik": f"Spot alım · {v.get('sembol')}", "sag": usd(v.get("usd")), "sag_renk": M,
-                "aciklama": f"{v.get('trader')} {usd(v.get('trader_usd'), ondalik=0)} aldı; giriş kuralları sağlandı, kasanın "
-                            f"%{sayi(v.get('kasa_pct') or 0, 0)}'i ile kopyalandı." + (" Deneme koltuğu: yarım tutar." if v.get("deneme") else ""),
+        kp = float(v.get("kasa_pct") or 0)
+        kosucu = v.get("kural") == "cep_kosucu"            # 28 Kas: spot cepleri (spot/cep.py)
+        return {"renk": rk, "baslik": f"Spot alım · {'koşucu cebi · ' if kosucu else ''}{v.get('sembol')}", "sag": usd(v.get("usd")), "sag_renk": M,
+                "aciklama": f"{v.get('trader')} {usd(v.get('trader_usd'), ondalik=0)} aldı; "
+                            + ("koşucu cebinin süzgecinden geçti (küçük piyasa değeri, yüksek puanlı trader); kasa payı "
+                               if kosucu else "giriş kuralları sağlandı; kasa payı ")
+                            + f"%{sayi(kp, 0 if kp >= 3 else 1)} ile kopyalandı." + (" Deneme koltuğu: yarım tutar." if v.get("deneme") else ""),
                 "alanlar": alan}
     if tur == "acilis":
         g, liq = v.get("fiyat"), v.get("likidasyon")
@@ -116,10 +127,12 @@ def _satirlar(o: dict, kayit) -> dict | None:
                 ("Giriş fiyatı", _fiyat(g), M), ("Trader fiyatı", _fiyat(v.get("trader_fiyat")), M),
                 ("Bant", yuzde(v.get("bant_fark"), 2), M), ("Gecikme", f"{sayi(v.get('gecikme') or 0, 1)} sn", M),
                 ("Likidasyon", f"{_fiyat(liq)}" + (f" · %{sayi(uz * 100, 0)} uzakta" if uz is not None else ""), EKSI),
-                ("Çıkış planı", "trader kapatınca · stop yok", M),
+                ("Çıkış planı", f"trader kapatınca · fiyat %{sayi(float((K or {}).get('kal_stop') or 0), 0)} aleyhe stop"
+                 if float((K or {}).get('kal_stop') or 0) > 0 else "trader kapatınca · stop yok", M),
                 ("Süre sınırı", f"{sayi((K or {}).get('kal_saat') or 48, 0)} sa", M), ("Ücret", usd(v.get("ucret")), KURSUN), ("Mod", mod, M)]
-        return {"renk": rk, "baslik": f"Kaldıraç açılış · {v.get('sembol')} {yon}", "sag": usd(v.get("teminat")), "sag_renk": M,
-                "aciklama": f"{v.get('trader')} {v.get('sembol')} {yon} açtı; seçimli kopya kuralıyla aynı yönde, "
+        bant = v.get("cep") == "bant"                       # 28 Kas: kaldıraç bant cebi (kaldirac/cep.py)
+        return {"renk": rk, "baslik": f"Kaldıraç açılış · {'bant cebi · ' if bant else ''}{v.get('sembol')} {yon}", "sag": usd(v.get("teminat")), "sag_renk": M,
+                "aciklama": f"{v.get('trader')} {v.get('sembol')} {yon} açtı; {'bant cebi (seçim eşiğinin hemen altı)' if bant else 'seçimli kopya kuralıyla'} aynı yönde, "
                             f"{sayi(v.get('kaldirac') or 1, 0)}x ile açıldı." + (" Deneme: yarım tutar." if v.get("deneme") else ""),
                 "alanlar": alan}
     if tur == "kapanis":
