@@ -3704,3 +3704,54 @@ alta alındı (giriş etiketiyle çakışıyordu); yükseklik 300 -> 210 px. **�
 
 Testler 87 dosya / 1924 geçti. Motor 14:50'de yeniden başladı; sonraki küçük düzeltmeler (bülten metni) bir sonraki
 gözetmen turunda yüklenir.
+
+## 28 Kas 15:25 — Açık kaynak yayını güncellendi (cepler) + gizli veri temizliği
+
+- Yerel commit `423a4d3` (EtreV2, uzak depo yok). Yayın kopyası `etre-acik-kaynak` eşitlendi, GitHub'a gönderildi (`9fd5ef9`, main):
+  README ve tanıtım sayfası (docs/index.html) baştan yazıldı; gerçek para sonuçları (15-28 Kas), cepler tablosu, yeni panel ve kart görseli;
+  `settings.example.json` DEFAULTS + gizli olmayan canlı kural değerlerinden yeniden üretildi (sim modunda başlar).
+- **Tarama gerçek sızıntı yakaladı (yayına ÇIKMADAN):** `tests/test_15kas_pano.py` içinde kendi Solana ve Hyperliquid adreslerimiz,
+  `tests/test_17kas_kal_cekim.py` içinde ana cüzdanın ilk 6 karakteri, günlükte Telegram yönetici kimliği, iki dosyada kişisel klasör yolu.
+  Hepsi örnek değerlerle değiştirildi (kaynakta da). Tarama: settings değerleri (yedekler dahil), `/api/cuzdan` adresleri, DB'deki
+  bütün işlem imzaları ve çekim hedefleri (320 değer), adreslerin kısaltılmış biçimleri, genel anahtar desenleri -> yayında bulgu yok
+  (yalnız herkese açık USDC ve token mint adresleri).
+- Yayın kopyasında testler: 87 dosya / 1924 geçti.
+
+## 28 Kas 16:10 — Dış depolardan alınanlar: gizli veri kancası, şans/beceri ölçümü, resmî SDK ile imza karşılaştırması, DuckDB
+
+Kullanıcı: "işe yarayacak GitHub repoları… hepsinden bizim sisteme katabildiklerini ekle." Motor koduna (etre2/) DOKUNULMADI;
+hepsi araç, test ve yayın düzeni. Dış paketler motorun ortamına değil ayrı `.venv-arac` ortamına kuruldu (cüzdan anahtarlarının
+olduğu süreçte yeni bağımlılık yok).
+
+**1. Gizli veri (gitleaks + kendi taramamız).** `araclar/yayin_tara.py` kalıcı araç oldu; yayın deposuna pre-push kancası kuruldu
+(tarama + gitleaks 8.30.1, resmî sürüm, sağlama toplamı doğrulandı; `FomBot/araclar-dis/gitleaks/`). İlk çalıştırmada BUGÜNKÜ
+gönderimde gözden kaçan bir şey yakaladı: `araclar/arsiv/yamalar/yama_kaynak_kapisi.py` ham haliyle (kişisel klasör yolu) yayına
+çıkmıştı (eşitleme temiz sürümün üstüne yazmış; önceki elle taramam `arsiv/` süzgeciyle `araclar/arsiv/`'i de dışlamıştı). Temiz
+sürüm geri kondu (kaynakta da), gönderildi (`8a34059`). Anahtar/cüzdan değil, klasör yolu; git geçmişinde `9fd5ef9`–`817cd48`
+arasında duruyor. gitleaks bütün geçmişte anahtar bulmadı.
+
+**2. Şans mı, beceri mi? (`araclar/istatistik.py`, `araclar/olcum_sans.py`).** Seçim yanlılığı düzeltmeli istatistikler
+(Bailey & López de Prado). İlk ölçüm (14 gün penceresi, 206 aday, 50 seçili):
+- Tek başına bakınca seçililerin 29/50'si "kanıtlı" (PSR ≥ 0,95); 206 adayın en iyisinden şans eseri beklenen SR = 1,07 ve
+  bunu aşan seçili trader 0/50 (DSR ≥ 0,95 yok; en yükseği 0,91, 11 turla).
+- Öte yandan Benjamini–Hochberg (yanlış keşif %10) 206 adayın 28'ini "şansla açıklanamaz" buluyor: havuzda sıfırdan farklı bir
+  şey var, ama HANGİ trader olduğu 10–30 turla ayırt edilemiyor.
+- Kendi masalarımız: spot SR −0,07 (PSR 0,30); kaldıraç gerçek para SR +0,055 (PSR 0,78), SR > 0 demek için ~780 işlem gerek (elde 166).
+- UYARI (yöntem): DSR tutucudur — adaylar arası SR dağılımının tamamını şans sayar (gerçek beceri farkı varsa çıtayı fazla
+  yükseltir); turlar ±%10 kırpık ve aynı trader'ın turları bağımsız değil. Karar ölçütü değil, "ne kadar emin olamayız" göstergesi.
+  KURAL DEĞİŞMEDİ. Olası kural fikri (kullanıcı kararı, kanıtla): seçimde en az tur sayısını artırmak ya da SR'ye göre sıralamak
+  — önce gölgede iki yarılı ileri test ister.
+
+**3. Resmî Hyperliquid SDK ile karşılaştırma (`tests/test_28kas_istatistik.py`, araç ortamında 46 test).** `tel()` ==
+`float_to_wire`, `eylem_hash` == `action_hash`, emir ve kaldıraç imzaları (`l1_imza`) resmî imzayla BİREBİR aynı; emir eylemi alan
+sırası dahil aynı; çekim ve sınıf aktarımı imzaları SDK imzalayıcısıyla aynı (SDK `signatureChainId` olarak 0x66eee yazar, biz
+0xa4b1; alan serbesttir, hata değil). Motor ortamında SDK olmadığı için bu bölüm atlanır (20 test).
+
+**4. DuckDB (`araclar/duck.py`).** Canlı SQLite'ı salt okunur bağlar. Dürüst not: bağlı SQLite üzerinde hız kazancı YOK (aynı
+sorgu 0,67 sn / SQLite 0,60 sn); kazanç sorgu rahatlığı (GROUP BY ALL, median, pencere işlevleri).
+
+**Bakıp eklemediklerim:** litestream (Windows desteği doğrulanmadı, yedeklere dokunma talimatı var); lightweight-charts (panel
+grafiğini değiştirir, onay ister); pump.fun referansı (dinleyicimiz zaten aynı yöntemi kullanıyor: logsSubscribe + olay çözme;
+"bacak geride" uyarıları çözümleme değil ücretsiz RPC gecikmesi); freqtrade ileri bakış denetimi (bizde karşılığı gölge kolları
+ve ön kayıtlı testler; ayrı bir denetim aracı yazılmadı); küçük depolar (evidence-deflator, skill-backtest-overfit, purgedcv)
+KURULMADI — formüller kamuya açık makalelerden kendi kodumuzla yazıldı.

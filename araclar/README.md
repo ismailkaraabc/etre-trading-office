@@ -80,3 +80,15 @@ Elle çalıştırılan betikler; motor bunları çağırmaz. Hepsi canlı verita
 - `bulten_onizle.py` — —
 - `kart_onizle.py` — Telegram kartlarını canlı veritabanının KOPYASIYLA çizer (motoru etkilemez)
 - `logo_uret.py` — etre logosu (kayık daire, 11 Kas Bilanço tasarım sistemi) -> simge.ico, etre2/web/simge.png, etre2/web/logo.png
+
+## Dış depolardan alınanlar (28 Kas)
+
+- `yayin_tara.py` — Yayın öncesi gizli veri taraması: ayar değerleri, kendi cüzdan adresleri (kısaltılmışları dahil), DB'deki işlem
+  imzaları, kişisel yollar, genel anahtar desenleri. `--kanca-kur` yayın deposuna pre-push kancası kurar (yanında gitleaks varsa onu da çalıştırır).
+- `istatistik.py` — Şans/beceri istatistikleri (PSR, söndürülmüş Sharpe, en kısa geçmiş, Šidák, Benjamini–Hochberg); bağımlılık yok.
+- `olcum_sans.py` — Seçili kaldıraç trader'ları ve kendi masalarımız seçim yanlılığı düzeltilince şansla açıklanabiliyor mu? Yalnız ölçer.
+- `duck.py` — DuckDB ile canlı SQLite dosyalarında salt okunur analiz (`GROUP BY ALL`, `median`…). ARAÇ ORTAMIYLA çalışır.
+
+Araç ortamı (`.venv-arac`, motorun ortamından ayrı; motorun bağımlılıklarına dış paket eklenmez):
+`python -m venv .venv-arac` · `.venv-arac\Scripts\pip install duckdb hyperliquid-python-sdk httpx numpy`
+`tests\test_28kas_istatistik.py` bu ortamla çalıştırılınca `etre2/hl/borsa.py` imzalarını resmî Hyperliquid SDK ile karşılaştırır.

@@ -20,3 +20,4 @@ pip.log
 
 # yarım kalan atomik görsel yazımları
 etre2/web/.*.tmp
+.venv-arac/
