@@ -20,7 +20,7 @@ Katkın için teşekkürler. Bu proje gerçek parayla çalışabilen bir bot old
   ağ çağrıları) ayrıca ve satır satır incelenir. Bu dosyalarda yeni bir dış adres, yeni bir ağ isteği veya anahtar okuma
   varsa PR açıklamasında açıkça belirt.
 - **Yeni bağımlılık** eklemeden önce sor. Bağımlılık azsa, güvenlik yüzeyi de küçük kalır.
-- **Strateji değişikliği = ileri test.** Giriş/çıkış kuralını değiştiren bir PR, kanıtla gelir: lab kolu ya da
+- **Strateji değişikliği = kanıt.** Giriş/çıkış kuralını değiştiren ya da yeni cep ekleyen bir PR, kanıtla gelir: lab kolu ya da
   `araclar/ileri_test_*` biçiminde, ölçütleri önceden yazılmış bir test. "Bende kâr etti" tek başına yeterli değil.
 - **Kod dili Türkçe.** Değişken, fonksiyon ve yorumlar çevredeki kodla aynı dilde ve aynı yoğunlukta olsun.
   Issue ve PR İngilizce de yazılabilir.
@@ -36,4 +36,4 @@ Katkın için teşekkürler. Bu proje gerçek parayla çalışabilen bir bot old
 
 ## Davranış
 
-Saygılı ol. Kimseyi gerçek parayla risk almaya zorlama, "kesin kazanç" vaadi verme.
+Saygılı ol. Kimseyi gerçek parayla risk almaya zorlama, "kesin kazanç" vaadi verme. Ayrıntı: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).

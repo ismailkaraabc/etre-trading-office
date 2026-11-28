@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Güvenlik açığı
+    url: https://github.com/ismailkaraabc/etre-trading-office/security/advisories/new
+    about: Herkese açık issue açma; özel olarak bildir.
+  - name: Soru ve sohbet
+    url: https://x.com/yavruetre_tr
+    about: 𝕏 @yavruetre_tr
