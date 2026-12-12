@@ -1,0 +1,30 @@
+{
+  "ad": "buyuk_alim_v1",
+  "kayit_zamani": "2026-10-24 05:30 (TSS) — test başlamadan önce yazıldı ve git'e işlendi; sonradan DEĞİŞTİRİLMEZ",
+  "kullanici_karari": "24 Eki: 'Büyük alım filtresini ölçütleri önceden yazılmış 7 günlük ileri teste al; canlı kurallara dokunma.'",
+  "hipotez": "Spot'ta trader'ın alımı büyük (≥3000$) ve token likit (≥30k$) ve giriş fiyatı bant içindeyse kopya gölge, aynı bant içindeki diğer alımlardan daha iyi sonuç verir. Kaynak: 24 Eki geriye dönük analiz (araclar/islem_sinyal_analiz.py) — n 404, +6,8% [+2,6,+11,5], iki yarıda da artı; ~10 kombinasyon denendiği için (çoklu test) ileri test şart.",
+  "pencere": {"baslangic_ts": 1792809000, "bitis_ts": 1793413800, "aciklama": "2026-10-24 05:30 – 2026-10-31 05:30 (yerel); bu aralıkta AÇILAN gölgeler"},
+  "evren": "spot lab gölgeleri: lab_sonuc kol='ana' (':bayat:gec' gibi hariç tutulanlar dahil değil), kaynak<>'gecmis', pozisyon.sinyal_id ile alım sinyaline bağlı",
+  "gruplar": {
+    "bant": "pozisyon.kayma_pct NULL ya da ≤ 0.03",
+    "A_filtre": "bant VE likidite ≥ 30000 (pozisyon.durum_json.lik, yoksa token.likidite) VE sinyal.usd ≥ 3000",
+    "B_kontrol": "bant VE A_filtre değil"
+  },
+  "sonuc_olcusu": "gölge sonucu, [-1, +3] aralığına kırpılmış (sistemin kendi sınırı) — birincil. +%50 kırpık sonuç yalnız bilgi amaçlı raporlanır, karara girmez.",
+  "basari_olcutleri_hepsi_saglanmali": [
+    "n(A) ≥ 100 kapanmış gölge",
+    "ortalama(A) > 0",
+    "ortalama(A) − ortalama(B) farkının bootstrap %95 güven aralığının alt sınırı > 0 (2000 yeniden örnekleme, tohum 24)",
+    "pencerenin günlerinde (A ve B'nin her ikisinde ≥ 5 gölge olan günler) A ortalaması B'den büyük olan gün oranı ≥ %57 (7 günde ≥ 4)"
+  ],
+  "karar": {
+    "gecti": "Filtre gerçek kurala aday olur; uygulama ayrıca kullanıcı onayıyla (önce sim ana masada).",
+    "gecmedi": "Hipotez reddedilir; geriye dönük sonuç şans kabul edilir; kural değişmez.",
+    "yetersiz_veri": "n(A) < 100 ise karar verilmez; pencere bir kez 7 gün uzatılabilir (uzatma da önceden yazılı bu kural)."
+  },
+  "kurallar": [
+    "Ara bakış serbest ama erken karar YOK (yalnız pencere bitince ve A'nın açılan gölgeleri kapanınca).",
+    "Filtre tanımı, eşikler ve ölçütler test süresince değiştirilmez; değişirse yeni sürüm (buyuk_alim_v2) yeni pencereyle başlar.",
+    "Canlı kurallar (spot masa, oda, deneme) bu test için değiştirilmez."
+  ]
+}

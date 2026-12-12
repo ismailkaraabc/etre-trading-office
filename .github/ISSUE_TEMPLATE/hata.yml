@@ -1,0 +1,44 @@
+name: Hata bildirimi
+description: Beklenmeyen davranış, çökme ya da yanlış hesap
+labels: ["hata"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Güvenlik açığı (anahtar sızıntısı, yetkisiz komut, para çekme yolu) için **issue açma**: SECURITY.md'ye bak.
+        Günlük ya da ekran görüntüsü eklerken API anahtarı, cüzdan adresi ve Telegram kimliği olmadığından emin ol.
+  - type: textarea
+    id: ne
+    attributes:
+      label: Ne oldu?
+      description: Ne bekliyordun, ne gördün?
+    validations:
+      required: true
+  - type: textarea
+    id: adim
+    attributes:
+      label: Nasıl tekrarlanır?
+      placeholder: "1. ...\n2. ..."
+  - type: dropdown
+    id: mod
+    attributes:
+      label: Mod
+      options: [Simülasyon, Gerçek para, Bilmiyorum]
+    validations:
+      required: true
+  - type: dropdown
+    id: masa
+    attributes:
+      label: Masa
+      options: [Spot, Kaldıraç, İkisi de, Panel / Telegram, Kurulum]
+  - type: textarea
+    id: gunluk
+    attributes:
+      label: İlgili günlük satırları
+      description: veri/kayit/motor.log içinden (gizli veriyi sil)
+      render: text
+  - type: input
+    id: surum
+    attributes:
+      label: Sürüm
+      description: git rev-parse --short HEAD çıktısı, Windows ve Python sürümü

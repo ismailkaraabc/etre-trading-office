@@ -1,0 +1,38 @@
+{
+  "ad": "ilk10_v1",
+  "kayit": "2026-10-26 00:25 TSİ. Bu dosya pencere bitene dek DEĞİŞMEZ. Canlı ayarlara dokunulmaz (oda_min 20, tutarlar aynı); test yalnız lab gölgelerinden ölçülür.",
+  "pencere": {"bas": "2026-10-26T01:00:00", "bit": "2026-10-31T12:00:00", "saat_dilimi": "TSİ (yerel)"},
+  "soru": "Odayı 20'den sıralamadaki ilk 10'a indirip tutarı artırmak daha çok kâr getirir mi? (spot ve kaldıraç ayrı)",
+  "kaynak": {
+    "golge": "lab_sonuc kol='ana' (':gec' kolları otomatik hariç), COALESCE(kaynak,'v2')='v2'",
+    "temiz_veri_bas": {"spot": "2026-10-23T19:00:00", "kaldirac": "2026-10-19T23:00:00"}
+  },
+  "siralama": {
+    "adim_sa": 6,
+    "aciklama": "Pencere başından itibaren her 6 saatte bir an t0. Her trader için temiz veri başlangıcından sonra açılmış ve t0'dan önce kapanmış son 8 gölgenin sonucu [-1, 3] kırpılıp toplanır. En az 3 gölge ve toplam > 0 olanlar toplama göre sıralanır: sıra 1-10 = ilk10, 11-20 = 11-20, geri kalan herkes = havuz.",
+    "son_n": 8, "min_n": 3, "kirp_skor": [-1, 3]
+  },
+  "sonuc": {
+    "aciklama": "Bir trader'ın [t0, t0+6 sa) içinde AÇILAN gölgeleri o anın grubuna yazılır. Ana ölçü sonucu [-1, +0.5] kırpılır (tek pump ortalamayı sürüklemesin); [-1, 3] yalnız bilgi için raporlanır.",
+    "kirp": [-1, 0.5]
+  },
+  "olcutler": {
+    "spot":     {"ilk10_min_n": 150, "diger_min_n": 100, "fark_gte": 0.02,  "kar_ort_gte": 0.01},
+    "kaldirac": {"ilk10_min_n": 150, "diger_min_n": 100, "fark_gte": 0.005, "kar_ort_gte": 0.003},
+    "ortak": {
+      "F1_fark": "ilk10 ortalaması − 11-20 ortalaması >= fark_gte",
+      "F2_guven": "adım başı fark (iki grupta da >= 3 gölge olan adımlar, en az 8 adım) bootstrap %95 GA alt sınırı > 0",
+      "F3_tek_trader": "her grupta toplam katkısı en büyük trader çıkarılınca fark hâlâ > 0",
+      "F4_kar": "ilk10 ortalaması >= kar_ort_gte VE ilk10 medyanı > 0 (daha az zarar değil, gerçek kâr)"
+    }
+  },
+  "karar": {
+    "kar": "n yeterli ve F1+F2+F3+F4 geçerse (o taraf için): kullanıcıya önce SİM ana masada oda 10 + tutar 1,5x önerilir (2x değil); gerçek paraya geçiş ayrı karar.",
+    "az_zarar": "n yeterli, F1+F2+F3 geçer, F4 kalırsa: ilk 10 yalnız daha az kaybettiriyor; oda 10 sim'de denenebilir ama TUTAR ARTIRILMAZ, gerçek para önerilmez.",
+    "red": "F1, F2 ya da F3'ten biri kalırsa: sıralama ileriyi öngörmüyor, oda 20 kalır, tutar değişmez.",
+    "yetersiz": "n yetersizse karar yok; pencere uzatılmaz, gerekirse v2 yeni pencereyle açılır."
+  },
+  "onceki_kanit": "10-26 00:20 geriye dönük (aynı yöntem, pencere öncesi): spot ilk10 −%4,0 / 11-20 −%10,6 / havuz −%11,4 (yalnız 3 karşılaştırılabilir adım); kaldıraç ilk10 +%0,0 / 11-20 −%0,8, en iyi trader çıkınca ilk10 −%2,4 vs −%1,4. Ana defter ikiye bölme: kaldıraç ilk10 −%1 vs diğer −%0.",
+  "degerlendirici": "araclar/ileri_test_ilk10.py (pencere bitmeden çalıştırmak serbest, karar yalnız pencere sonunda)",
+  "karar_zamani": "En erken 2026-10-31 18:00 TSİ: son adımda açılan gölgelerin çoğu kapansın diye (açık kalanlar sayılmaz)."
+}

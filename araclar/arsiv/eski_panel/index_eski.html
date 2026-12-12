@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ETRE v2 · Trading Office</title>
+<link rel="icon" href="/web/simge.png">
+<link rel="stylesheet" href="/web/stil.css">
+</head>
+<body>
+<header id="ust">
+  <div class="logo"><img src="/web/logo.png" alt="ETRE v2 · Trading Office"></div>
+  <nav id="menu" aria-label="Bölümler"></nav>
+  <div class="rozetler">
+    <span class="rozet spot" id="r-spot">SPOT · SİM</span>
+    <span class="rozet kal" id="r-kal">KALDIRAÇ · SİM</span>
+    <span class="rozet" id="r-tg" title="Telegram">TELEGRAM</span>
+    <span class="nokta" id="r-saglik" title="Motor bağlantısı"></span>
+  </div>
+  <div id="ticker" class="ticker-serit" title="Canlı piyasa ve motor göstergeleri">
+    <span class="tick-oge" id="tick-sol" title="Solana Canlı Fiyatı">SOL <b>$—</b></span>
+    <span class="tick-oge" id="tick-bugun" title="Bugün Net Kâr/Zarar (Spot + Kaldıraç)">BUGÜN <b id="tick-bugun-val">$—</b></span>
+    <span class="tick-oge" id="tick-gecikme" title="Motor Yanıt Gecikmesi">⚡ <b id="tick-gecikme-val">— ms</b></span>
+  </div>
+  <div class="sag">
+    <span id="vardiya" class="soluk"></span>
+    <span id="saat"></span>
+    <button class="dugme" id="b-ses" title="Sesli bildirimleri aç/kapat (S tuşu)">🔊</button>
+    <button class="dugme" id="b-tema" title="Koyu / Açık tema (T tuşu)">🌙</button>
+    <button class="dugme" id="b-detay" title="Detay ekranı: ofis yok, tam ekran, her sayfa ayrıntılı (D tuşu)">Detay ekranı</button>
+    <button class="dugme" id="b-ofis" title="Ofis görselini aç/kapat (O tuşu) — kapalıyken RAM/CPU/GPU harcamaz; Telegram etkilenmez">Ofisi kapat</button>
+    <button class="dugme altin" id="b-gercek">Gerçeğe geç</button>
+  </div>
+</header>
+<main>
+  <section id="sol">
+    <div id="canli"></div>
+    <div id="oda-sayfa" hidden>
+      <div class="oda-bas">
+        <h1 id="oda-ad"></h1>
+        <button class="dugme" id="oda-kapat" title="Canlı duruma dön (Esc)">Kapat ✕</button>
+      </div>
+      <div id="oda-icerik"></div>
+    </div>
+  </section>
+  <section id="sag">
+    <div id="ofis-kap">
+      <canvas id="ofis"></canvas>
+      <div id="ofis-ipucu" hidden></div>
+    </div>
+  </section>
+</main>
+<div id="modal" hidden><div class="modal-ic"><div id="modal-icerik"></div></div></div>
+<div id="bildirim"></div>
+<canvas id="kutlama-tuval"></canvas>
+<script src="/web/ortak.js"></script>
+<script src="/web/canli.js"></script>
+<script src="/web/detay.js"></script>
+<script src="/web/odalar.js"></script>
+<script src="/web/ofis.js"></script>
+<script src="/web/uygulama.js"></script>
+</body>
+</html>

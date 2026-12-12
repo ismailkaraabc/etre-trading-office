@@ -1,0 +1,37 @@
+{
+  "ad": "meta_etiket_v1 (geriye dönük, walk-forward)",
+  "kayit": "2026-10-29 TSİ, sonuçlara bakılmadan ÖNCE yazıldı. Değişirse v2 olur; bu dosya değişmez.",
+  "kullanici_karari": "29 Eki: 'Evet, test et' (trader yerine işlem seçimi / meta-etiketleme fikri, canlıya dokunmadan).",
+  "soru": "Trader kim olursa olsun, tek tek alım sinyallerini puanlayan bir model, havuzun tamamından seçtiği işlemlerde havuzdan ve 'trader geçmişi' seçicisinden daha iyi mi, ve seçilenler kârlı mı?",
+  "evren": "spot lab gölgeleri, lab_sonuc kol='zirve30' (tüm dönem boyunca aynı kural; ana kolun kuralı 26 Eki'de değişti), kaynak 'v2' ya da NULL, acilis_ts >= 2026-10-23 19:00 (temiz veri başlangıcı), pozisyon.sinyal_id ile alım sinyaline bağlı. Sonuç [-1, +1] kırpılır (birincil); [-1, 3] bilgi için.",
+  "ozellikler_hepsi_sinyal_anindan_once_bilinen": {
+    "goreli_tutar": "log(usd / trader'ın ÖNCEKİ alımlarının medyan usd'si), en az 3 önceki alım; yoksa 'bilinmiyor' kovası",
+    "giris_sirasi": "bu alımdan önce aynı tokeni alan farklı izlenen trader sayısı (tüm geçmiş)",
+    "erkencilik_huyu": "trader'ın ÖNCEKİ alımlarında tokeni ilk alan (sıra 0) olma oranı, en az 5 önceki alım",
+    "token_yasi_dk": "ts − token.olusma",
+    "likidite": "pozisyon.durum_json.lik (0 = bilinmiyor)",
+    "usd": "trader'ın alım tutarı",
+    "trader_gecmis": "trader'ın bu girişten ÖNCE kapanmış son 10 zirve30 sonucunun ortalaması (kırpık), en az 3",
+    "son2": "son 2 kapanmış sonucun toplamı",
+    "patlama": "trader'ın son 60 dk alım sayısı",
+    "saat": "yerel saat",
+    "gecikme_sn": "pozisyon.gecikme_sn",
+    "kayma_pct": "pozisyon.kayma_pct",
+    "kaynak": "sinyal.kaynak"
+  },
+  "model": "Her özellik eğitim verisinin beşte birlik dilimlerine (+ bilinmiyor) bölünür, tek sıcak kodlanır; ridge regresyon (alfa 50) hedef = kırpık sonuç. Hiperparametre ayarı YOK.",
+  "walk_forward": "Günlük katlar (TSİ gün). Test günü D için eğitim = cikis_ts < D başlangıcı olan gölgeler (etiket sızıntısı yok). İlk 2 gün yalnız eğitim. Eşik = eğitim tahminlerinin %80'lik dilimi; test günündeki tahmini eşiği geçenler 'seçilen'.",
+  "karsilastirma": {
+    "havuz": "test günlerindeki tüm gölgeler",
+    "trader_gecmisi_secici": "aynı sayıda: trader_gecmis özelliği en yüksek %20 (eşik eğitimden)"
+  },
+  "basari_olcutleri_hepsi": [
+    "G1: seçilen n >= 300",
+    "G2: ort(seçilen) − ort(havuz) token (mint) kümeli bootstrap %95 GA alt sınırı > 0 (2000, tohum 29)",
+    "G3: ort(seçilen) > 0 (kırpık [-1,1])",
+    "G4: test günlerinin >= %60'ında seçilen > havuz",
+    "G5: ort(seçilen) > ort(trader_gecmisi_secici)"
+  ],
+  "karar": "Hepsi geçerse: canlıya ALINMAZ; 10-31 12:00'den sonra donmuş ileri teste aday (yeni ön kayıt). G2+G4 geçer G3 kalırsa: filtre değerli ama tek başına kâr getirmiyor. G2 kalırsa: fikir bu veride reddedildi.",
+  "ek_kalicilik": "Trader başına zaman medyanında iki yarı: (a) ortalama sonuç, (b) erkencilik oranı, (c) medyan göreli tutar varyansı yerine ortalama log tutar — yarılar arası Spearman. Karar ölçütü değil, bilgi."
+}

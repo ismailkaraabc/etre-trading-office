@@ -1,0 +1,83 @@
+{
+  "ad": "esik_v2",
+  "kayit_zamani": "2026-11-02 ~00:25 (TSİ) — penceredeki ilk gölgeler kapanmadan (pencere n=0) yazıldı; sonradan DEĞİŞTİRİLMEZ",
+  "kullanici_karari": "1 Kas: '+3000 ve 30k kuralı çok iyi oldu ... belki 2000 üstü de kazandırıyordur, belki 500 dolar üstü. Bunların hepsini takip edecek bir sistem olsun.' Canlı kural (spot.kopya_min_usd 3000, kopya_min_lik 30000) bu test için DEĞİŞMEZ. 2 Kas 00:2x: 'Sadece 30 likidite değil onu da ayıralım parçalara.'",
+  "hipotez": "Spot'ta 3000$ altındaki alım bantlarından en az biri (likidite ≥30k$ ya da <30k$) tek başına kârlıdır; kârlıysa eşik o banda indirilebilir. Bant kendi başına ölçülür (birikimli '≥X$' toplamı 3000$+ kârı tarafından taşınabildiği için karar ölçüsü değildir).",
+  "pencere": {
+    "baslangic_ts": 1793566800,
+    "bitis_ts": 1794171600,
+    "aciklama": "2026-11-02 00:00 – 2026-11-09 00:00 (yerel); bu aralıkta AÇILAN gölgeler. Bilgi amaçlı 'temiz geçmiş' 2026-10-29 16:11'den (lab fiyatsız açılış düzeltmesi) başlar, karara girmez."
+  },
+  "evren": "spot lab gölgeleri: lab_sonuc kol='ana' (':gec' ile işaretlenmiş kollar hariç), kaynak<>'gecmis', pozisyon.sinyal_id ile alım sinyaline bağlı, bant içi (pozisyon.kayma_pct NULL ya da ≤ 0.03), likidite bilinen (durum_json.lik).",
+  "tekillestirme": "Her hücrede token başına yalnız İLK gölge (ana masa aynı token'a bir kez girer; aynı token'ı alan birden çok trader ya da tekrar alımlar örneklemi şişirmez).",
+  "hucreler": {
+    "alim_usd_bantlari": [
+      [
+        500,
+        1000
+      ],
+      [
+        1000,
+        2000
+      ],
+      [
+        2000,
+        3000
+      ],
+      [
+        3000,
+        null
+      ]
+    ],
+    "likidite_bantlari": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        10000
+      ],
+      [
+        10000,
+        30000
+      ],
+      [
+        30000,
+        100000
+      ],
+      [
+        100000,
+        null
+      ]
+    ],
+    "not": "20 hücre; likidite (0,0) = tam 0 (havuz yok / eğri), diğerleri [alt, üst). 3000+ ve ≥30k (30–100k + 100k+) yürürlükteki kural."
+  },
+  "sonuc_olcusu": "gölge sonucu, [-1, +3] aralığına kırpılmış.",
+  "kopya_teyidi": "Aynı hücrenin 'kopya' kolu (giriş fiyatı ana masanın Jupiter teklifi, daha gerçekçi) aynı tekilleştirmeyle.",
+  "basari_olcutleri_hepsi_saglanmali": [
+    "n (tekil token) ≥ 100",
+    "ortalama > 0",
+    "token bootstrap %99,5 güven aralığının alt sınırı > 0 (2000 yeniden örnekleme, tohum 24; 20 hücre aynı anda test edildiği için sıkılaştırılmış)",
+    "kopya kolu n ≥ 30 ve ortalama > 0",
+    "en az 5 tekil token olan günlerde ortalaması artı olan gün oranı ≥ %60"
+  ],
+  "etiketler": {
+    "KÂRLI ADAY": "tüm ölçütler sağlandı (pencere bitmeden yalnız izleme etiketi)",
+    "ZARARDA": "%99,5 güven aralığının üst sınırı < 0",
+    "VERİ BİRİKİYOR": "n < 100 ya da pencere 7 günü doldurmadı",
+    "BELİRSİZ": "diğer"
+  },
+  "karar": {
+    "gecti": "Bant canlı kurala ADAY olur; eşik değişikliği yalnız kullanıcı onayıyla, önce sim ana masada.",
+    "gecmedi": "Bant kâr etmiyor kabul edilir; eşik değişmez.",
+    "yetersiz_veri": "n < 100 ise karar verilmez; pencere bir kez 7 gün uzatılabilir."
+  },
+  "kurallar": [
+    "Ara bakış serbest (panel Lab odası, gün sonu Telegram satırı) ama erken karar YOK.",
+    "Karar pencere bittikten ve penceredeki ilgili gölgeler kapandıktan sonra (spot maks_saat 48 sa).",
+    "Bantlar, eşikler ve ölçütler test süresince değişmez; değişirse esik_v3 yeni pencereyle başlar.",
+    "Lab gölgesi 0,05 SOL ile ölçülür; canlı giriş ~0,16 SOL -> fiyat etkisi canlıda daha büyük. <30k likiditede bu fark daha önemli."
+  ],
+  "onceki_surum": "esik_v1 (araclar/ileri_test_esik_v1.json, arşiv): likidite yalnız ≥30k/<30k, 8 hücre, %99 GA. Pencere ve diğer ölçütler aynı."
+}

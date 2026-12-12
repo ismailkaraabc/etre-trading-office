@@ -1,0 +1,53 @@
+{
+ "ad": "fikirler_v2",
+ "kayit": "2026-10-24 ~11:50 TSİ, git commit = kanıt. Bu dosya pencere bitene dek DEĞİŞMEZ.",
+ "pencere": {
+  "bas": "2026-10-24T12:00:00",
+  "bit": "2026-10-31T12:00:00",
+  "saat_dilimi": "TSİ (yerel)"
+ },
+ "kaynak": "lab_sonuc kol='ana' (':gec' hariç), yalnız canlı gölge (kaynak 'v2' ya da NULL; 'gecmis' hariç), açılış penceresi içinde, sonuç [-1, 3] kırpılır",
+ "dokunulmayan": "Canlı kurallar ve buyuk_alim_v2 ileri testi değişmez. Bu test yalnız ölçer; geçen hipotez bile otomatik canlıya alınmaz, kullanıcı karar verir.",
+ "onceki_kanit": "araclar/fikir_analiz.py + araclar/fikir_kaldirac.py (ileri test öncesi veri; DURUM.md 24 Eki 07:45)",
+ "hipotezler": {
+  "H1_volatil_rejim": {
+   "fikir": 5,
+   "taraf": "kaldirac",
+   "tanim": "Gölge açılışında BTC'nin son 4 saatlik değişimi |d| > %1 (arsiv.db hl_mum BTC 15 dk kapanışları; açılıştan önceki son mum vs 4 sa önceki)",
+   "karsi": "|d| <= %1",
+   "gecme": {
+    "min_n_volatil": 80,
+    "ort_volatil_gt": 0.0,
+    "fark_puan_gte": 1.0,
+    "fark_90_alt_gt": 0.0
+   },
+   "olcum": "fark = ort(volatil) - ort(yatay); %90 aralık trader kümeli bootstrap (tohum 24, 2000)"
+  },
+  "H2_funding_karsi": {
+   "fikir": 5,
+   "taraf": "kaldirac",
+   "tanim": "Kalabalığa karşı: (short ve giriş funding >= 1.25e-05) ya da (long ve giriş funding <= 0). Funding = pozisyon.durum_json.rejim.fnd (24 Eki 07:45'ten itibaren yazılıyor)",
+   "karsi": "Kalabalık tarafı: (long ve funding >= 1.25e-05) ya da (short ve funding <= 0)",
+   "gecme": {
+    "min_n": 60,
+    "ort_gt": 0.0,
+    "ort_90_alt_gt": 0.0
+   }
+  }
+ },
+ "kesif_izleme_karar_yok": {
+  "not": "Spot fikirleri (1, 2, 6, 8, 9, 10) önceki veride POZİTİF kova vermedi; yalnız yön tutarlılığı izlenir, gerçek para kararı için yeni ön kayıt gerekir.",
+  "E1_konsensus_4arti": "önceki 30 dk'da aynı tokena giren başka izlenen trader >= 4 (sinyal tablosu)",
+  "E2_cok_genc": "token yaşı <= 30 dk (token.olusma)",
+  "E3_yasli": "token yaşı > 7 gün",
+  "E4_likidite_30k": "gölge giriş likiditesi >= 30 000 $"
+ },
+ "fikir_7_boyut": "Yalnız H1 ya da H2 geçerse: o kovada yarım Kelly f = ort / varyans (kırpılmış sonuçlar), tavan 2x temel boyut. Geçmezse boyut değişmez.",
+ "olen_fikirler": {
+  "4_kaybedenin_tersi": "ters ≈ %-0,6 [-3,7, +1,8], 18 trader; avantaj yok",
+  "10_isinma": "son 5 sonuç ile sonraki sonuç arasında tekdüze ilişki yok",
+  "3_satici_takibi": "kullanıcı reddetti"
+ },
+ "onceki_surum": "fikirler_v1 (araclar/ileri_test_fikirler.json, arşiv)",
+ "v2_nedeni": "24 Eki 11:40: v1 penceresinin verisi GeckoTerminal yanlış-token mumlarıyla kirlenmişti (araclar/gt_bozuk_isaretle.py, DURUM.md 24 Eki 11:40). Kullanıcı kararı (24 Eki ~11:45): 'İleri testler için v2 aç, yeni pencere bugünden başlasın.' Ölçütler v1 ile AYNI; yalnız pencere yeni ve kaynak düzeltmesi (gt_doldur token=mint, _kademe yüzde) devrede. v1 dosyası arşiv olarak değişmeden kalır."
+}

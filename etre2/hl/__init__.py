@@ -1,0 +1,5 @@
+"""Hyperliquid: veri istemcisi (info + WS), liderlik tablosu, gerçek emir imzası/borsa."""
+INFO = "https://api.hyperliquid.xyz/info"
+BORSA = "https://api.hyperliquid.xyz/exchange"
+WS = "wss://api.hyperliquid.xyz/ws"
+LIDER = "https://stats-data.hyperliquid.xyz/Mainnet/leaderboard"

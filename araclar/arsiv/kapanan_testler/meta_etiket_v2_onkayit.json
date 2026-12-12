@@ -1,0 +1,22 @@
+{
+  "ad": "meta_etiket_v2 — oda (bizim sistem) + işlem puanı birleşimi, geriye dönük walk-forward",
+  "kayit": "2026-10-29 ~16:40 TSİ, birleşik sonuçlara bakılmadan ÖNCE yazıldı (v1 sonuçları biliniyordu). Değişmez.",
+  "kullanici_karari": "29 Eki: 'Hem onu düzeltelim hem senin önerdiğin sistemle bizimkini birleştirip daha iyi bir oran çıkarabilir miyiz.'",
+  "evren": "v1 ile aynı (spot lab, kol='zirve30', kaynak v2/NULL, 10-23 19:00+, [-1,1] kırpık) + fiyatsız açılan gölgeler HARİÇ (29 Eki lab düzeltmesiyle ':fiyatsiz:gec' işaretlenenler; v1'deki --taze kümesi).",
+  "model": "v1 ile birebir aynı (13 özellik, beşte bir dilim + ridge alfa 50, günlük walk-forward, eşik = eğitim tahminlerinin %80'lik dilimi).",
+  "oda_uyeligi": "Gölgenin sinyal anında trader'ın durumu trader_log'dan yeniden kurulur (o andan önceki son 'yeni' değer). ODA = 'oda' ya da 'deneme' (canlı kopyalanan kadro).",
+  "gruplar": {
+    "A_oda": "test günlerinde ODA trader'larının gölgeleri (bizim sistem)",
+    "B_model": "model eşiğini geçen gölgeler (tüm havuz; v1 seçimi)",
+    "C_birlesik": "ODA VE model eşiğini geçen (odayı model süzer)",
+    "H_havuz": "test günlerindeki tüm gölgeler"
+  },
+  "basari_olcutleri_C_icin_hepsi": [
+    "B1: n(C) >= 100",
+    "B2: ort(C) − ort(A) trader kümeli bootstrap %95 GA alt sınırı > 0 (2000, tohum 29) — model odayı iyileştiriyor mu",
+    "B3: ort(C) > 0 — birleşik sistem kârlı mı",
+    "B4: A ve C'de >= 10 gölge olan test günlerinin >= %60'ında C > A"
+  ],
+  "bilgi_karar_disi": "B'ye karşı C; ana kol sonuçları; eşik %50'lik dilim ile C; oda üyeliğini 14. özellik olarak ekleyen model.",
+  "karar": "B1-B4 geçerse: canlıya ALINMAZ; 10-31 12:00 sonrası donmuş ileri test (oda alımlarına model süzgeci, yalnız ölçüm). B2 geçip B3 kalırsa: süzgeç odayı iyileştiriyor ama kâr yok. B2 kalırsa: birleşim bu veride değer katmıyor."
+}

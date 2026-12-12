@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>etre</title>
+<link rel="icon" href="/web/simge.png">
+<link rel="stylesheet" href="/web/stil.css">
+<link rel="stylesheet" href="/web/terminal.css">
+</head>
+<body>
+<div id="t-app">
+  <header id="t-ust">
+    <a class="t-marka" href="#" data-git="genel" aria-label="etre · Genel">
+      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><path d="M15 4a12 12 0 0 0 0 24z" fill="#0A0A0A" transform="translate(0 2)"></path><path d="M17 4a12 12 0 0 1 0 24z" fill="#0A0A0A" transform="translate(0 -2)"></path></svg>
+      <b>etre</b>
+    </a>
+    <nav id="t-nav" aria-label="Bölümler"></nav>
+    <div class="t-sag">
+      <div class="t-gost"><small>SOL/USD</small><b id="g-sol">—</b></div>
+      <div class="t-gost"><small>bugün</small><b id="g-bugun">—</b></div>
+      <div class="t-gost"><b id="g-motor">—</b></div>
+      <div class="t-gost"><b id="g-mod">—</b></div>
+      <div class="t-gost"><b id="g-saat">—</b></div>
+      <div class="t-dugmeler">
+        <button class="t-btn" id="b-ray" aria-pressed="true" title="Sağdaki olay akışını aç/kapat">Akış</button>
+        <button class="t-btn ana" id="b-gercek">Gerçeğe geç</button>
+      </div>
+    </div>
+  </header>
+  <div id="t-govde">
+    <main id="t-ana"></main>
+    <aside id="t-ray">
+      <div style="display:grid;grid-template-rows:auto 1fr;min-height:0">
+        <div class="ray-bas"><h2>Olay akışı</h2>
+          <div class="secici" data-secici="akis"><button data-k="tum" aria-pressed="true">Tümü</button><button data-k="islem" aria-pressed="false">İşlem</button><button data-k="uyari" aria-pressed="false">Uyarı</button></div></div>
+        <div id="t-akis"></div>
+      </div>
+    </aside>
+  </div>
+</div>
+<div id="t-cekmece" hidden><div class="perde"></div><div class="ic" role="dialog" aria-label="İşlem ayrıntısı"></div></div>
+<div id="modal" hidden><div class="modal-ic"><div id="modal-icerik"></div></div></div>
+<div id="bildirim"></div>
+<script src="/web/ortak.js"></script>
+<script src="/web/grafik.js"></script>
+<script src="/web/canli.js"></script>
+<script src="/web/odalar.js"></script>
+<script src="/web/terminal.js"></script>
+</body>
+</html>

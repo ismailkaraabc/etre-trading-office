@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Etre Trading-Bot Office</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='9' fill='%2314171f'/%3E%3Cpath d='M0 0H49L56 7V16H16V27H46V41H16V54H56V63L49 70H0Z' transform='translate(16 9) scale(0.57 0.657)' fill='%23e6e8ec'/%3E%3C/svg%3E">
+<style>
+/* Etre Trading-Bot Office v3.1
+   Üst / alt çubuk: İsviçre tipografi okulu (Müller-Brockmann / Vignelli): açık zemin, Helvetica/Inter, sıkı ızgara, ince çizgiler,
+   tek vurgu rengi (İsviçre kırmızısı), numaralı siyah disk sekmeler (Vignelli metro işaretleri), Aicher'vari durum kareleri.
+   Logo: Paul Rand ruhunda geometrik "E" işareti (üç çubuk, ortadaki kırmızı nokta = fiyat mumu). Oda çekmecesi: kâğıt dosya. */
+:root{--bg:#f4f3ef;--ink:#111214;--grey:#6f6f6a;--hair:#d9d6cd;--red:#e30613;--up:#1f8a4c;--down:#d12a1f;--warn:#d99a00;
+  --paper:#efe6cf;--paper2:#e6dbbf;--pink:#2b2622;--pink2:#5c5248;--stamp:#b8322a;--sans:Inter,"Helvetica Neue",Helvetica,Arial,sans-serif;--type:"Courier New",Courier,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#1a1c22;color:var(--ink);font:13px/1.4 var(--sans);overflow:hidden}
+#app{display:flex;flex-direction:column;height:100vh}
+header{flex:0 0 auto;display:grid;grid-template-columns:auto 1fr auto;align-items:stretch;background:var(--bg);height:58px;border-bottom:2px solid var(--ink)}
+.logo{display:flex;align-items:center;gap:12px;padding:0 20px 0 18px;border-right:1px solid var(--hair);cursor:pointer}
+.logo svg.wm{width:118px;height:32px;display:block;fill:var(--ink)}
+.logo small{display:block;font-size:8px;letter-spacing:.3em;color:var(--grey);margin-top:4px;font-weight:600}
+.kq{display:grid;grid-template-columns:repeat(6,1fr);align-items:stretch}
+.kq div{padding:9px 14px 0;border-right:1px solid var(--hair);display:flex;flex-direction:column;justify-content:flex-start}
+.kq .l{font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--grey);font-weight:600}
+.kq .v{font-size:20px;font-weight:700;letter-spacing:-.02em;margin-top:2px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.kq .v.pos{color:var(--up)}.kq .v.neg{color:var(--down)}
+.st{display:flex;align-items:center;gap:14px;padding:0 16px;font-size:9.5px;letter-spacing:.16em;color:var(--grey);font-weight:600}
+.st i{display:inline-block;width:10px;height:10px;background:#c8c5bb;margin-right:6px;vertical-align:-1px}.st i.ok{background:var(--up)}.st i.bad{background:var(--down)}.st i.warn{background:var(--warn)}
+.badge{font-size:10px;letter-spacing:.18em;padding:6px 10px;background:var(--ink);color:#fff;text-transform:uppercase;font-weight:700}.badge.live{background:var(--red)}.badge.bad{background:var(--down)}.badge.paused{background:var(--warn);color:#111}
+#stage{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;background:#1a1c22;overflow:hidden;position:relative}
+canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+footer{flex:0 0 auto;background:var(--bg);border-top:2px solid var(--ink);position:relative}
+.tabs{display:flex;overflow-x:auto;height:38px;align-items:stretch}
+.tab{padding:0 12px;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:700;border-right:1px solid var(--hair);cursor:pointer;white-space:nowrap;display:flex;gap:8px;align-items:center}
+.tab:hover{background:#e9e7e0}.tab.on{background:var(--ink);color:#fff}
+.tab .n{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;background:var(--ink);color:#fff;font-size:10px;font-weight:800;letter-spacing:0}
+.tab.on .n{background:var(--red)}
+.tab.crewbtn{margin-left:auto;border-left:1px solid var(--hair);border-right:0;color:var(--grey)}
+#crew{position:absolute;left:0;right:0;bottom:100%;background:var(--bg);border-top:2px solid var(--ink);display:none;flex-wrap:wrap}
+#crew.on{display:flex}
+#crew div{padding:6px 12px;font-size:10.5px;letter-spacing:.04em;border-right:1px solid var(--hair);border-bottom:1px solid var(--hair);cursor:pointer;display:flex;gap:8px;align-items:center;white-space:nowrap}
+#crew div:hover,#crew div.on{background:var(--ink);color:#fff}#crew i{width:8px;height:8px;background:#c8c5bb;display:inline-block}#crew i.ok{background:var(--up)}#crew i.bad{background:var(--down)}#crew i.warn{background:var(--warn)}#crew small{color:var(--grey)}#crew div.on small{color:#ccc}
+body.bars-off header,body.bars-off footer{display:none}
+#offline{position:absolute;top:0;left:0;right:0;display:none;background:var(--red);color:#fff;text-align:center;padding:5px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;z-index:5;font-weight:700}#offline.on{display:block}
+#toast{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);background:var(--ink);border-left:6px solid var(--red);color:#fff;padding:9px 16px;font-size:12px;display:none;z-index:6;max-width:70vw}
+#hint{position:absolute;right:10px;top:8px;font-size:9.5px;letter-spacing:.14em;color:#8a8a84;text-transform:uppercase;z-index:3;pointer-events:none}
+/* kâğıt çekmece */
+#drawer{position:absolute;top:0;right:0;bottom:0;width:min(640px,94vw);transform:translateX(102%);transition:transform .2s ease;z-index:4;padding:18px 14px 18px 22px;overflow:auto;background:transparent;color:var(--pink)}
+#drawer.on{transform:none}
+.paper{position:relative;background:var(--paper);color:var(--pink);font:12.5px/1.5 var(--type);padding:26px 26px 42px;min-height:calc(100vh - 36px);box-shadow:-6px 0 24px rgba(0,0,0,.55);
+  background-image:repeating-linear-gradient(0deg,rgba(0,0,0,.025) 0 1px,transparent 1px 24px),radial-gradient(circle at 20% 10%,rgba(255,255,255,.35),transparent 50%)}
+.paper:after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:14px;background:linear-gradient(135deg,transparent 7px,var(--paper) 7px) 0 0/14px 14px,linear-gradient(225deg,transparent 7px,var(--paper) 7px) 7px 0/14px 14px;background-color:#1a1c22;transform:translateY(100%)}
+.clip{position:absolute;top:-8px;left:28px;width:16px;height:46px;border:3px solid #6f6f74;border-radius:8px;border-bottom-color:transparent;transform:rotate(-8deg);opacity:.85}
+.clip:before{content:"";position:absolute;left:3px;top:6px;width:4px;height:28px;border:3px solid #6f6f74;border-radius:6px;border-top-color:transparent}
+.ph{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 14px;padding-bottom:10px;border-bottom:2px solid var(--pink)}
+.ph h2{margin:0;font:700 19px/1.1 var(--type);letter-spacing:.04em;text-transform:uppercase}.ph .sub{color:var(--pink2);font-size:11px;margin-top:4px}
+.stamp{font:700 11px/1 var(--type);letter-spacing:.2em;color:var(--stamp);border:2.5px solid var(--stamp);padding:6px 9px;transform:rotate(-7deg);text-transform:uppercase;opacity:.85;white-space:nowrap;mix-blend-mode:multiply}
+.stamp.ok{color:#2a6b3f;border-color:#2a6b3f}.stamp.no{color:var(--stamp)}
+h3{margin:18px 0 8px;font:700 12.5px var(--type);letter-spacing:.12em;text-transform:uppercase;display:flex;align-items:baseline;gap:10px}h3 small{font-weight:400;color:var(--pink2);letter-spacing:0;text-transform:none}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px 14px}.kv .l{font-size:10.5px;color:var(--pink2);text-transform:uppercase;letter-spacing:.08em}.kv .v{font-size:16px;font-weight:700;margin-top:1px}.kv .s{font-size:10.5px;color:var(--pink2)}
+.pos{color:#1f7a44}.neg{color:#b8322a}.mut{color:var(--pink2)}
+table{width:100%;border-collapse:collapse;font-size:11.5px}th{text-align:left;padding:4px 5px;border-bottom:1px solid var(--pink);font-weight:700;letter-spacing:.06em;font-size:10.5px;text-transform:uppercase;white-space:nowrap}
+td{padding:3px 5px;border-bottom:1px dotted #b9ad90;white-space:nowrap}td.r,th.r{text-align:right}tr:last-child td{border-bottom:0}
+.tw{overflow:auto;max-height:360px}
+.line{display:flex;gap:10px;padding:4px 0;border-bottom:1px dotted #b9ad90;font-size:11.5px}.line .ts{color:var(--pink2);flex:0 0 auto}.line b{font-weight:700}
+.note{color:var(--pink2);font-size:11px;font-style:italic}
+pre{white-space:pre-wrap;font:11px/1.45 var(--type);background:var(--paper2);border:1px dashed #b9ad90;padding:8px;max-height:300px;overflow:auto;margin:0}
+.btn{font:700 11px var(--type);letter-spacing:.1em;text-transform:uppercase;background:var(--pink);color:var(--paper);border:0;padding:7px 12px;cursor:pointer}.btn.red{background:var(--stamp)}
+input{font:12px var(--type);background:#fff;color:var(--pink);border:1px solid var(--pink);padding:6px 8px;width:100%}
+.form{display:grid;grid-template-columns:1fr auto;gap:8px;margin-top:8px}
+.box{border:1px solid var(--pink);padding:10px 12px;margin-top:8px;background:rgba(255,255,255,.25)}
+.hint{font-size:10.5px;color:var(--pink2);margin-top:6px}
+.sys{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:6px}.sys div{border:1px dotted #b9ad90;padding:5px 7px;font-size:11px}.sys code{font-weight:700;margin-right:6px}.sys small{color:var(--pink2)}
+.ledger td:first-child{color:var(--pink2)}
+.sign{text-align:right;color:var(--pink2);font-size:10.5px;margin-top:22px}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+  <div class="logo" onclick="closeDrawer()" title="Etre Trading-Bot Office">
+    <div><svg class="wm" viewBox="0 0 262 72" aria-label="ETRE" fill-rule="evenodd"><path d="M0 0H49L56 7V16H16V27H46V41H16V54H56V63L49 70H0Z" transform="translate(0 1)"/><path d="M7 0H53L60 7V16H38V70H22V16H0V7Z" transform="translate(66 1)"/><path d="M0 0H46L56 10V31L47 41H16V70H0ZM16 16V26H38L40 24V18L38 16ZM30 41H46L58 70H42Z" transform="translate(136 1)"/><path d="M0 0H49L56 7V16H16V27H46V41H16V54H56V63L49 70H0Z" transform="translate(206 1)"/></svg><small lang="en">TRADING-BOT OFFICE · AUTOMATED</small></div>
+  </div>
+  <div class="kq" id="kq"></div>
+  <div class="st"><span id="b-mode" class="badge">—</span><span><i id="d-canli"></i>MOTOR</span><span><i id="d-db"></i>VERİ</span><span lang="en"><i id="d-tg"></i>TELEGRAM</span><span lang="en"><i id="d-hl"></i>HYPERLIQUID</span><span id="d-clock"></span></div>
+</header>
+<div id="stage">
+  <div id="offline">Ofis çekirdeğine bağlanılamıyor · yeniden deneniyor</div>
+  <div id="hint">1-0 odalar · K koridor · H çubuklar · Esc kapat</div>
+  <canvas id="cv" width="2048" height="1088"></canvas>
+  <aside id="drawer"><div class="paper"><div class="clip"></div><div id="panel"></div></div></aside>
+  <div id="toast"></div>
+</div>
+<footer><div id="crew"></div><div class="tabs" id="tabs"></div></footer>
+</div>
+<script src="/static/ofis3.js"></script>
+<script>
+const ROOMS = [["makam","Makam","1"],["sekreter","Sekreterlik","2"],["finans","Finans","3"],["denetim","Denetim","4"],["haber","Haberleşme","5"],
+               ["spot","Spot","6"],["lev","Kaldıraç","7"],["lab1","Lab 1","8"],["lab2","Lab 2","9"],["arsiv","Arşiv","0"],["koridor","Koridor","K"]];
+let S = null, room = null, agentView = null, crewOpen = false;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const nf = (v, d=2) => Number(v||0).toLocaleString("tr-TR", {minimumFractionDigits:d, maximumFractionDigits:d});
+const money = (v, sign=true) => { v = Number(v||0); const p = sign ? (v>=0?"+":"−") : (v<0?"−":""); return p + "$" + nf(Math.abs(v), Math.abs(v)<1000?2:0); };
+const pct = (v, d=1) => { v=Number(v||0); return (v>=0?"+":"−") + nf(Math.abs(v), d) + "%"; };
+const cls = v => Number(v)>0 ? "pos" : Number(v)<0 ? "neg" : "";
+const ago = ts => { if(!ts) return "-"; const d = Date.now()/1000 - ts; return d<90 ? Math.round(d)+" sn" : d<5400 ? Math.round(d/60)+" dk" : d<172800 ? nf(d/3600,1)+" sa" : nf(d/86400,1)+" gün"; };
+const hhmm = ts => ts ? new Date(ts*1000).toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"}) : "";
+const dmy = ts => ts ? new Date(ts*1000).toLocaleString("tr-TR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}) : "";
+const dur = s => { s=Number(s||0); return s<3600 ? Math.round(s/60)+" dk" : s<172800 ? nf(s/3600,1)+" sa" : nf(s/86400,1)+" gün"; };
+async function api(p, o) { const r = await fetch(p, o); return r.json(); }
+async function post(p, b) { return api(p, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify(b||{})}); }
+function toast(m) { const t = $("#toast"); t.textContent = m; t.style.display = "block"; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = "none", 4500); }
+function openRoom(r) { if (room === r && !agentView) return closeDrawer(); room = r; agentView = null; Ofis.select(r); $("#drawer").classList.add("on"); render(); }
+function closeDrawer() { room = null; agentView = null; Ofis.select(null); $("#drawer").classList.remove("on"); tabs(); }
+function showAgent(ad) { if (agentView === ad) return closeDrawer(); agentView = ad; room = null; Ofis.select(null); $("#drawer").classList.add("on"); render(); }
+function toggleCrew() { crewOpen = !crewOpen; $("#crew").classList.toggle("on", crewOpen); }
+function toggleBars() { document.body.classList.toggle("bars-off"); setTimeout(fit, 30); }
+document.addEventListener("keydown", e => { if (e.target.tagName === "INPUT") return; if (e.key === "Escape") return closeDrawer(); if (e.key.toLowerCase() === "h") return toggleBars();
+  const r = ROOMS.find(x => x[2].toLowerCase() === e.key.toLowerCase()); if (r) openRoom(r[0]); });
+
+function header() {
+  const k = S.kasa || {}, fx = k.sol_usd || 0, c = S.canli || {};
+  const b = $("#b-mode"); b.className = "badge " + (!c.ok ? "bad" : k.paused ? "paused" : k.real ? "live" : "");
+  b.textContent = !c.ok ? "MOTOR YOK" : (k.paused ? "DURDURULDU" : k.real ? "GERÇEK PARA" : "SİMÜLASYON");
+  $("#kq").innerHTML = c.ok ? [["kasa", money(k.nav*fx,false), ""], ["nakit", money(k.cash*fx,false), ""], ["açık · " + (k.open_n||0), money(k.open_pnl*fx), cls(k.open_pnl)],
+    ["gerçekleşen", money(k.closed_pnl*fx), cls(k.closed_pnl)], ["bugün", pct(k.day_pct), cls(k.day_pct)], ["zirveden", "−"+nf(k.dd_pct,1)+"%", "neg"]]
+    .map(([l,v,c2]) => `<div><span class="l">${l}</span><span class="v ${c2}">${v}</span></div>`).join("") : "";
+  $("#d-canli").className = c.ok ? "ok" : "bad"; $("#d-db").className = c.db ? "ok" : "bad";
+  $("#d-tg").className = (S.tg||{}).enabled ? ((S.tg||{}).ok===false ? "warn" : "ok") : ""; $("#d-hl").className = (S.lab2||{}).ws ? "ok" : ((S.lab2||{}).universe ? "warn" : "");
+  $("#d-clock").textContent = new Date().toLocaleTimeString("tr-TR",{hour:"2-digit",minute:"2-digit"}) + " · " + dur(S.uptime);
+}
+function tabs() {
+  $("#tabs").innerHTML = ROOMS.map(([id,n,k]) => `<div class="tab ${room===id?'on':''}" onclick="openRoom('${id}')"><span class="n">${k}</span><span>${n}</span></div>`).join("")
+    + `<div class="tab crewbtn" onclick="toggleCrew()">Çalışanlar ${crewOpen ? "▾" : "▴"}</div>`;
+  $("#crew").innerHTML = (S ? S.ajanlar : []).map(a => `<div class="${agentView===a.ad?'on':''}" onclick="showAgent('${a.ad}')"><i class="${a.mood==='g'?'ok':a.mood==='r'?'bad':a.mood==='y'?'warn':''}"></i><b>${esc(a.unvan)}</b><small>${esc((a.status||'').slice(0,44))}${a.errors?` · ${a.errors} hata`:''}</small></div>`).join("");
+}
+function paper(title, sub, stamp, body, stampCls) {
+  return `<div class="ph"><div><h2>${esc(title)}</h2><div class="sub">${sub||""}</div></div>${stamp?`<div class="stamp ${stampCls||''}">${esc(stamp)}</div>`:""}</div>${body}<div class="sign">Etre Trading-Bot Office · dosya ${new Date().toLocaleDateString("tr-TR")} · salt okunur</div>`;
+}
+function render() {
+  if (!S) return; header(); tabs();
+  const p = $("#panel");
+  if (agentView) { p.innerHTML = paper("Personel dosyası", "yükleniyor…", null, ""); loadAgent(agentView); return; }
+  if (!room) return;
+  const fn = {makam, sekreter, finans, denetim, haber, spot, lev, lab1, lab2, arsiv, koridor}[room] || koridor;
+  p.innerHTML = fn();
+  if (room === "lab1") lab1Karne();
+}
+
+function makam() {
+  const pt = S.patron || {}, k = S.kasa || {}, fx = k.sol_usd || 0;
+  return paper("Makam · Etre", "patron · mesai 08:00–17:00", pt.mesaide ? "MESAİDE" : "MESAİ DIŞI", pt.mesaide ? "ok" : "no") +
+    `<h3>Bugün</h3><div class="kv"><div><div class="l">kasa</div><div class="v">${money(k.nav*fx,false)}</div><div class="s">${pct(k.profit_pct)} başlangıçtan</div></div>
+     <div><div class="l">gün</div><div class="v ${cls(k.day_pct)}">${pct(k.day_pct)}</div></div><div><div class="l">para sayma</div><div class="v">${pt.sayim_n||0}</div><div class="s">bugün</div></div>
+     <div><div class="l">son söz</div><div class="v" style="font-size:12px">${esc(pt.son_soz||"—")}</div><div class="s">${pt.son_soz_ts?hhmm(pt.son_soz_ts):""}</div></div></div>
+     <h3>Söylenenler <small>bugün</small></h3>${(pt.sozler||[]).map(s => `<div class="line"><span class="ts">${hhmm(s.ts)}</span><span>${esc(s.metin)}</span></div>`).join("") || '<div class="note">henüz bir şey demedi</div>'}
+     <h3>Toplantı <small>Claude üzerinden: etre\\toplanti.py</small></h3><div class="note">Son toplantı: ${S.son_toplanti ? dmy(S.son_toplanti) : "yok"}. Bekleyen öneri: ${(S.oneriler||[]).length}. Kararların geçmişi Sekreterlik dosyasındadır.</div>
+     ${(S.oneriler||[]).map(o => `<div class="box"><b>#${o.id} ${esc(o.baslik)}</b><div class="hint">${esc(o.metin)}</div><div class="hint">${esc(o.ajan)} · ${esc((o.uygula||{}).tur||"bilgi")}</div></div>`).join("")}`;
+}
+function sekreter() {
+  const kr = S.kararlar || [];
+  return paper("Sekreterlik", "karar defteri · toplantı tutanakları", "KAYIT", "ok") +
+    `<h3>Karar defteri <small>${kr.length} kayıt</small></h3><div class="tw"><table class="ledger"><tr><th>tarih</th><th>karar</th><th>öneri</th><th>sonuç</th></tr>
+     ${kr.map(k => `<tr><td>${dmy(k.ts)}</td><td><span class="stamp ${k.karar==='onayla'||k.karar==='onaylandi'?'ok':'no'}" style="transform:none;padding:1px 5px;font-size:9.5px">${k.karar==='onayla'||k.karar==='onaylandi'?'ONAYLANDI':'REDDEDİLDİ'}</span></td><td>#${k.oneri_id} ${esc(k.baslik||"")}</td><td class="mut">${esc(k.sonuc||"")}</td></tr>`).join("") || '<tr><td colspan=4 class="note">henüz karar yok</td></tr>'}</table></div>
+     <h3>Toplantı tutanakları</h3>${(S.toplantilar||[]).map(t => `<div class="line"><span class="ts">${dmy(t.ts)}</span><span>${esc((t.ozet||"").slice(0,160))}</span></div>`).join("") || '<div class="note">—</div>'}`;
+}
+function finans() {
+  const k = S.kasa || {}, fx = k.sol_usd || 0, M = (v, s=true) => fx ? money(v*fx, s) : nf(v,4)+" SOL", f = S.finans || {}, cz = f.cuzdanlar || {};
+  const mood = f.mood === "g" ? "KEYİFLİ" : f.mood === "r" ? "GERGİN" : "SAKİN";
+  return paper("Finans Departmanı", "muhasebe müdürü + 2 memur · " + esc(k.since_label||""), mood, f.mood==="g"?"ok":"no") +
+    `<h3>Kasa</h3><div class="kv"><div><div class="l">kasa değeri</div><div class="v">${M(k.nav,false)}</div><div class="s">${nf(k.nav,4)} SOL · ${pct(k.profit_pct)}</div></div>
+     <div><div class="l">nakit</div><div class="v">${M(k.cash,false)}</div></div><div><div class="l">açık pozisyonlar</div><div class="v">${M(k.open_value,false)}</div><div class="s">${k.open_n||0} adet · maliyet ${M(k.open_cost,false)}</div></div>
+     <div><div class="l">gerçekleşmemiş</div><div class="v ${cls(k.open_pnl)}">${M(k.open_pnl)}</div></div><div><div class="l">gerçekleşen</div><div class="v ${cls(k.closed_pnl)}">${M(k.closed_pnl)}</div><div class="s">${k.closed_n||0} kapalı · ${k.closed_win||0} kârlı · ücret ${nf(k.fees||0,4)} SOL</div></div>
+     <div><div class="l">bugün</div><div class="v ${cls(k.day_pct)}">${pct(k.day_pct)}</div><div class="s">hafta ${pct(k.week_pct)}</div></div><div><div class="l">zirveden</div><div class="v neg">−${nf(k.dd_pct,1)}%</div><div class="s">işlem tutarı ${nf(k.size||0,3)} SOL${k.block?" · engel: "+esc(k.block):""}</div></div></div>
+     <h3>Cüzdanlar</h3><div class="tw"><table><tr><th>cüzdan</th><th>adres</th><th class="r">bakiye</th><th>durum</th></tr>
+     <tr><td>Alım-satım (spot)</td><td title="${esc(cz.spot_adres||"")}">${esc((cz.spot_adres||"—").slice(0,10))}${cz.spot_adres?"…":""}</td><td class="r">${nf(cz.spot_sol||0,4)} SOL</td><td class="mut">${cz.spot_hazir?"canlı":"—"}</td></tr>
+     <tr><td>Ana para (kumbara)</td><td title="${esc(cz.ana_adres||"")}">${esc((cz.ana_adres||"ayarlanmadı").slice(0,10))}${cz.ana_adres?"…":""}</td><td class="r">${cz.ana_sol==null?"—":nf(cz.ana_sol,4)+" SOL"}</td><td class="mut">${cz.ana_hazir?"hazır":(cz.ana_adres?"kilit bekliyor":"adres gir")}</td></tr>
+     <tr><td>Kaldıraç (Hyperliquid)</td><td title="${esc(cz.hl_adres||"")}">${esc((cz.hl_adres||"henüz yok").slice(0,10))}${cz.hl_adres?"…":""}</td><td class="r">${cz.hl_usd==null?"—":money(cz.hl_usd,false)}</td><td class="mut">${cz.hl_adres?"sim · gerçek kapalı":"ileride"}</td></tr></table></div>
+     <div class="box"><b>Ana cüzdana çek</b><div class="form"><input id="cek-sol" placeholder="SOL tutarı (ör. 0.25)"><button class="btn red" onclick="cek()">Çek</button></div>
+     <div class="hint">Alım-satım cüzdanından ana para (kumbara) adresine; motorun kendi /api/vault/withdraw işlemi. Açık gerçek işlem varken reddedilir.</div></div>
+     ${cz.ana_adres ? "" : `<div class="box"><b>Ana cüzdan adresi</b><div class="form"><input id="ana-adres" placeholder="Solana cüzdan adresi (Phantom 'Al' adresi)"><button class="btn" onclick="anaAdres()">Kaydet</button></div><div class="hint">24 saat kilit süresinden sonra aktarım yapılabilir.</div></div>`}
+     <h3>Defter <small>son 30 kayıt</small></h3><div class="tw"><table class="ledger"><tr><th>tarih</th><th>tür</th><th>kaynak</th><th class="r">tutar</th><th>not</th></tr>
+     ${(f.defter||[]).map(d => `<tr><td>${dmy(d.ts)}</td><td>${esc(d.tur)}</td><td>${esc(d.kaynak||"")}</td><td class="r ${cls(d.sol)}">${M(d.sol)}</td><td class="mut">${esc(d.not||"")}</td></tr>`).join("") || '<tr><td colspan=5 class="note">defter boş</td></tr>'}</table></div>
+     <h3>Trader kâr/zarar <small>gerçek işlemler · 7 gün</small></h3><div class="tw"><table><tr><th>trader</th><th class="r">işlem</th><th class="r">kârlı</th><th class="r">toplam</th></tr>
+     ${(f.trader_pnl||[]).map(t => `<tr><td>${esc(t.handle)}</td><td class="r">${t.n}</td><td class="r">${t.win}</td><td class="r ${cls(t.sol)}">${M(t.sol)}</td></tr>`).join("") || '<tr><td colspan=4 class="note">—</td></tr>'}</table></div>
+     <h3>Açık pozisyonlar <small>${(S.open||[]).length}</small></h3><div class="tw"><table><tr><th>token</th><th>trader</th><th>süre</th><th class="r">%</th><th class="r">k/z</th></tr>
+     ${(S.open||[]).map(o => `<tr><td>${esc(o.sym)}</td><td>${esc(o.trader)}</td><td>${dur(o.age_s)}</td><td class="r ${cls(o.pct)}">${pct(o.pct,0)}</td><td class="r ${cls(o.pnl_sol)}">${M(o.pnl_sol)}</td></tr>`).join("") || '<tr><td colspan=5 class="note">açık pozisyon yok</td></tr>'}</table></div>
+     <h3>Son 24 saat kapananlar <small>${(S.closed||[]).length}</small></h3><div class="tw"><table><tr><th>token</th><th>trader</th><th>saat</th><th>süre</th><th>neden</th><th class="r">%</th><th class="r">k/z</th></tr>
+     ${(S.closed||[]).map(o => `<tr><td>${esc(o.sym)}</td><td>${esc(o.trader)}</td><td>${hhmm(o.closed)}</td><td>${dur(o.dur_s)}</td><td class="mut">${esc(o.reason)}</td><td class="r ${cls(o.pct)}">${pct(o.pct,0)}</td><td class="r ${cls(o.pnl_sol)}">${M(o.pnl_sol)}</td></tr>`).join("") || '<tr><td colspan=7 class="note">yok</td></tr>'}</table></div>`;
+}
+async function cek() { const v = $("#cek-sol").value.trim(); if (!v) return; if (!confirm(`${v} SOL ana cüzdana (kumbara) gönderilsin mi?`)) return; const r = await post("/api/finans/cek", {sol: v}); toast(r.message || r.error || JSON.stringify(r)); setTimeout(refresh, 2000); }
+async function anaAdres() { const v = $("#ana-adres").value.trim(); if (!v) return; if (!confirm("Ana cüzdan (kumbara) adresi kaydedilsin mi?\n" + v)) return; const r = await post("/api/finans/ana_adres", {address: v}); toast(r.message || r.error); setTimeout(refresh, 1500); }
+function denetim() {
+  const d = S.denetim || {}, h = (S.canli||{}).health || {}, m = d.olcum || {};
+  return paper("Denetim", "hatalar · gecikmeler · veri kaynakları", Object.keys(d.flags||{}).length ? (Object.keys(d.flags).length + " UYARI") : "TEMİZ", Object.keys(d.flags||{}).length ? "no" : "ok") +
+    `<h3>Canlı sistem</h3><div class="kv"><div><div class="l">zincir</div><div class="v" style="font-size:13px">${h.connected?"bağlı":"YOK"}</div><div class="s">${h.subs||0} cüzdan · yakalama %${Math.round(h.catch_rate||0)}</div></div>
+     <div><div class="l">helius</div><div class="v">${nf(h.rpc_per_hour||0,0)}</div><div class="s">istek/sa</div></div><div><div class="l">chainstack</div><div class="v">${nf(h.rpc2_per_hour||0,0)}</div><div class="s">istek/sa</div></div>
+     <div><div class="l">sinyal gecikmesi</div><div class="v">${m.sinyal_sn==null?"—":nf(m.sinyal_sn,1)+" sn"}</div><div class="s">zincir → bot (24 sa)</div></div><div><div class="l">alım gecikmesi</div><div class="v">${m.alim_sn==null?"—":nf(m.alim_sn,1)+" sn"}</div><div class="s">sinyal → zincir</div></div><div><div class="l">satış gecikmesi</div><div class="v">${m.satis_sn==null?"—":nf(m.satis_sn,1)+" sn"}</div></div>
+     <div><div class="l">iletilen</div><div class="v">${d.iletilen||0}</div><div class="s">önemli kayıt satırı</div></div></div>
+     <h3>Açık uyarılar</h3>${Object.entries(d.flags||{}).map(([k,ts]) => `<div class="line"><span class="ts">${hhmm(ts)}</span><b class="neg">${esc(k)}</b></div>`).join("") || '<div class="note">açık uyarı yok</div>'}
+     <h3>Olaylar</h3>${(d.incidents||[]).map(i => `<div class="line"><span class="ts">${dmy(i.ts)}</span><span>${esc(i.text)}</span></div>`).join("") || '<div class="note">—</div>'}
+     <h3>Veri kaynakları</h3>${(d.kaynaklar||[]).map(k => `<div class="line"><span>${esc(k.ad)}</span><span class="mut">${esc(k.durum)}</span></div>`).join("") || '<div class="note">—</div>'}
+     <h3>Sistem</h3>${(S.sistem||[]).map(l => `<div class="line"><span>${esc(Array.isArray(l)?l[0]:l)}</span></div>`).join("")}
+     <h3>Ofis kaydı</h3><pre>${(S.logs||[]).slice(-40).map(l => `${hhmm(l.t)} ${l.lvl} ${esc(l.msg)}`).join("\n")}</pre>`;
+}
+function haber() {
+  const t = S.tg || {}, st = S.settings || {}, hb = S.haber || {};
+  return paper("Haberleşme", "haber şefi + 10 muhabir · Telegram yönetimi", t.enabled ? "YAYINDA" : "KAPALI", t.enabled ? "ok" : "no") +
+    `<h3>Telegram</h3><div class="kv"><div><div class="l">durum</div><div class="v" style="font-size:13px">${t.enabled ? (t.ok===false ? "hata" : "açık") : "kapalı"}</div><div class="s">${(st.keys||{}).telegram_takeover ? "canlı sistemin botu" : "kendi botu"}</div></div>
+     <div><div class="l">24 sa gönderilen</div><div class="v">${t.n||0}</div><div class="s">${t.loud||0} sesli</div></div><div><div class="l">komut</div><div class="v">${t.commands||0}</div><div class="s">ort cevap ${nf(t.avg_reply_ms||0,0)} ms</div></div>
+     <div><div class="l">durum kartı</div><div class="v" style="font-size:13px">her ${(st.notify||{}).ofis_minutes||5} dk</div><div class="s">saat başı ayrıntılı rapor</div></div></div>
+     <h3>Haber günlüğü <small>tüm odalardan</small></h3>${(hb.son||[]).map(x => `<div class="line"><span class="ts">${hhmm(x.ts)}</span><b>${esc(x.kaynak)}</b><span>${esc(x.metin)}</span></div>`).join("") || '<div class="note">—</div>'}
+     <h3>Son gönderilenler</h3>${(S.tg_son||[]).map(x => `<div class="line"><span class="ts">${hhmm(x[0])}</span>${x[1]?'<span class="mut">sessiz</span>':''}<span>${esc(x[2])}</span></div>`).join("") || '<div class="note">—</div>'}`;
+}
+function spot() {
+  const t = S.traders || [];
+  return paper("Trader Odası · Spot", `${t.length} onaylı · gerçek para · Gözcü Teyze`, "GERÇEK", "ok") +
+    `<div class="tw"><table><tr><th>trader</th><th class="r">lab %</th><th class="r">en iyi hariç</th><th class="r">n</th><th>odada</th></tr>
+     ${t.map(x => `<tr><td>${esc(x.handle)}</td><td class="r ${cls(x.pnl_pct)}">${x.pnl_pct==null?"—":pct(x.pnl_pct,0)}</td><td class="r">${x.ex_best==null?"—":pct(x.ex_best*100,0)}</td><td class="r">${x.n??"—"}</td><td class="mut">${ago(x.since)}</td></tr>`).join("") || '<tr><td colspan=5 class="note">oda boş</td></tr>'}</table></div>
+     <h3>Gözcü Teyze <small>son sözler</small></h3>${((S.gozcu||{}).sozler||[]).map(s => `<div class="line"><span class="ts">${hhmm(s.ts)}</span><span>${esc(s.metin)}</span></div>`).join("") || '<div class="note">—</div>'}
+     <h3>Giriş / çıkış <small>son 7 gün</small></h3>${(S.oda_olaylari||[]).map(e => `<div class="line"><span class="ts">${dmy(e.ts)}</span><b class="${e.olay==='girdi'?'pos':'neg'}">${e.olay==='girdi'?'+':'−'}</b><span>${esc(e.kim)} ${esc(e.olay)} <span class="mut">${esc(e.neden)}</span></span></div>`).join("") || '<div class="note">—</div>'}`;
+}
+function lev() {
+  const s = S.lab2 || {}, r = S.lab2_roster || [];
+  return paper("Kaldıraç Odası", "Hyperliquid kopya kadrosu · SİM (ileride gerçek)", "SİM", "no") +
+    `<div class="kv"><div><div class="l">sim kasa</div><div class="v ${cls(s.pnl)}">${money(s.equity,false)}</div><div class="s">${pct(s.pnl_pct)} · başlangıç ${money(s.start,false)}</div></div><div><div class="l">açık</div><div class="v">${s.n_open||0}</div><div class="s">${money(s.upnl)} gerçekleşmemiş</div></div><div><div class="l">kapanan</div><div class="v">${s.closed_n||0}</div><div class="s">kârlı %${Math.round((s.win||0)*100)}</div></div></div>
+     <h3>Kadro <small>${r.length}</small></h3><div class="tw"><table><tr><th>trader</th><th class="r">hesap</th><th class="r">hafta</th><th class="r">ay</th><th class="r">dolum 7g</th><th class="r">düşüş</th><th class="r">kurul</th></tr>
+     ${r.map(t => `<tr><td title="${t.addr}">${esc(t.name||t.addr.slice(0,10)+"…")}</td><td class="r">${money(t.acct,false)}</td><td class="r ${cls(t.week_roi)}">${pct(t.week_roi*100,0)}</td><td class="r ${cls(t.month_roi)}">${pct(t.month_roi*100,0)}</td><td class="r">${t.fills_7d}</td><td class="r">−${nf((t.dd_month||0)*100,0)}%</td><td class="r">${(s.kurul_puan||{})[t.addr]!=null?nf(s.kurul_puan[t.addr],0):"—"}</td></tr>`).join("") || '<tr><td colspan=7 class="note">kadro henüz oluşmadı</td></tr>'}</table></div>
+     <h3>Açık sim pozisyonlar</h3><div class="tw"><table><tr><th>coin</th><th>yön</th><th>trader</th><th class="r">giriş</th><th class="r">mark</th><th class="r">kald</th><th class="r">k/z</th><th class="r">%</th></tr>
+     ${(S.lab2_open||[]).map(p => `<tr><td>${esc(p.coin)}</td><td>${esc(p.side)}</td><td>${esc(p.name)}</td><td class="r">${p.entry}</td><td class="r">${p.mark}</td><td class="r">${p.lev}x</td><td class="r ${cls(p.pnl)}">${money(p.pnl)}</td><td class="r ${cls(p.pnl)}">${pct(p.pct)}</td></tr>`).join("") || '<tr><td colspan=8 class="note">yok</td></tr>'}</table></div>
+     <h3>Son kapananlar</h3><div class="tw"><table><tr><th>coin</th><th>yön</th><th>trader</th><th>neden</th><th class="r">k/z</th><th class="r">%</th></tr>
+     ${(S.lab2_closed||[]).map(p => `<tr><td>${esc(p.coin)}</td><td>${esc(p.side)}</td><td>${esc(p.name)}</td><td class="mut">${esc(p.reason)}</td><td class="r ${cls(p.pnl)}">${money(p.pnl)}</td><td class="r ${cls(p.pnl)}">${pct(p.pct)}</td></tr>`).join("") || '<tr><td colspan=6 class="note">yok</td></tr>'}</table></div>`;
+}
+function sysList(vs, saglik) {
+  return `<div class="sys">${(vs||[]).map(x => { const h = (saglik||{})[x.kod] || {}; return `<div><code>${x.kod}</code><b>${esc(x.ad)}</b><br><small>${esc(x.aciklama||"")} · ağırlık ${x.agirlik} · kapsama %${Math.round((h.kapsama||0)*100)}${h.durum?` · <b>${esc(h.durum)}</b>`:""}${h.rho!=null?` · rho ${nf(h.rho,2)}`:""}</small></div>`; }).join("")}</div>`;
+}
+function lab1() {
+  const s = S.lab1 || {}, m = s.mum || {}, mc = s.mum_cover || {}, v = (s.validations||[])[0];
+  return paper("Lab 1 · Solana", "lab müdürü + 20 analist · cüzdan seçimi (kurul)", `ADAY ${s.aday||0}`, "ok") +
+    `<div class="kv"><div><div class="l">karne</div><div class="v">${s.n||0}</div></div><div><div class="l">aday</div><div class="v pos">${s.aday||0}</div></div><div><div class="l">izle</div><div class="v">${s.izle||0}</div></div><div><div class="l">çıkar</div><div class="v neg">${s.cikar||0}</div></div>
+     <div><div class="l">kurul eşiği</div><div class="v">${s.esik==null?"—":nf(s.esik,0)}</div><div class="s">uyarlanır (6-16 aday)</div></div><div><div class="l">mum arşivi</div><div class="v">${nf(m.mints||0,0)}</div><div class="s">${nf(m.rows||0,0)} mum</div></div><div><div class="l">replay kapsama</div><div class="v">${mc.pct==null?"—":nf(mc.pct,0)+"%"}</div></div></div>
+     <div class="note" style="margin-top:8px">Oda seçimi: canlı motor copy.select=${esc(((S.settings||{}).canli_select)||"?")} · ikiz kolu ${esc(s.twin_arm)} · doğrulama: ${v ? `rho ${nf(v.rho,2)} (n ${v.n}) · üst ${pct(v.top_mean*100)} / alt ${pct(v.bottom_mean*100)}` : "ilk ölçüm 7 gün sonra"}.</div>
+     <h3>Aday panosu <small>odada olmayan güçlü adaylar</small></h3>${(S.lab1_aday||[]).map(x => `<div class="line"><b>${esc(x.handle)}</b><span>puan ${nf(x.puan,0)} · <span class="mut">${esc((x.why||[]).slice(0,2).join(" · "))}</span></span></div>`).join("") || '<div class="note">şimdilik yok</div>'}
+     <h3>Gerçek zarar freni <small>bizim gerçek kopya sonucumuz zararda; puan ne olursa olsun odaya alınmaz</small></h3>${(S.lab1_fren||[]).map(x => `<div class="line"><b>${esc(x.handle)}</b><span class="${x.state==='onayli'?'neg':'mut'}">${x.state==='onayli'?'odada → çıkıyor':'izleniyor'} · puan ${nf(x.puan,0)} · ${esc(x.neden||'')}</span></div>`).join("") || '<div class="note">fren yok</div>'}
+     <h3>Cüzdan karnesi</h3><div class="tw" id="karne"><div class="note">yükleniyor…</div></div>
+     <h3>20 analist · veri sistemleri</h3>${sysList(s.analistler, s.saglik)}
+     <h3>Sistem değerlendirmesi <small>7 gün ileriye dönük</small></h3>${(s.degerlendirme||[]).map(d => `<div class="line"><code>${d.kod}</code><b class="${d.durum==='işe yarıyor'?'pos':d.durum==='ters'?'neg':''}">${esc(d.durum)}</b><span class="mut">${esc(d.not||"")}</span></div>`).join("") || '<div class="note">henüz yok (7 gün)</div>'}`;
+}
+async function lab1Karne() {
+  const r = await api("/api/lab1/karne"); const el = $("#karne"); if (!el) return; const k = r.karne || [];
+  el.innerHTML = `<table><tr><th>trader</th><th>durum</th><th class="r">puan</th><th>karar</th><th class="r">ikiz n</th><th class="r">ikiz %</th><th class="r">gerçek %</th><th class="r">kendi %</th><th class="r">replay</th></tr>
+    ${k.slice(0,150).map(x => `<tr><td title="${esc((x.why||[]).join(' · '))}">${esc(x.handle)}</td><td class="mut">${esc(x.state)}</td><td class="r ${x.karar==='aday'?'pos':x.karar==='çıkar'?'neg':''}">${nf(x.puan,0)}</td><td>${esc(x.karar)}</td><td class="r">${x.twin.n}</td><td class="r ${cls(x.twin.mean)}">${x.twin.n?pct(x.twin.mean*100,0):"—"}</td><td class="r ${cls((x.real||{}).mean)}">${(x.real||{}).n?pct(x.real.mean*100,0):"—"}</td><td class="r ${cls(x.own.roi)}">${x.own.n?pct(x.own.roi*100,0):"—"}</td><td class="r">${x.replay&&x.replay.n?pct(x.replay.mean*100,0):"—"}</td></tr>`).join("") || '<tr><td colspan=9 class="note">karne henüz hesaplanmadı</td></tr>'}</table>`;
+}
+function lab2() {
+  const s = S.lab2 || {};
+  return paper("Lab 2 · Hyperliquid", "lab müdürü + 20 analist · kaldıraçlı trader seçimi", "SİM", "no") +
+    `<div class="kv"><div><div class="l">kadro</div><div class="v">${s.roster||0}</div><div class="s">liderlik ${ago(s.last_lb)}</div></div><div><div class="l">api bütçe</div><div class="v">${s.weight_min||0}</div><div class="s">/dk · WS ${s.ws?"bağlı":"yok"} · ${s.universe||0} coin</div></div>
+     <div><div class="l">sim kasa</div><div class="v ${cls(s.pnl)}">${money(s.equity,false)}</div><div class="s">${pct(s.pnl_pct)}</div></div><div><div class="l">kapanan</div><div class="v">${s.closed_n||0}</div><div class="s">kârlı %${Math.round((s.win||0)*100)} · ort ${s.mean_ret==null?"—":pct(s.mean_ret*100)}</div></div><div><div class="l">kurul eşiği</div><div class="v">${s.esik==null?"—":nf(s.esik,0)}</div></div></div>
+     <h3>Gerçeğe hazırlık <small>denetçi kontrolü</small></h3>${(s.hazirlik||[]).map(h => `<div class="line"><b class="${h.ok?'pos':'neg'}">${h.ok?'✓':'✗'}</b><span>${esc(h.ad)} <span class="mut">${esc(h.not||"")}</span></span></div>`).join("") || '<div class="note">kontrol listesi toplanıyor</div>'}
+     <h3>20 analist · veri sistemleri</h3>${sysList(s.analistler, s.saglik)}
+     <h3>Sistem değerlendirmesi <small>7 gün ileriye dönük</small></h3>${(s.degerlendirme||[]).map(d => `<div class="line"><code>${d.kod}</code><b class="${d.durum==='işe yarıyor'?'pos':d.durum==='ters'?'neg':''}">${esc(d.durum)}</b><span class="mut">${esc(d.not||"")}</span></div>`).join("") || '<div class="note">henüz yok (7 gün)</div>'}`;
+}
+function arsiv() {
+  const e = S.arsiv || {}, t = e.tablolar || {};
+  return paper("Arşiv", "beyin · her şey kayıt altında · " + (e.boyut_mb||0) + " MB", e.dagiliklik ? "DAĞINIK" : "DÜZENLİ", e.dagiliklik ? "no" : "ok") +
+    `<div class="kv"><div><div class="l">kayıt</div><div class="v">${nf(t.kayit||0,0)}</div></div><div><div class="l">ölçüm</div><div class="v">${nf(t.olcum||0,0)}</div></div><div><div class="l">not</div><div class="v">${nf(t.ajan_not||0,0)}</div></div><div><div class="l">mum</div><div class="v">${nf(t.lab1_mum||0,0)}</div></div><div><div class="l">HL dolum</div><div class="v">${nf(t.hl_fills||0,0)}</div></div><div><div class="l">raf</div><div class="v">${(e.raf||[]).length}</div><div class="s">gün</div></div></div>
+     <div class="form"><input id="ara" placeholder="arşivde ara (ör. stop, Harko, funding)" onkeydown="if(event.key==='Enter')ara()"><button class="btn" onclick="ara()">Araştır</button></div><div id="ara-out"></div>
+     <h3>Kaynaklar</h3><div class="tw"><table><tr><th>kaynak</th><th>tür</th><th class="r">adet</th><th>son</th></tr>${(e.kaynaklar||[]).map(k => `<tr><td>${esc(k.kaynak)}</td><td>${esc(k.tur)}</td><td class="r">${nf(k.n,0)}</td><td class="mut">${dmy(k.son)}</td></tr>`).join("") || '<tr><td colspan=4 class="note">—</td></tr>'}</table></div>
+     <h3>Ölçüm serileri</h3><div class="tw"><table><tr><th>seri</th><th class="r">n</th><th>son</th></tr>${(e.seriler||[]).map(s => `<tr><td><a href="#" onclick="seri('${esc(s.seri)}');return false">${esc(s.seri)}</a></td><td class="r">${nf(s.n,0)}</td><td class="mut">${dmy(s.son)}</td></tr>`).join("") || '<tr><td colspan=3 class="note">—</td></tr>'}</table></div><div id="seri-out"></div>
+     <h3>Kural defterleri</h3>${(e.kurallar||[]).map(k => `<div class="line"><b>${esc(k)}</b></div>`).join("") || '<div class="note">—</div>'}`;
+}
+async function ara() { const q = $("#ara").value.trim(); if (!q) return; const r = await api("/api/arsiv/ara?q=" + encodeURIComponent(q)); const s = r.sonuc||{};
+  $("#ara-out").innerHTML = `<div class="note" style="margin-top:8px">${Object.entries(s.sayilar||{}).map(([k,v])=>k+" "+v).join(" · ")}</div>` + Object.entries(s.ornek||{}).map(([k,rows]) => rows.length ? `<div style="margin-top:6px"><div class="mut">${k}</div>${rows.map(x => `<div class="line"><span>${esc(x.metin||x.baslik||x.anahtar||JSON.stringify(x)).slice(0,200)}</span></div>`).join("")}</div>` : "").join(""); }
+async function seri(name) { const r = await api("/api/arsiv/seri?seri=" + encodeURIComponent(name)); const rows = r.rows||[]; $("#seri-out").innerHTML = `<div class="note" style="margin-top:8px">${esc(name)} · ${rows.length} nokta</div><table>${rows.slice(-12).map(x => `<tr><td class="mut">${dmy(x[0])}</td><td class="r">${nf(x[1],4)}</td><td class="mut">${esc(x[2]||"")}</td></tr>`).join("")}</table>`; }
+function koridor() {
+  return paper("Koridor", "resepsiyon · çay ocağı · bekleme", "AÇIK", "ok") +
+    `<h3>Çalışanlar</h3>${(S.ajanlar||[]).map(a => `<div class="line"><b>${esc(a.unvan)}</b><span>${esc(a.status||"")}</span></div>`).join("")}
+     <h3>Ajanlar arası mesajlar <small>son 24 sa</small></h3>${(S.mesajlar||[]).slice(0,20).map(m => `<div class="line"><span class="ts">${hhmm(m.ts)}</span><span>${esc(m.kimden)} → ${esc(m.kime)} · <b>${esc(m.konu)}</b>: ${esc(m.metin)}</span></div>`).join("") || '<div class="note">—</div>'}`;
+}
+async function loadAgent(ad) {
+  const r = await api("/api/ajan/" + ad); const d = r.durum || {};
+  $("#panel").innerHTML = paper("Personel dosyası · " + (d.unvan||ad), `${esc(d.oda||"")} · her ${d.aralik} sn · ${d.ticks} tur · ${d.errors} hata`, d.errors ? "HATA" : "GÖREVDE", d.errors ? "no" : "ok") +
+    `<div class="note">${esc(d.status||"")}${d.last_error?` · son hata: ${esc(d.last_error)}`:""}</div>
+     <h3>Kural defteri <small>ajanlar/${ad}.md</small></h3><pre>${esc(r.kurallar||"")}</pre>
+     <h3>Notlar <small>son 7 gün</small></h3>${(r.notlar||[]).map(n => `<div class="line"><span class="ts">${dmy(n.ts)}</span><b class="${n.onem>=3?'neg':''}">${esc(n.tur)}</b><span>${esc(n.metin)}</span></div>`).join("") || '<div class="note">—</div>'}
+     <h3>Gelen mesajlar</h3>${(r.gelen||[]).map(m => `<div class="line"><span class="ts">${dmy(m.ts)}</span><span>${esc(m.kimden)} · <b>${esc(m.konu)}</b>: ${esc(m.metin)}</span></div>`).join("") || '<div class="note">—</div>'}`;
+}
+function fit() { const st = $("#stage"); Ofis.resize(st.clientWidth - 6, st.clientHeight - 6); }
+async function refresh() {
+  try { const r = await api("/api/state"); S = r; $("#offline").classList.remove("on"); Ofis.setScene(r.scene); header(); tabs();
+    if (room || agentView) { const ke = $("#karne"); const keep = ke ? ke.innerHTML : null; const ao = $("#ara-out"); const keepA = ao ? ao.innerHTML : null; render(); if (keep && $("#karne")) $("#karne").innerHTML = keep; if (keepA && $("#ara-out")) $("#ara-out").innerHTML = keepA; }
+  } catch (e) { $("#offline").classList.add("on"); }
+}
+(async function init() {
+  await Ofis.load($("#cv"), r => openRoom(r));
+  fit(); window.addEventListener("resize", fit);
+  await refresh(); setInterval(refresh, 5000);
+})();
+</script>
+</body>
+</html>

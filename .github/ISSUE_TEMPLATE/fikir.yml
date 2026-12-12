@@ -1,0 +1,25 @@
+name: Fikir / kural önerisi
+description: Yeni özellik, yeni cep ya da kural değişikliği
+labels: ["fikir"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Kâr/zarar yönünü değiştiren öneriler kanıtla değerlendirilir: ortalama, iki yarı, en iyi 3 işlem hariç sonuç.
+        "Bende kâr etti" tek başına yeterli değil; ölçütü önceden yazılmış bir gölge kolu ya da ileri test iste.
+  - type: textarea
+    id: fikir
+    attributes:
+      label: Öneri
+    validations:
+      required: true
+  - type: textarea
+    id: neden
+    attributes:
+      label: Neden işe yarar?
+      description: Mantığı ve varsa ölçümü
+  - type: textarea
+    id: olcum
+    attributes:
+      label: Nasıl ölçülür?
+      description: Hangi veriyle, hangi ölçütle doğru ya da yanlış çıktığı anlaşılır?

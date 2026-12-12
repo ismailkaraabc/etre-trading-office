@@ -1,0 +1,24 @@
+{
+  "ad": "kopya_secim_v1",
+  "kayit": "2026-10-29 (Claude, kullanıcı: 'daha iyi trader'lar odaya girsin, gerekirse başka sistem'). DONMUŞ — değişirse v2 + yeni pencere.",
+  "neden": "Lab walk-forward'ında güçlü kanıt isteyen seçim (büzülmeli ortalama) havuzu +24 puan yeniyordu, ama kopyalanabilir alt kümede (taze fiyat + bant içi, n873) dağıldı; ana masada da tersini gösterdi. Lab gölgelerinin %81'i trader fiyatından açılıyor. 'kopya' kolu girişini ana masanın Jupiter teklifiyle ölçer.",
+  "pencere": ["2026-10-29 12:00", "2026-11-05 12:00"],
+  "karar_en_erken": "2026-11-05 12:00",
+  "veri": "lab_sonuc taraf='spot' kol='kopya' (sonuç [-1,+1] kırpık); seçim her adımda yalnız o ana kadar KAPANMIŞ 'ana' kolu gölgeleriyle (son 7 gün) — canlı kadronun gördüğü veri",
+  "adim_saat": 6,
+  "kurallar": {
+    "havuz": "tüm trader'lar",
+    "oda_testi": "son 6 gölge: toplam>0, kazanma>=%40, en iyi hariç>0 (yürürlükteki oda testi)",
+    "deneme": "son 2 gölge, +%30 kırpık toplam > 0 (yürürlükteki gevşek deneme)",
+    "buzulme_k20": "H1 adayı: (Σy + 20·p)/(n+20) > 0; p = son 7 gün havuz ortalaması",
+    "buzulme_k10": "bilgi: aynı, k=10"
+  },
+  "olcutler": [
+    "H1 buzulme_k20 kopya n >= 150",
+    "H1 buzulme_k20 − havuz farkı > 0 ve trader kümelenmiş %95 GA alt sınırı > 0",
+    "H1 en büyük katkılı 3 trader çıkınca fark > 0",
+    "H1 adımların >= %60'ında fark > 0 (en az 3 kopya gölgeli adımlar)",
+    "H1 buzulme_k20 kopya ortalaması > 0 (mutlak kâr)"
+  ],
+  "karar": "Hepsi geçerse: sim'de oda kuralını büzülmeli ortalamaya geçirmeyi öner (kullanıcı onayı). İlk dört geçer, beşinci kalırsa: seçim çalışıyor ama kâr yok -> oda kuralı geçer, gerçek para yok. İkinci ölçüt kalırsa: lab'daki kalıcılık kopyalanamıyor -> trader seçimi yerine sinyal/kaynak düzeyi sistem (ör. büyük alım, kalabalık süzgeci) denenir. Ayrıca bilgi: kopya − ana eşli fark (lab iyimserliği)."
+}

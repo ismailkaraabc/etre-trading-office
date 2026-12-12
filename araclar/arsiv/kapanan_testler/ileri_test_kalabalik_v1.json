@@ -1,0 +1,11 @@
+{
+ "ad": "kalabalik_v1",
+ "olusturma": "2026-10-26 21:00 TSİ",
+ "pencere": ["2026-10-26 21:00", "2026-10-31 12:00"],
+ "hipotez": "Trader'ın alımından önceki 10 dk içinde 4+ başka izlenen trader aynı tokeni aldıysa (kalabalık) gölge sonucu, 0–3 kişiye göre kötüdür.",
+ "kaynak_analiz": "26 Eki: lab zirve30 kolu, 10-23 19:00 sonrası, zaman bölmeli (eğitim %55 / test %45): uz10 0-2 -4,6/-5,8, 20+ -17,7/-20,0; taze fiyatlı alt kümede de aynı yön; ana defter 126 işlem: <=3 -%5,2 (n105) vs >=4 -%14,2 (n21).",
+ "olcum": "lab_sonuc kol='ana' (26 Eki 19:59'dan beri zirve30 ile aynı kural), taraf='spot', acilis_ts pencere içinde, ':' içeren kol hariç; sonuç [-1,+1] kırpık; uz10 = sinyal tablosunda aynı varlık için [ts-600, ts) aralığında başka trader_id sayısı (DISTINCT).",
+ "gruplar": {"A": "uz10 <= 3", "B": "uz10 >= 4"},
+ "olcutler": ["n(B) >= 300", "ort(A) - ort(B) > 0 ve token kümelenmiş GA95 alt sınırı > 0", "günlerin >= %60'ında A > B"],
+ "karar": "Geçerse kural (spot.maks_uzlasi 4) kalır; geçmezse kapatılır (0). Ölçüt sonradan değiştirilmez; değişirse v2 + yeni pencere."
+}

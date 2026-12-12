@@ -1,0 +1,28 @@
+{
+  "ad": "karar_v1",
+  "kayit": "2026-10-25 13:40 TSİ. Bu dosya pencere bitene dek DEĞİŞMEZ (öneri 3: başarı sayıları önceden yazılır, karar duyguyla verilmez).",
+  "pencere": {"bas": "2026-10-24T12:00:00", "bit": "2026-10-31T12:00:00", "saat_dilimi": "TSİ (yerel)"},
+  "soru": "Trader seçimine dayalı kopya (oda/deneme kadrosu -> ana masa sim) gerçek paraya küçük boyutla geçmeyi hak ediyor mu?",
+  "kaynak": {
+    "ana_masa": "pozisyon taraf='spot'/'kaldirac', defter='ana', durum='kapali', kapanis_ts pencere içinde; sonuc_pct [-1, 3] kırpılır (maliyetler dahil sim)",
+    "havuz": "lab_sonuc kol='ana' (':gec' hariç), kaynak 'v2' ya da NULL, cikis_ts pencere içinde; sonuc [-1, 3] kırpılır",
+    "kalite": "lab_sonuc kol='ana:kayip:gec' payı; pozisyon.kayma_pct ve gecikme_sn medyanları (defter='lab', pencere içinde açılan)"
+  },
+  "olcutler": {
+    "K1_spot_ana": {"min_n": 100, "ort_gte": 0.03, "kazanma_gte": 0.40, "havuz_fark_gte": 0.03,
+                    "aciklama": "Ana masa spot sim: en az 100 kapanış, kırpılmış ortalama >= +%3, kazanma >= %40, havuz ortalamasından >= 3 puan iyi (seçim bir şey katıyor mu?)"},
+    "K2_kaldirac_ana": {"min_n": 60, "ort_gte": 0.01,
+                        "aciklama": "Ana masa kaldıraç sim: en az 60 kapanış, kırpılmış ortalama >= +%1 (funding ve ücret sonrası)"},
+    "K3_kalite": {"kayip_pct_lt": 10.0, "kayma_pct_lt": 3.0, "gecikme_sn_lt": 10.0,
+                  "aciklama": "Ölçüm güvenilir mi: yetim gölge payı < %10, giriş kayması medyanı < %3, gölge açılış gecikmesi medyanı < 10 sn"},
+    "K4_tutarlilik": {"gun_pozitif_oran_gte": 0.5,
+                      "aciklama": "Spot ana masa günlük toplam kârının pozitif olduğu gün oranı >= %50 (tek bir şanslı günle geçilmesin)"}
+  },
+  "karar": {
+    "gec": "K1, K2 (ya da kaldıraç için n yetersizse yalnız K1), K3 ve K4 birlikte geçerse: gerçek paraya KÜÇÜK boyutla (kasanın <= %10'u) geçiş kullanıcıya önerilir; kullanıcı karar verir.",
+    "kal": "K1 ya da K4 geçmezse: trader seçimi hipotezi bu pencerede REDDEDİLİR; sinyal düzeyi ön kaydı (araclar/ileri_test_sinyal_v1.json) ana araştırma olur, kadro/puan inceltmesine yeni iş açılmaz.",
+    "belirsiz": "K3 geçmezse ölçüm güvenilmez sayılır: karar ertelenir, önce kalite düzeltilir ve yeni pencere açılır."
+  },
+  "onceki_kanit": "10-25 00:50 keşif analizi: trader geçmiş gölgesi geleceği tahmin etmiyor (Spearman −0,05); 10-24 16:40 oda testi öngörmüyor; tüm kaynaklar negatif; 10-25 temiz veriyle pump-akis ana ort −%10,5 (DURUM.md).",
+  "degerlendirici": "araclar/ileri_test_karar.py (pencere bitmeden çalıştırmak serbest, karar yalnız pencere sonunda)"
+}

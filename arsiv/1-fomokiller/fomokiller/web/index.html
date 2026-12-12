@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>FomoKiller</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%2310161D'/><text x='27' y='45' font-size='40' text-anchor='middle' font-family='Arial' font-weight='900' fill='%23fff'>f</text><path d='M40 45a6 6 0 0 1 12 0z' fill='%23A8741A'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;600;700&display=swap" rel="stylesheet">
+<style>
+/* Editoryal tasarım dili (11 Ekim 2026): beyaz zemin, lacivert ana renk, az altın vurgu, ince gri çizgiler, koyu 2 px
+   ayraçlar, küçük köşe yuvarlaklığı. Başlıklar Newsreader, metin IBM Plex Sans, rakam/etiket IBM Plex Mono.
+   Yeşil–altın–kırmızı yalnız veri (kâr/zarar, durum) için. Gradyan, parlama, emoji yok.
+   Eski değişken adları (--green, --red, --amber, --blue, --violet) JS içinde kullanıldığı için korunur. */
+:root{
+  --bg:#ffffff;--panel:#ffffff;--panel2:#f5f8fa;--panel3:#eaeff4;--line:#dde3e9;--line2:#c9d2db;
+  --text:#10161d;--text2:#4a5766;--muted:#5c6875;--dim:#7b8794;
+  --navy:#17324f;--navy-l:#e6eff6;--gold:#a8741a;--on-navy:#ffffff;
+  --green:#14624a;--green-bg:#e3f0ea;--green-ln:#b9d8ca;
+  --red:#a12a20;--red-bg:#fae6e4;--red-ln:#ebc0bb;
+  --amber:#7a5310;--amber-bg:#fbf0dc;--blue:var(--navy);--blue-bg:var(--navy-l);
+  --violet:var(--navy);--violet-bg:var(--navy-l);
+  --heat-pos:20,98,74;--heat-neg:161,42,32;
+  --radius:10px;--r-md:6px;--r-sm:4px;
+  --serif:"Newsreader",Georgia,"Times New Roman",serif;
+  --sans:"IBM Plex Sans","Segoe UI",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",Consolas,ui-monospace,monospace;
+  --logo:"Bricolage Grotesque","Segoe UI",system-ui,sans-serif;
+  --shadow:0 1px 2px rgba(16,22,29,.04);
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0d1216;--panel:#151d24;--panel2:#1f2830;--panel3:#26313b;--line:#26313b;--line2:#34414d;
+  --text:#eaeff4;--text2:#b7c2cc;--muted:#93a1ae;--dim:#6f7d8a;
+  --navy:#6ab3dd;--navy-l:rgba(106,179,221,.13);--gold:#d8a441;--on-navy:#0d1216;
+  --green:#5cc79a;--green-bg:rgba(92,199,154,.12);--green-ln:rgba(92,199,154,.32);
+  --red:#f07a6e;--red-bg:rgba(240,122,110,.12);--red-ln:rgba(240,122,110,.34);
+  --amber:#d8a441;--amber-bg:rgba(216,164,65,.13);--heat-pos:92,199,154;--heat-neg:240,122,110;--shadow:none}}
+:root[data-theme="dark"]{
+  --bg:#0d1216;--panel:#151d24;--panel2:#1f2830;--panel3:#26313b;--line:#26313b;--line2:#34414d;
+  --text:#eaeff4;--text2:#b7c2cc;--muted:#93a1ae;--dim:#6f7d8a;
+  --navy:#6ab3dd;--navy-l:rgba(106,179,221,.13);--gold:#d8a441;--on-navy:#0d1216;
+  --green:#5cc79a;--green-bg:rgba(92,199,154,.12);--green-ln:rgba(92,199,154,.32);
+  --red:#f07a6e;--red-bg:rgba(240,122,110,.12);--red-ln:rgba(240,122,110,.34);
+  --amber:#d8a441;--amber-bg:rgba(216,164,65,.13);--heat-pos:92,199,154;--heat-neg:240,122,110;--shadow:none}
+*{box-sizing:border-box}
+html,body{margin:0;color:var(--text);font:14px/1.6 var(--sans);-webkit-font-smoothing:antialiased}
+body{background:var(--bg);min-height:100vh}
+a{color:var(--navy);text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:2px}a:hover{text-decoration-color:var(--navy)}
+::selection{background:var(--navy-l)}
+:focus-visible{outline:2px solid var(--navy);outline-offset:2px;border-radius:var(--r-sm)}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--line2);border-radius:6px;border:2px solid transparent;background-clip:padding-box}::-webkit-scrollbar-track{background:transparent}
+b,strong{font-weight:600}
+
+/* ---------- üst çubuk ---------- */
+header{position:sticky;top:0;z-index:6;background:var(--bg);border-bottom:2px solid var(--text)}
+.topbar{display:flex;align-items:center;gap:14px;padding:14px 28px 10px;flex-wrap:wrap;max-width:1560px;margin:0 auto}
+.logo{font:800 25px/1 var(--logo);letter-spacing:-.05em;color:var(--navy);display:flex;align-items:flex-end;gap:2px}
+.logo i{display:inline-block;width:10px;height:5px;border-radius:5px 5px 0 0;background:var(--gold);margin-bottom:2px}
+.logo small{font:400 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-left:12px;margin-bottom:3px}
+.badge{padding:3px 9px;border-radius:var(--r-sm);font:500 11px/1.5 var(--mono);letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line2);color:var(--muted)}
+.badge.sim{color:var(--navy);border-color:var(--navy);background:transparent}
+.badge.live{color:var(--on-navy);background:var(--navy);border-color:var(--navy)}
+.badge.live::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--gold);margin-right:7px;vertical-align:1px}
+.badge.paused{color:var(--amber);background:var(--amber-bg);border-color:var(--amber)}
+.dots{display:flex;gap:14px;margin-left:auto;color:var(--muted);font:12px var(--mono);flex-wrap:wrap;align-items:center}
+.dots>span{display:inline-flex;align-items:center;white-space:nowrap}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--dim)}
+.dot.ok{background:var(--green)}.dot.bad{background:var(--red)}.dot.warn{background:var(--gold)}
+nav{display:flex;gap:4px;padding:0 28px;overflow-x:auto;max-width:1560px;margin:0 auto;scrollbar-width:none}nav::-webkit-scrollbar{display:none}
+nav button{background:none;border:0;color:var(--muted);padding:9px 10px 10px;font:inherit;font-weight:500;font-size:14px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;white-space:nowrap;display:flex;align-items:center;gap:7px;transition:color .15s}
+nav button:hover{color:var(--text)}
+nav button.on{color:var(--text);font-weight:600;border-bottom-color:var(--gold)}
+nav kbd{font:400 10px/1 var(--mono);color:var(--dim);pointer-events:none}
+nav button.on kbd{color:var(--gold)}
+#offline{display:none;background:var(--amber-bg);border-bottom:1px solid var(--amber);color:var(--amber);text-align:center;font-size:13px;font-weight:500;padding:7px 16px}
+#offline.on{display:block}
+.thm{background:none;border:1px solid var(--line2);color:var(--muted);border-radius:var(--r-md);padding:5px 9px;font:11px var(--mono);letter-spacing:.06em;text-transform:uppercase;cursor:pointer}.thm:hover{color:var(--text);border-color:var(--text)}
+
+/* ---------- yerleşim ---------- */
+main{padding:26px 28px 80px;max-width:1560px;margin:0 auto}
+.grid{display:grid;gap:0}.kpis{grid-template-columns:repeat(auto-fit,minmax(180px,1fr));border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
+h2{font:600 21px/1.25 var(--serif);letter-spacing:-.01em;margin:34px 0 12px;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+h2 small{font:400 11px/1.4 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+h3{font:600 16px/1.3 var(--serif)}
+.pos{color:var(--green)}.neg{color:var(--red)}.mut{color:var(--muted)}
+.tab{display:none}.tab.on{display:block;animation:fade .18s ease}
+.two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:28px}@media(max-width:1050px){.two{grid-template-columns:1fr}}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.note{color:var(--muted);font-size:12.5px}
+.empty{color:var(--muted);padding:28px 18px;text-align:center;font-size:13px}
+
+/* ---------- KPI: kart değil, ince ayraçlı sütunlar ---------- */
+.kpis>.card.kpi{background:transparent;border:0;border-radius:0;box-shadow:none;padding:16px 18px 15px;border-left:1px solid var(--line)}
+.kpis>.card.kpi:first-child{border-left:0;padding-left:0}
+.kpi .l{color:var(--muted);font:400 11px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.08em}
+.kpi.acc .l{color:var(--gold)}
+.kpi .v{font:500 25px/1.25 var(--mono);letter-spacing:-.02em;margin-top:6px;font-variant-numeric:tabular-nums}
+.kpi .s{color:var(--muted);font-size:12px;margin-top:4px;line-height:1.45}
+
+/* ---------- tablolar ---------- */
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{color:var(--muted);font:400 11px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.07em;text-align:left;padding:10px 12px;border-bottom:1px solid var(--text);white-space:nowrap;cursor:pointer;user-select:none}
+th:hover{color:var(--text)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td.r{font-family:var(--mono);font-size:13px}
+tr:hover td{background:var(--panel2)}
+tr:last-child td{border-bottom:0}
+td.wrap{white-space:normal;min-width:120px}
+.tw{overflow-x:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}.box{max-height:440px;overflow:auto}.box.tall{max-height:72vh}
+.tw th{position:sticky;top:0;background:var(--panel);z-index:1}.r{text-align:right}
+.card .tw{box-shadow:none;background:transparent}
+
+/* ---------- düğmeler, formlar ---------- */
+.btn{background:var(--panel);color:var(--text);border:1px solid var(--text);border-radius:var(--r-md);padding:7px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;transition:background .15s,color .15s;display:inline-flex;align-items:center;gap:6px;text-decoration:none!important}
+.btn:hover{background:var(--panel2)}.btn:active{transform:translateY(1px)}.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.g{background:var(--navy);border-color:var(--navy);color:var(--on-navy)}.btn.g:hover{filter:brightness(1.15)}
+.btn.rd{background:var(--panel);border-color:var(--red-ln);color:var(--red)}.btn.rd:hover{background:var(--red-bg)}
+.btn.sm{padding:3px 9px;font-size:12px;border-radius:var(--r-sm)}
+input,select{background:var(--panel);border:1px solid var(--line2);color:var(--text);border-radius:var(--r-md);padding:8px 11px;font:inherit;font-size:13.5px;min-width:0;transition:border-color .15s,box-shadow .15s}
+input::placeholder{color:var(--dim)}
+input:focus,select:focus{outline:none;border-color:var(--navy);box-shadow:0 0 0 3px var(--navy-l)}
+input[type=checkbox]{accent-color:var(--navy);width:16px;height:16px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px 16px}
+.form label{display:flex;flex-direction:column;gap:6px;color:var(--text2);font-size:12.5px;font-weight:500;justify-content:space-between}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:var(--r-md);overflow:hidden;background:var(--panel)}.seg button{background:none;border:0;color:var(--muted);padding:7px 13px;font:inherit;font-size:13px;font-weight:500;cursor:pointer}.seg button.on{background:var(--navy);color:var(--on-navy)}
+
+/* ---------- rozetler ---------- */
+.vd{padding:1px 8px;border-radius:var(--r-sm);font-size:11.5px;font-weight:600;cursor:help;white-space:nowrap}.vd.ok{background:var(--green-bg);color:var(--green)}.vd.edge{background:var(--amber-bg);color:var(--amber)}.vd.bad{background:var(--red-bg);color:var(--red)}.vd.thin{background:var(--panel3);color:var(--muted)}
+.pill{display:inline-block;padding:1px 7px;border-radius:var(--r-sm);font:500 11px/1.6 var(--mono);letter-spacing:.03em;white-space:nowrap;vertical-align:1px}
+.pill.buy{background:var(--green-bg);color:var(--green)}.pill.sell{background:var(--red-bg);color:var(--red)}.pill.skip{background:var(--panel3);color:var(--muted)}.pill.open{background:var(--navy-l);color:var(--navy)}
+
+/* ---------- akış ---------- */
+.feed{height:calc(100vh - 340px);min-height:420px;max-height:820px;overflow:auto;padding:4px 14px}
+.ev{display:grid;grid-template-columns:52px minmax(0,1fr);gap:12px;align-items:start;padding:10px 4px;border-bottom:1px solid var(--line);position:relative}
+.ev:last-child{border-bottom:0}
+.ev::before{content:"";position:absolute;left:-14px;top:12px;bottom:12px;width:2px;background:transparent}
+.ev.buy::before{background:var(--green)}.ev.sell::before{background:var(--red)}.ev.hit{background:var(--navy-l)}
+.ev:hover{background:var(--panel2)}
+.ev.new{animation:pop 1.8s ease}
+.ev .tm{color:var(--dim);font:11.5px var(--mono);padding-top:2px;text-align:right}
+.ev .hd{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:wrap}
+.ev .hd b{font-weight:600}.ev .hd .ar{color:var(--dim)}.ev .tok{color:var(--navy)}
+.ev .sub{color:var(--muted);font-size:12px;margin-top:1px}
+.ev .dec{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.ev .dec .pill{white-space:normal;line-height:1.5;padding:1px 8px}
+@keyframes pop{from{background:var(--amber-bg)}to{background:transparent}}
+@keyframes fade{from{opacity:.4;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+/* ---------- pozisyon kartları ---------- */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;max-height:calc(100vh - 340px);min-height:120px;overflow:auto;padding:2px;align-content:start}
+.pc{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px;box-shadow:var(--shadow)}
+.pc .top{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.pc .top b{font-size:14.5px}.pc .pct{font:500 19px var(--mono);letter-spacing:-.02em}
+.bar{height:3px;background:var(--panel3);margin-top:10px;overflow:hidden}.bar i{display:block;height:100%}
+.pgrid .empty{border:1px dashed var(--line2);border-radius:var(--radius);padding:44px 18px}
+
+/* ---------- kopya / beyin ---------- */
+.bhead{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline;margin-bottom:14px}
+.bgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:12px}@media(max-width:820px){.bgrid{grid-template-columns:1fr}}
+.bi{background:var(--panel2);border:1px solid var(--line);border-radius:var(--r-md);padding:11px 14px;font-size:13px;line-height:1.6}
+.bi.main{grid-column:1/-1;background:var(--panel);border:0;border-left:2px solid var(--gold);border-radius:0;font:600 17px/1.45 var(--serif);padding:4px 0 4px 14px}
+.bi.pre{white-space:pre-line;max-height:260px;overflow:auto}
+.bmeta{color:var(--muted);font-size:12px;line-height:1.7;margin:0 0 12px;padding:10px 0 0;border-top:1px solid var(--line)}
+.btab td{text-align:center;font:12.5px/1.3 var(--mono);padding:7px 9px}.btab td:first-child{text-align:left;font:600 12.5px var(--sans)}.btab th{text-align:center}.btab th:first-child{text-align:left}
+.btab small{font-size:10.5px}
+.armkey{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;color:var(--muted);font-size:12px}.armkey b{color:var(--text)}
+#stratLines li{margin:4px 0;color:var(--text2)}#stratLines li::marker{color:var(--gold)}
+
+/* ---------- kasa, ölçüm ---------- */
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.kv>div{padding:12px 16px;border-left:1px solid var(--line)}.kv>div:first-child{border-left:0;padding-left:0}
+.kv .l{color:var(--muted);font:400 11px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.08em}.kv .v{font:500 19px/1.3 var(--mono);letter-spacing:-.02em;margin-top:5px;font-variant-numeric:tabular-nums}
+.warnbox{background:var(--red-bg);border:1px solid var(--red-ln);color:var(--red);border-radius:var(--r-md);padding:12px 14px}
+.kasaimg{width:100%;max-width:520px;border-radius:var(--radius);border:1px solid var(--line);display:block;background:#fff}
+.sect{display:flex;align-items:baseline;gap:10px;font:600 18px/1.3 var(--serif);flex-wrap:wrap}
+.sect .note{font-family:var(--sans)}
+.log{font-family:var(--mono);font-size:12px;line-height:1.6;white-space:pre-wrap;max-height:72vh;overflow:auto;background:var(--panel2);border:1px solid var(--line);border-radius:var(--radius);padding:12px 14px}
+.log>div{padding:1px 0;border-bottom:1px solid var(--line)}.log .WARNING{color:var(--amber)}.log .ERROR{color:var(--red);background:var(--red-bg)}
+#toast{position:fixed;bottom:22px;right:22px;background:var(--panel);border:1px solid var(--line2);border-left:3px solid var(--navy);padding:12px 16px;border-radius:var(--r-md);display:none;max-width:440px;z-index:9;box-shadow:0 8px 24px -12px rgba(16,22,29,.25);font-weight:500}
+#toast.bad{border-left-color:var(--red)}
+
+@media(max-width:700px){.topbar{padding:10px 16px 8px}main{padding:16px 16px 60px}nav{padding:0 10px}nav kbd{display:none}.logo small{display:none}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpis>.card.kpi{padding:12px 12px}.kpis>.card.kpi:nth-child(odd){border-left:0;padding-left:0}.kpis>.card.kpi:nth-child(n+3){border-top:1px solid var(--line)}
+  .kpi .v{font-size:20px}.dots{margin-left:0;width:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.feed,.pgrid{height:auto;max-height:70vh}.bgrid{grid-template-columns:1fr}
+  .kv>div{border-left:0;padding-left:0}input[style*="min-width"]{min-width:0!important;width:100%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="topbar">
+    <div class="logo">fomokiller<i></i><small>kontrol paneli</small></div>
+    <span id="mode" class="badge sim">SİMÜLASYON</span>
+    <span id="paused" class="badge paused" style="display:none">DURDURULDU</span>
+    <div class="dots" id="dots"></div>
+    <button class="thm" id="thmBtn" onclick="toggleTheme()" title="Açık / koyu tema">Koyu</button><button class="btn rd" id="pauseBtn" onclick="togglePause()">Durdur</button>
+  </div>
+  <nav id="nav"></nav>
+  <div id="offline">Bot bağlantısı yok — yeniden deneniyor… (kod güncellendiyse çekirdek ~1 dk içinde döner)</div>
+</header>
+<main>
+  <section class="tab on" id="t-akis">
+    <div class="grid kpis" id="kpis"></div>
+    <div class="two" style="margin-top:16px">
+      <div><h2 style="margin-top:0">Akış <small>trader'ların Solana işlemleri ve kopya kararı</small></h2><div class="card feed" id="feed"></div></div>
+      <div><h2 style="margin-top:0">Açık pozisyonlar <small id="pgNote"></small></h2><div class="pgrid" id="pgrid"></div></div>
+    </div>
+  </section>
+
+  <section class="tab" id="t-beyin">
+    <div class="card" id="kopyaBox"></div>
+    <h2>Kopya kadrosu <small id="kopyaHead"></small></h2>
+    <div class="tw box tall" id="kopyaRoster"></div>
+    <h2>Strateji <small>trader'a güven, garantiyi kural al</small></h2>
+    <div class="card"><ul id="stratLines" style="margin:0;padding-left:18px"></ul></div>
+  </section>
+
+  <section class="tab" id="t-islem">
+    <h2 style="margin-top:0">Açık pozisyonlar</h2><div class="tw" id="liveOpen"></div>
+    <h2>Kapanan işlemler <small id="lcNote">son 60</small></h2><div class="tw box tall" id="liveClosed"></div>
+    <h2>Sinyaller <small>son 80 · kopya kararı</small></h2><div class="tw box" id="signals"></div>
+  </section>
+
+  <section class="tab" id="t-deger">
+    <p class="note" style="margin:0 0 12px;line-height:1.6">Buradaki işlemler gerçek para değil: laboratuvar her sinyali kâğıt üzerinde aynı anda birkaç çıkış yöntemiyle oynatır. Amaç kuralları gerçek parayı riske atmadan ölçmek; sonuçlar gerçek kararlara karışmaz.</p>
+    <div class="kv" id="labCopyKv"></div>
+    <h2>Lab · kopya kuralı <small>canlı kopya kuralının tüm havuza kâğıt üzerinde uygulanışı · son 60 biten</small></h2>
+    <div class="tw box tall" id="labCopy"></div>
+    <h2>Laboratuvar <small>tüm çıkış yöntemleri kâğıt üzerinde · bilgi amaçlı, gerçek para kararına karışmaz</small></h2>
+    <div class="card" id="brainBox"></div>
+  </section>
+
+  <section class="tab" id="t-havuz">
+    <div class="card">
+      <div class="row" style="justify-content:space-between"><span class="sect">Kadro yöneticisi</span><span class="note" id="scInfo"></span></div>
+      <p class="note" style="margin:8px 0 12px;line-height:1.6">Havuzu kendisi yönetir ve her değişikliği Telegram'a yazar (/arastir). Araştırma: kazanan token ortakları + FOMO liderlik tablosu → zincir geçmişinden profil → bot / hızlı al-sat değilse ve yeterince alım yapıyorsa havuza. Çıkarma: yeni token alımı olmayan, beyin karnesi zayıf, kopyalanamayan, bot profilli. Kararı beyin verir; havuzun işi beyne veri sağlamaktır.</p>
+      <div class="row"><button class="btn g" id="scRun" onclick="runScout(0)">Şimdi araştır ve güncelle</button><button class="btn" onclick="runScout(1)">Deneme (değiştirmeden raporla)</button><span class="note" id="scStat"></span></div>
+    </div>
+    <h2>Trader ekle <small>FOMO adı ya da Solana cüzdanı</small></h2>
+    <div class="card"><div class="row"><input id="addHandle" placeholder="FOMO adı ya da Solana cüzdanı" style="min-width:320px;flex:1;max-width:520px"><button class="btn g" onclick="addTrader()">Havuza ekle</button><span class="note">Ad verilirse cüzdan fomoapi.io'dan sorgulanır (2.500 kredi). Panelden eklenenler 14 gün otomatik çıkarılmaz.</span></div></div>
+    <h2>Havuz <small id="poolHead"></small></h2>
+    <div class="tw box tall" id="traders"></div>
+    <h2>Son ekleme / çıkarmalar</h2><div class="tw box" id="scLog"></div>
+  </section>
+
+  <section class="tab" id="t-kasa">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">Kasa <small id="kasaMode"></small></h2><span class="note">Pay sistemi: para yatırma/çekme kâr/zarar yüzdesini bozmaz.</span></div>
+    <div class="kv" id="kasaKv"></div>
+    <img class="kasaimg" id="kasaImg" alt="Kasa görseli" style="margin-top:14px">
+    <div class="card" style="margin-top:14px"><span class="sect">Risk</span><div id="riskBox" style="margin-top:10px"></div></div>
+    <div class="card" style="margin-top:14px"><span class="sect">Kumbara ve para çekme <span class="note" style="font-weight:500">— kâr, botun cüzdanından KENDİ ana cüzdanına aktarılır</span></span><div id="vaultBox" style="margin-top:10px"></div></div>
+  </section>
+
+  <section class="tab" id="t-olcum">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">Ölçüm <small id="msWhen"></small></h2><span class="note">Her sinyal (girilsin girilmesin) kaydedilir ve sonrası ölçülür. Getiriler maliyet dahil, laboratuvar ölçeğinde.</span></div>
+    <div class="card"><div class="kv" id="msKv"></div><p class="note" id="msNote" style="margin:12px 0 0;line-height:1.6"></p></div>
+    <h2>Ne kazandırıyor?</h2>
+    <div class="tw" id="msWatch"></div>
+    <h2>Ne kaybettiriyor?</h2>
+    <div class="tw" id="msHarm"></div>
+    <p class="note" style="line-height:1.6">Aday = geçmiş veride tutarlı kârlı (güven aralığı &gt; 0, iki yarıda da, en iyi 5 işlem hariç de). Doğrulandı = aday olduktan SONRA gelen yeni veride de tuttu. Geçmişe bakarak doğrudan "doğrulandı" denmez: çok sayıda segment tarandığında bazıları şansla iyi görünür.</p>
+  </section>
+
+  <section class="tab" id="t-ayar">
+    <h2 style="margin-top:0">Mod</h2>
+    <div class="card"><div class="row"><b id="modeText"></b><button class="btn rd" id="liveBtn" onclick="goLive()">CANLI moda geç</button><button class="btn" id="simBtn" onclick="goSim()">Simülasyona dön</button><label class="row" style="gap:7px;margin-left:auto"><input type="checkbox" id="auto" onchange="setAuto(this.checked)">Windows açılışında otomatik başlat</label></div>
+      <p class="note" style="margin-bottom:0">CANLI modda canlı defterin işlemleri cüzdandan GERÇEK olarak yapılır. Laboratuvar her zaman kâğıt üzerindedir. Gerçek para için önce yedek doğrulama ve 0,01 SOL deneme işlemi gerekir.</p></div>
+    <h2>Risk ve kasa</h2>
+    <div class="card"><div class="form" id="basic"></div><div class="row" style="margin-top:14px"><button class="btn g" onclick="saveBasic()">Kaydet</button><span class="note">Değişiklik anında uygulanır.</span></div></div>
+    <h2>Kopya sistemi <small>ana sistem</small></h2>
+    <div class="card"><div class="form" id="kopyaForm"></div><div class="row" style="margin-top:14px"><button class="btn g" onclick="saveKopya()">Kaydet</button><span class="note">Kâr kademeleri: 2x'te yarısı, 4x/8x'te kalanın yarısı, 16x'te hepsi (settings.json copy.tp). Trader kısmen satarsa aynı oranda, tamamını satarsa hepsi. Süre sınırı yok.</span></div></div>
+    <h2>Beyin <small>kopya sistemi açıkken yalnız laboratuvar</small></h2>
+    <div class="card"><div class="form" id="brainForm"></div><div class="row" style="margin-top:14px"><button class="btn g" onclick="saveBrain()">Kaydet</button><span class="note">Keşif = ana sistem. "Gerçekte keşif" kapalıysa canlı modda sadece katı şartı geçen durumlarda girilir.</span></div></div>
+    <h2>Cüzdan <small>bot için ayrı, yeni cüzdan</small></h2>
+    <div class="card" id="walletBox"></div>
+    <h2>Bağlantılar</h2>
+    <div class="card"><div class="form" id="keys"></div><div class="row" style="margin-top:14px"><button class="btn g" onclick="saveKeys()">Kaydet</button><button class="btn" onclick="testTg()">Telegram'ı test et</button><button class="btn" onclick="shareTg(this)">Durumu Telegram'a gönder</button><span class="note">Anahtar değişince bot yeniden başlar (~1 dk).</span></div></div>
+  </section>
+
+  <section class="tab" id="t-log">
+    <div class="row" style="margin-bottom:12px"><span class="seg" id="logLvl"><button class="on" data-l="">Tümü</button><button data-l="WARNING">Uyarı</button><button data-l="ERROR">Hata</button></span><input id="logQ" placeholder="Kayıtta ara…" style="flex:1;max-width:360px"></div>
+    <div class="log" id="log"></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const TABS=[["akis","Akış"],["beyin","Kopya"],["islem","İşlemler"],["deger","Değerlendirme"],["havuz","Havuz"],["kasa","Kasa"],["olcum","Ölçüm"],["ayar","Ayarlar"],["log","Kayıt"]];
+let S=null,SORT={},UIV=null,settingsDrawn=false;
+const $=id=>document.getElementById(id);
+const EMO=/[\u{1F000}-\u{1FFFF}☀-➿⬀-⯿⏩-⏺▶]️?\s?|️/gu;  // sunucu metnindeki emoji (tasarım dili: emoji yok)
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const nf=(v,d)=>(+v).toLocaleString("tr-TR",{minimumFractionDigits:d,maximumFractionDigits:d});
+const noemo=s=>String(s??"").replace(EMO,"");  // yalnız sunucunun yazdığı açıklama metinleri
+const cls=v=>v>0?"pos":v<0?"neg":"mut";
+const pct=v=>v==null?"-":`${v>=0?"+":"−"}${Math.abs(+v).toFixed(1).replace(".",",")}%`;
+const usd=v=>v==null?"-":"$"+Math.round(v).toLocaleString("tr-TR");
+const SU=()=>(S&&S.summary&&S.summary.sol_usd)||0;
+const money=(solv,signed=true)=>{if(solv==null)return"-";const su=SU();if(!su)return `${signed&&solv>=0?"+":""}${nf(solv,4)} SOL`;const v=solv*su,a=Math.abs(v),t=a>=100?a.toLocaleString("tr-TR",{maximumFractionDigits:0}):nf(a,2);return `<span title="${nf(solv,4)} SOL">${signed?(v>=0?"+":"−"):(v<0?"−":"")}$${t}</span>`};
+const solNote=x=>x==null?"":` <span class="mut" style="font-size:12px;font-weight:500">${nf(x,4)} SOL</span>`;
+const VD={ok:"uygun",edge:"sınırda",bad:"uygun değil",thin:"veri az"};
+const fmtMin=m=>m==null?"-":m<60?Math.round(m)+" dk":m<1440?(m/60).toFixed(1).replace(".",",")+" sa":(m/1440).toFixed(1).replace(".",",")+" g";
+const kusd=v=>v==null?"-":v>=1e6?"$"+(v/1e6).toFixed(1)+"M":"$"+Math.round(v/1e3)+"K";
+const ago=t=>{if(!t)return"-";const s=Date.now()/1000-t;return s<60?Math.round(s)+" sn":s<3600?Math.round(s/60)+" dk":s<86400?(s/3600).toFixed(1).replace(".",",")+" sa":(s/86400).toFixed(1).replace(".",",")+" g"};
+const held=(a,b)=>{const s=(b||Date.now()/1000)-a;return s<3600?Math.round(s/60)+" dk":(s/3600).toFixed(1).replace(".",",")+" sa"};
+const inH=ts=>{const s=ts-Date.now()/1000;return s<=60?"birazdan":s<3600?Math.round(s/60)+" dk sonra":(s/3600).toFixed(1).replace(".",",")+" sa sonra"};
+const sgn=v=>v>0?"up":v<0?"down":"";
+function profBadge(p){if(!p)return"<span class=mut>-</span>";const L=[`${p.style_tr} · ${VD[p.verdict]}`,`günde ${(+p.buys_per_day).toFixed(1)} alım · ${p.mints} farklı token`,p.med_hold_min!=null?`pozisyonun yarısını medyan ${fmtMin(p.med_hold_min)} tutuyor`:"",p.med_mcap!=null?`aldığı token medyan ${kusd(p.med_mcap)}`:"",...(p.reasons||[]).map(r=>"• "+r)];
+  return `<span class="vd ${p.verdict}" title="${esc(L.filter(Boolean).join("\n"))}">${esc(p.style_tr)}</span>`}
+function toast(m,bad){const t=$("toast");t.textContent=m;t.className=bad?"bad":"";t.style.display="block";clearTimeout(t._h);t._h=setTimeout(()=>t.style.display="none",4500)}
+async function api(path,body){const r=await fetch(path,body===undefined?{signal:AbortSignal.timeout(10000)}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});let j;try{j=await r.json()}catch(_){throw new Error(`sunucu cevabı okunamadı (HTTP ${r.status})`)}if(!j.ok)throw new Error(j.error||"hata");return j}
+function applyTheme(t){document.documentElement.dataset.theme=t;$("thmBtn").textContent=t=="dark"?"Açık":"Koyu"}
+function toggleTheme(){const t=document.documentElement.dataset.theme=="dark"?"light":"dark";try{localStorage.theme=t}catch(_){}applyTheme(t)}
+try{applyTheme(localStorage.theme=="dark"?"dark":"light")}catch(_){applyTheme("light")}
+$("nav").innerHTML=TABS.map(([k,l],i)=>`<button data-k="${k}" class="${k=="akis"?"on":""}" title="Kısayol: ${i+1}">${l}<kbd>${i+1}</kbd></button>`).join("");
+$("nav").onclick=e=>{const b=e.target.closest("button");const k=b&&b.dataset.k;if(!k)return;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.k==k));document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("on",t.id=="t-"+k));if(k=="kasa")loadKasaImg();if(k=="olcum")loadMeasure(true);try{localStorage.tab=k}catch(_){}};
+document.addEventListener("keydown",e=>{if(e.ctrlKey||e.metaKey||e.altKey||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;const i=parseInt(e.key,10);if(i>=1&&i<=TABS.length){document.querySelector(`nav button[data-k="${TABS[i-1][0]}"]`)?.click();e.preventDefault()}});
+try{if(localStorage.tab)setTimeout(()=>document.querySelector(`nav button[data-k="${localStorage.tab}"]`)?.click(),0)}catch(_){}
+const _last={};
+function setHTML(id,html){const el=$(id);if(!el)return;if(_last[id]===html)return;_last[id]=html;const st=el.scrollTop,win=window.scrollY;el.innerHTML=html;el.scrollTop=st;if(window.scrollY!==win)window.scrollTo(0,win)}
+function table(cols,rows,empty,key){if(!rows.length)return `<div class="empty">${empty}</div>`;const st=SORT[key];if(st){const c=cols[st.i];rows=[...rows].sort((a,b)=>{const x=c.v?c.v(a):0,y=c.v?c.v(b):0;return (x>y?1:x<y?-1:0)*st.d})}
+  return `<table><tr>${cols.map((c,i)=>`<th class="${c.r?"r":""}" onclick="sortBy('${key}',${i})">${c.h}${st&&st.i==i?(st.d>0?" ▲":" ▼"):""}</th>`).join("")}</tr>${rows.map(r=>`<tr>${cols.map(c=>`<td class="${c.r?"r":""} ${c.c?c.c(r):""}">${c.f(r)}</td>`).join("")}</tr>`).join("")}</table>`}
+function sortBy(k,i){const s=SORT[k];SORT[k]={i,d:s&&s.i==i?-s.d:-1};render()}
+let _seenSig=null,_kasaImgTs=0;
+function loadKasaImg(){if(!S)return;const mode=S.summary.real?"live":"sim";if(Date.now()-_kasaImgTs<60000&&$("kasaImg").dataset.mode==mode)return;_kasaImgTs=Date.now();$("kasaImg").dataset.mode=mode;$("kasaImg").src=`/api/kasa.png?mode=${mode}&t=${Date.now()}`}
+
+function renderAkis(){const s=S.summary,st=S.settings,B=S.brain,g=B.gate||{},K=S.kopya,kb=(K&&K.book)||{};
+  $("kpis").innerHTML=[
+    ["Kasa",money(s.equity_sol,false),`${nf(s.equity_sol||0,3)} SOL · ${s.mode=="live"?"cüzdan":"sanal"}`,"acc"],
+    ["Başlangıçtan beri",`<span class="${cls(S.kasa.profit)}">${money(S.kasa.profit)}</span>`,pct(S.kasa.profit_pct),sgn(S.kasa.profit)],
+    ["Bugün",`<span class="${cls(s.today_sol)}">${money(s.today_sol)}</span>`,`limit kasanın -%${st.risk.daily_loss_pct}'i · bu hafta ${pct(S.kasa.risk&&S.kasa.risk.week_pct)}`,sgn(s.today_sol)],
+    ["Açık pozisyon",s.open_live,`${money(s.open_value_sol,false)} değerinde`,""],
+    K&&K.enabled?["Kopya sonucu",kb.n?`<span class="${cls(kb.mean)}">${pct((kb.mean||0)*100)}</span>`:"-",kb.n?`${kb.n} işlem · %${Math.round((kb.win||0)*100)} kârlı · ${money(kb.pnl)}`:`henüz kapanan işlem yok · ${kb.open||0} açık`,kb.n?sgn(kb.mean):""]
+    :["Sonuç",g.n?`<span class="${cls(g.mean)}">${pct((g.mean||0)*100)}</span>`:"-",g.n?`${g.n} işlem · %${Math.round((g.win||0)*100)} kârlı · ölçüt ${g.n}/${g.need}`:"henüz kapanan işlem yok",g.n?sgn(g.mean):""],
+    ["Havuz",`${s.pool_n} trader`,`${s.health.subs} cüzdan zincirden · ${s.health.rpc_per_hour} RPC/sa`,""],
+  ].map(([l,v,x,c])=>`<div class="card kpi ${c}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${x}</div></div>`).join("");
+  const sig=S.signals.slice(0,60);const first=_seenSig===null;_seenSig=_seenSig||new Set();
+  setHTML("feed",sig.length?sig.map(r=>{
+    const labp=r.lab?"<span class='pill skip' title='Laboratuvar: bu alım için 8 çıkış yöntemi kâğıt üzerinde izleniyor'>laboratuvar</span>":"";
+    const act=r.side=="sell"?"<span class='pill sell'>satış izlendi</span>":r.brain=="opened"?`<span class='pill open'>girdik · ${esc(noemo(r.brain_arm))}</span>${labp}`:r.brain=="skipped"?`<span class='pill skip' title="durum: ${esc(r.cell)}">girmedi · ${esc(noemo(r.brain_reason))}</span>${labp}`:"<span class='pill skip'>…</span>";
+    const sub=[r.usd?usd(r.usd):null,r.cell?esc(r.cell):null,r.lag!=null?r.lag.toFixed(1).replace(".",",")+" sn":null,r.chase!=null?"fiyat farkı "+pct(r.chase):null,r.consensus?"ortak +"+r.consensus:null].filter(Boolean).join(" · ");
+    const isNew=!first&&!_seenSig.has(r.id);_seenSig.add(r.id);
+    return `<div class="ev ${r.side=="buy"?"buy":"sell"}${r.brain=="opened"?" hit":""}${isNew?" new":""}"><span class="tm">${ago(r.ts)}</span><div><div class="hd"><span class="pill ${r.side}">${r.side=="buy"?"AL":"SAT"}</span><b>${esc(r.trader)}</b><span class="ar">→</span><b class="tok">${esc(r.symbol)}</b></div>${sub?`<div class="sub">${sub}</div>`:""}<div class="dec">${act}</div></div></div>`}).join(""):`<div class="empty">Takip edilen trader'lar Solana'da işlem yaptıkça burada akacak.</div>`);
+  const ps=[...S.live_open].sort((a,b)=>b.pct-a.pct);$("pgNote").textContent=`${ps.length} açık${S.summary.real?" · gerçek":" · kâğıt"}`;
+  setHTML("pgrid",ps.length?ps.map(p=>{const w=Math.min(100,Math.abs(p.pct));return `<div class="pc ${sgn(p.pct)}"><div class="top"><b>${esc(p.symbol)}</b><span class="pct ${cls(p.pct)}">${pct(p.pct)}</span></div>
+    <div class="note">${esc(p.trader)} · ${held(p.opened)} · ${esc(p.arm)}${p.failing?" · satış zorlanıyor":""}</div><div class="note"><span class="${cls(p.pnl)}">${money(p.pnl)}</span>${p.maxr?` · zirve ${((p.maxr-1)*100).toFixed(0)}%`:""}</div>
+    <div class="bar"><i style="width:${w}%;background:${p.pct>=0?"var(--green)":"var(--red)"}"></i></div></div>`}).join(""):`<div class="empty" style="grid-column:1/-1">Açık pozisyon yok.<br><span style="font-size:12px">Kopya kadrosundaki bir trader yeni token aldığında burada canlı kâr/zarar ile görünür.</span></div>`)}
+
+function renderBrain(){const B=S.brain;if(!B)return;const P=v=>v==null?"–":(v*100>=0?"+":"−")+Math.abs(v*100).toFixed(1).replace(".",",")+"%";
+  const heat=m=>m==null?"":`background:${m>=0?"rgba(var(--heat-pos),":"rgba(var(--heat-neg),"}${Math.min(0.26,Math.abs(m)*1.1+0.03).toFixed(3)})`;
+  const head=`<tr><th>Durum (trader alımı · token yaşı)</th>${B.arms.map(a=>`<th title="${esc(a.tr)}">${esc(a.id)}</th>`).join("")}<th>Seçilen</th></tr>`;
+  const rows=B.cells.map(c=>`<tr><td>${esc(c.cell)}</td>${B.arms.map(a=>{const x=c.arms[a.id];if(!x)return `<td class=mut>–</td>`;const k=x.ok?"pos":(x.mean!=null&&x.mean<0?"neg":"mut");
+    return `<td class="${k}" style="${heat(x.mean)}" title="${esc(x.why||"")} · güven sınırı ${P(x.lcb)} · en iyi hariç ${P(x.ex_top)} · ${x.mints} token">${P(x.mean)}<br><small class=mut>n ${x.n}</small></td>`}).join("")}<td>${c.best?`<b class=pos>${esc(c.best)}</b>`:`<span class=mut>keşif</span>`}</td></tr>`).join("");
+  const L=B.lab_counts||{},C=B.brain_counts||{},LS=B.lab_stats||{};
+  setHTML("brainBox",`<div class="bhead"><h2 style="margin:0">Beyin <small>${B.since?new Date(B.since*1000).toLocaleString("tr-TR"):""}'den beri öğreniyor · model ${B.refreshed?ago(B.refreshed)+" önce":"henüz yok"}</small></h2>
+    <span class="note">${B.cells.length} durumun <b class=pos>${B.ok_cells}</b>'inde katı şartı geçen yöntem var</span></div>
+  <div class="bgrid">
+    <div class="bi main">${esc(noemo(B.gate_text||""))}</div>
+    <div class="bi">${esc(noemo((B.explore||{}).text||""))}${B.explore_on?"":" <span class=mut>(bu modda keşif kapalı)</span>"}</div>
+    <div class="bi pre">${esc(noemo(B.life_text||""))}</div>
+    <div class="bi pre" style="grid-column:1/-1">${esc(noemo(B.proof_text||""))}${B.proven_only?"":" <span class=mut>(kanıt kapısı kapalı: brain.proven_only)</span>"}</div>
+  </div>
+  <p class="bmeta">Laboratuvar ${B.lab_n} giriş (${B.lab_open} açık) · ${B.done} sanal çıkış öğrenildi · satış farkı %${((B.haircut||0)*100).toFixed(1)} · boşluk: ${LS.void_gap||0} geçersiz, ${LS.gap_bridged||0} köprülendi, ${LS.gap_wait||0} bekliyor<br>
+  Şart: en az ${B.rules.min_n} sonuç ve ${B.rules.min_mints} farklı token, düzeltilmiş güven sınırı &gt; +%${(B.rules.min_edge*100).toFixed(1)}, en iyi işlem hariç ve iki yarıda da kârlı. Şartı geçen yoksa keşif (Thompson örneklemesi, yarım tutar).<br>
+  Laboratuvar: ${Object.entries(L).map(([k,v])=>`${esc(k)} ${v}`).join(" · ")||"–"}<br>Karar: ${Object.entries(C).map(([k,v])=>`${esc(k)} ${v}`).join(" · ")||"–"}</p>
+  <div class="tw"><table class="btab">${head}${rows}</table></div>
+  <div class="armkey">${B.arms.map(a=>`<span><b>${esc(a.id)}</b> ${esc(a.tr)}</span>`).join("")}</div>`);
+  setHTML("stratLines",(S.strategy_lines||[]).map(l=>`<li>${esc(l)}</li>`).join(""))}
+
+function renderKopya(){const K=S.kopya;if(!K)return;const P=v=>v==null?"–":(v*100>=0?"+":"−")+Math.abs(v*100).toFixed(0).replace(".",",")+"%";
+  const b=K.book||{},R=K.roster||[],ok=R.filter(r=>r.state=="onayli"),sus=R.filter(r=>r.state=="askida");
+  setHTML("kopyaBox",`<div class="bhead"><h2 style="margin:0">Kopya sistemi <small>${K.enabled?"AÇIK · gerçek para kararı bu sistemde":"KAPALI (beyin karar veriyor)"} · ${K.since?new Date(K.since*1000).toLocaleString("tr-TR")+"'den beri":""}</small></h2>
+    <span class="note">kadro ${K.refreshed?ago(K.refreshed)+" önce yenilendi":"henüz yenilenmedi"}</span></div>
+  <div class="bgrid">
+    <div class="bi main">${esc(noemo(K.book_text||""))}${K.mult<1?` · <b>ısınma: ${K.mult}x tutar</b>`:""}</div>
+    <div class="bi"><b>${ok.length}</b> onaylı trader${sus.length?` · <span class=neg>${sus.length} askıda</span>`:""} · ${R.length-ok.length-sus.length} izleniyor</div>
+    <div class="bi" style="grid-column:1/-1"><b>Çıkış:</b> ${esc(noemo(K.rules||""))}</div>
+  </div>
+  <p class="bmeta">Karar sayaçları: ${Object.entries(K.counts||{}).map(([k,v])=>`${esc(k)} ${v}`).join(" · ")||"–"}</p>`);
+  $("kopyaHead").textContent=`${ok.length} onaylı · gerçek para yalnız bunların yeni alımlarına · puan = trader'ın KENDİ işlemleri (açıklar bugünkü fiyatla)`;
+  const stc=r=>r.state=="onayli"?"pos":r.state=="askida"?"neg":"mut";
+  setHTML("kopyaRoster",table([{h:"Trader",f:r=>`<b>${esc(r.handle)}</b>`,v:r=>(r.handle||"").toLowerCase()},
+    {h:"Durum",f:r=>`<span class="${stc(r)}">${esc(noemo(r.state_tr||r.state))}</span>`,v:r=>r.state=="onayli"?0:r.state=="askida"?1:2},
+    {h:"İşlem",r:1,f:r=>r.n==null?"–":`${r.n}${r.n_open?` <span class=mut>(${r.n_open} açık)</span>`:""}`,v:r=>r.n||0},
+    {h:"İşlem başı",r:1,c:r=>cls(r.roi),f:r=>P(r.roi),v:r=>r.roi==null?-9:r.roi},
+    {h:"En iyi hariç",r:1,c:r=>cls(r.ex_best),f:r=>P(r.ex_best),v:r=>r.ex_best==null?-9:r.ex_best},
+    {h:"Kârlı",r:1,f:r=>r.win==null?"–":Math.round(r.win*100)+"%",v:r=>r.win||0},
+    {h:"$ K/Z",r:1,c:r=>cls(r.usd),f:r=>r.usd==null?"–":usd(r.usd),v:r=>r.usd||0},
+    {h:"İlk satış (medyan)",r:1,f:r=>r.fs_med==null?"–":(r.fs_med/60).toFixed(r.fs_med<600?1:0)+" dk",v:r=>r.fs_med||0},
+    {h:"Neden",c:()=>"wrap",f:r=>`<span class=mut>${esc(noemo(r.reason||""))}</span>`}],R,"Kadro henüz hesaplanmadı (açılıştan ~20 sn sonra).","kr"))}
+
+function renderIslem(){
+  const P=[{h:"Trader",f:r=>esc(r.trader),v:r=>r.trader},{h:"Token",f:r=>`<b>${esc(r.symbol)}</b>${r.real?" <span class='pill sell'>GERÇEK</span>":""}${r.failing?" <span class=neg>satış zor</span>":""}`,v:r=>r.symbol},
+    {h:"Yöntem",c:()=>"wrap",f:r=>`${r.explore?"keşif · ":""}${esc(noemo(r.arm))}`,v:r=>r.arm},{h:"Trader alımı",r:1,f:r=>usd(r.order_usd),v:r=>r.order_usd||0},
+    {h:"Maliyet",r:1,f:r=>money(r.cost,false),v:r=>r.cost},{h:"K/Z",r:1,c:r=>cls(r.pnl),f:r=>money(r.pnl),v:r=>r.pnl},{h:"%",r:1,c:r=>cls(r.pct),f:r=>pct(r.pct),v:r=>r.pct},
+    {h:"Fiyat farkı",r:1,f:r=>pct(r.chase),v:r=>r.chase},{h:"Gecikme",r:1,f:r=>r.latency==null?"-":r.latency.toFixed(1).replace(".",",")+" sn",v:r=>r.latency}];
+  setHTML("liveOpen",table([...P,{h:"Süre",r:1,f:r=>held(r.opened),v:r=>-r.opened},{h:"",f:r=>`<button class="btn sm rd" onclick="closePos(${r.id})">Kapat</button>`}],S.live_open,"Açık pozisyon yok.","lo"));
+  setHTML("liveClosed",table([...P,{h:"Neden",c:()=>"wrap",f:r=>esc(noemo(r.reason))},{h:"Kapandı",r:1,f:r=>ago(r.closed)+" önce",v:r=>r.closed}],S.live_closed,"Henüz kapanan işlem yok.","lc"));
+  $("lcNote").textContent=S.kopya&&S.kopya.enabled?"son 60 · yalnız kopya sistemi, gerçek para":"son 60";
+  const L=S.lab_copy||{};
+  setHTML("labCopyKv",[["Biten",L.n||0],["Ortalama",L.mean==null?"–":`<span class="${cls(L.mean)}">${pct(L.mean*100)}</span>`],
+    ["Kârlı",L.win==null?"–":"%"+Math.round(L.win*100)],["Açık (kâğıt)",L.open||0],
+    ...(L.cmp&&L.cmp.n?[["Aynı girişlerde (n "+L.cmp.n+")",`v7 2x <span class="${cls(L.cmp.old)}">${pct(L.cmp.old*100)}</span> · v8 1,5x <span class="${cls(L.cmp.new)}">${pct(L.cmp.new*100)}</span>`]]:[]),
+    ...(L.cmp&&L.cmp.n_stop?[["Stop (v8, n "+L.cmp.n_stop+")",`%50 <span class="${cls(L.cmp.s50)}">${pct(L.cmp.s50*100)}</span> · %30 <span class="${cls(L.cmp.s30)}">${pct(L.cmp.s30*100)}</span>`]]:[])].map(([k,v])=>`<div><div class="l">${k}</div><div class="v">${v}</div></div>`).join(""));
+  setHTML("labCopy",table([{h:"Trader",f:r=>esc(r.trader),v:r=>r.trader},{h:"Token",f:r=>`<b>${esc(r.symbol)}</b>`,v:r=>r.symbol},
+    {h:"%",r:1,c:r=>cls(r.pct),f:r=>pct(r.pct),v:r=>r.pct},{h:"Süre",r:1,f:r=>held(r.opened,r.closed),v:r=>(r.closed||0)-(r.opened||0)},{h:"Neden",c:()=>"wrap",f:r=>esc(noemo(r.reason))},
+    {h:"Kapandı",r:1,f:r=>ago(r.closed)+" önce",v:r=>r.closed}],L.rows||[],"Lab'da henüz biten kopya işlemi yok.","lb"));
+  setHTML("signals",table([{h:"Zaman",f:r=>ago(r.ts)+" önce"},{h:"Trader",f:r=>esc(r.trader)},{h:"",f:r=>r.side=="buy"?"<span class='pill buy'>AL</span>":"<span class='pill sell'>SAT</span>"},
+    {h:"Token",f:r=>`<b>${esc(r.symbol)}</b>`},{h:"Tutar",r:1,f:r=>usd(r.usd)},{h:"Durum",f:r=>esc(r.cell)},{h:"Gecikme",r:1,f:r=>r.lag==null?"-":r.lag.toFixed(1).replace(".",",")+" sn"},
+    {h:"Karar",f:r=>r.brain?esc(r.brain=="opened"?"girdi":r.brain=="skipped"?"girmedi":r.brain)+(r.brain_arm?` <span class=mut>(${esc(noemo(r.brain_arm))})</span>`:r.brain_reason?` <span class=mut>(${esc(noemo(r.brain_reason))})</span>`:"")+(r.lab?" <span class=mut>· lab</span>":""):""},
+    {h:"Kaynak",f:r=>esc(r.source)}],S.signals,"Henüz sinyal yok.","sg"))}
+
+function renderHavuz(){const sc=S.scout,l=sc.last;
+  $("scInfo").textContent=`havuz ${S.summary.pool_n}/${sc.pool_max} · sonraki bakım ${inH(sc.next_maintain)} · sonraki araştırma ${inH(sc.next_research)}${S.settings.scout.enabled===false?" · KAPALI":""}`;
+  $("scRun").disabled=sc.running;
+  $("scStat").textContent=sc.running?"Çalışıyor… (birkaç dakika)":l?`Son tur (${l.why}${l.dry?", deneme":""}) ${ago(l.ts)} önce: +${(l.added||[]).length} eklendi, −${(l.removed||[]).length} çıkarıldı${l.screened!=null?` · ${l.screened} cüzdan incelendi`:""}${l.error?" · "+l.error:""}${l.note?" · "+l.note:""}`:"Bu oturumda henüz tur yok.";
+  $("poolHead").textContent=`${S.traders.length} trader · karne = laboratuvar sonucu (büzülmüş skor), beynin öğrenme kaynağı`;
+  const P=v=>v==null?"–":(v*100>=0?"+":"−")+Math.abs(v*100).toFixed(1).replace(".",",")+"%";
+  setHTML("traders",table([{h:"Trader",f:r=>`<b>${esc(r.handle)}</b> <span class="mut" title="${esc(r.wallet)}">${esc(r.wallet.slice(0,4))}…</span>`,v:r=>r.handle.toLowerCase()},
+    {h:"Profil",f:r=>profBadge(r.profile),v:r=>r.profile?r.profile.verdict:"z"},{h:"Kaynak",f:r=>esc(r.source||""),v:r=>r.source},{h:"Eklendi",f:r=>ago(r.added)+" önce",v:r=>r.added},
+    {h:"Yeni alım/gün",r:1,f:r=>r.board.legs_day==null?"–":(+r.board.legs_day).toFixed(1),v:r=>r.board.legs_day||0},{h:"Lab'a giren",r:1,f:r=>r.board.rate==null?"–":Math.round(r.board.rate*100)+"%",v:r=>r.board.rate==null?-1:r.board.rate},
+    {h:"Lab sonucu",r:1,f:r=>r.board.n||0,v:r=>r.board.n||0},{h:"Lab ort",r:1,c:r=>cls(r.board.mean),f:r=>P(r.board.mean),v:r=>r.board.mean==null?-9:r.board.mean},{h:"Skor",r:1,c:r=>cls(r.board.score),f:r=>P(r.board.score),v:r=>r.board.score==null?-9:r.board.score},
+    {h:"Canlı defter",r:1,c:r=>cls(r.board.exp_pnl),f:r=>r.board.exp_n?`${r.board.exp_n} · ${money(r.board.exp_pnl)}`:"–",v:r=>r.board.exp_pnl||0},
+    {h:"Durum",f:r=>r.status?`<span class="${r.status.startsWith("çıkar")?"neg":"mut"}" title="${esc(r.why||"")}">${esc(r.status)}</span>`:"",v:r=>r.status},
+    {h:"",f:r=>`<button class="btn sm rd" onclick="tRemove(${r.id})">Çıkar</button>`}],S.traders,"Havuz boş.","tr"));
+  setHTML("scLog",table([{h:"Zaman",f:r=>ago(r.ts)+" önce",v:r=>r.ts},{h:"Trader",f:r=>`<b>${esc(r.handle||"-")}</b>`},{h:"İşlem",f:r=>r.new=="gözlem"?'<span class="pos">eklendi</span>':'<span class="neg">çıkarıldı</span>'},{h:"Neden",c:()=>"wrap",f:r=>esc(noemo(r.reason||""))}],sc.log||[],"Henüz ekleme/çıkarma yok.","sl"))}
+
+function renderKasa(){const k=S.kasa,r=k.risk||{},v=k.vault||{},st=S.settings;
+  $("kasaMode").textContent=k.mode=="live"?"GERÇEK cüzdan":"SİMÜLASYON kasası";
+  setHTML("kasaKv",`<div><div class="l">Kasa değeri</div><div class="v">${money(k.nav,false)}${solNote(k.nav)}</div></div>
+    <div><div class="l">Net yatırılan</div><div class="v">${money(k.net_invested,false)}${solNote(k.net_invested)}</div></div>
+    <div><div class="l">Kâr / zarar</div><div class="v ${cls(k.profit)}">${money(k.profit)} <span style="font-size:13px">(${pct(k.profit_pct)})</span></div></div>
+    <div><div class="l">Zirveden düşüş</div><div class="v ${k.drawdown_pct>=st.risk.dd_half_pct?"neg":""}">${(+k.drawdown_pct||0)>0.05?"−"+(+k.drawdown_pct).toFixed(1).replace(".",",")+"%":"0,0%"}</div></div>
+    <div><div class="l">Çekilen</div><div class="v">${money(k.withdrawn,false)}</div></div>`);
+  const stTr={normal:"Normal",reduced:"Tutar yarıya indi",paused:"Yeni giriş yok",locked:"Düşüş kilidi",small:"Kasa çok küçük"}[r.state]||"-";
+  setHTML("riskBox",`<div class="kv"><div><div class="l">Durum</div><div class="v">${stTr}</div></div><div><div class="l">İşlem tutarı</div><div class="v">${money(r.size||0,false)}${solNote(r.size||0)}</div></div>
+    <div><div class="l">Bugün</div><div class="v ${cls(r.day_pct)}">${pct(r.day_pct)}</div></div><div><div class="l">Bu hafta</div><div class="v ${cls(r.week_pct)}">${pct(r.week_pct)}</div></div></div>
+    ${r.block?`<p class="warnbox" style="margin:12px 0 0">Engel: <b>${esc(r.block_tr)}</b></p>`:""}
+    <p class="note" style="margin-bottom:0">Kurallar: işlem tutarı = kasa × %${st.risk.size_pct} (keşif yarısı) · toplam açık risk ≤ %${st.risk.max_exposure_pct} · günlük kayıp ≥ %${st.risk.daily_loss_pct} veya haftalık ≥ %${st.risk.weekly_loss_pct} → giriş yok · zirveden %${st.risk.dd_half_pct} düşüşte tutar yarıya, %${st.risk.dd_pause_pct}'de kilit</p>
+    ${(k.dd_lock||S.summary.paused)?`<button class="btn g" style="margin-top:10px" onclick="resumeRisk()">Kilidi aç / devam et</button>`:""}`);
+  const vs=v.address?`<p>Kumbara adresi: <b style="font-family:var(--mono);font-size:13px">${esc(v.address)}</b> ${v.ready?"<span class=pos>otomatik aktarım açık</span>":`<span class=mut>(otomatik aktarım ${new Date(v.unlock_ts*1000).toLocaleString("tr-TR")} sonrası)</span>`}</p>`:`<p class="warnbox">Kumbara adresi girilmedi — otomatik kâr aktarımı ve para çekme için kendi ana cüzdan adresinizi girin.</p>`;
+  setHTML("vaultBox",vs+`<div class="row"><input id="vaddr" placeholder="Kendi ana cüzdan adresiniz" style="min-width:380px"><button class="btn" onclick="setVault()">Kumbara adresini kaydet</button></div>
+    <div class="row" style="margin-top:10px"><input id="wamt" placeholder="SOL" style="width:110px"><button class="btn g" onclick="withdraw()">Kumbaraya para çek</button><button class="btn" onclick="withdraw(1)">Tamamını çek</button><button class="btn rd" onclick="panic()">Acil: hepsini sat + kumbaraya aktar</button>
+      <a class="btn" href="/api/export/islemler.csv">İşlemler (CSV)</a><a class="btn" href="/api/export/kasa.csv">Kasa (CSV)</a><button class="btn" onclick="resetKasa()">Kasayı şimdiki değerden başlat</button></div>
+    <p class="note" style="margin-bottom:0">Otomatik kumbara (${st.vault.auto_sweep?"açık":"kapalı"}): kasa yatırılanın ${(st.vault.milestones||[]).map(m=>m[0]+"x").join(", ")} katına her ulaştığında kasanın %${(st.vault.milestones||[[0,0]])[0][1]}'i aktarılır. Sadece CANLI modda; ${st.live.reserve_sol} SOL rezerv kalır.</p>`);
+  if(document.querySelector("#t-kasa.on"))loadKasaImg()}
+
+function renderSettings(){const st=S.settings,w=S.wallet,tr=w.test;
+  $("modeText").textContent=S.summary.mode=="live"?"CANLI (gerçek para)":"Simülasyon";
+  $("liveBtn").style.display=S.summary.mode=="live"?"none":"";$("simBtn").style.display=S.summary.mode=="live"?"":"none";$("auto").checked=!!S.autostart;
+  setHTML("walletBox",w.exists?`<div class="row"><span>Adres: <b style="font-family:var(--mono);font-size:13px">${esc(w.pubkey)}</b></span><button class="btn sm" onclick="navigator.clipboard.writeText('${w.pubkey}');toast('Kopyalandı')">Kopyala</button><button class="btn sm" onclick="exportKey()">Yedek: private key'i göster</button><button class="btn sm ${w.backup_ok?"":"g"}" onclick="verifyKey()">Yedeği doğrula</button></div>
+     ${w.backup_ok?`<p class="pos">✓ Private key yedeği doğrulandı.</p>`:`<p class="warnbox"><b>Yedek doğrulanmadı — bu cüzdana para GÖNDERMEYİN.</b> "Yedek: private key'i göster" → güvenli bir yere kaydedin → "Yedeği doğrula".</p>`}
+     <p>Cüzdandaki SOL (nakit): <b>${w.balance==null?"-":money(w.balance,false)}</b>${w.balance!=null?` <span class=mut>(${nf(w.balance,4)} SOL)</span>`:""}${S.summary.mode=="live"&&w.balance!=null?` · açık pozisyonlarda <b>${money(S.summary.open_value_sol,false)}</b> → kasa değeri <b>${money(S.summary.equity_sol,false)}</b> <span class=mut>(Kasa sayfasındaki değer)</span>`:""}</p>
+     <div class="row"><button class="btn ${w.live_ready?"":"g"}" onclick="testTrade()" ${w.backup_ok?"":"disabled"}>Deneme işlemi (0.01 SOL al-sat)</button><span class="note">${w.live_ready?"Deneme başarılı — CANLI moda geçilebilir":"CANLI mod için önce bu deneme başarıyla tamamlanmalı."}</span></div>
+     ${tr?`<p class="note">Son deneme: ${tr.ok?`başarılı · alım ${(+tr.buy_latency||0).toFixed(1).replace(".",",")} sn, satış ${(+tr.sell_latency||0).toFixed(1).replace(".",",")} sn, maliyet ${(+tr.net_cost||0).toFixed(5)} SOL`:`BAŞARISIZ (${esc(tr.step||"")}: ${esc(tr.status||"")} ${esc(tr.error||"")})`}</p>`:""}
+     ${S.orphans.length?`<h3 style="margin:16px 0 8px">Sahipsiz token'lar</h3><div class="tw">`+table([{h:"Token",f:r=>`<b>${esc(r.symbol)}</b>`},{h:"Miktar",r:1,f:r=>(+r.ui).toPrecision(5)},{h:"Değer",r:1,f:r=>usd(r.usd)},{h:"",f:r=>`<button class="btn sm rd" onclick="sellOrphan('${r.mint}')">Sat</button>`}],S.orphans,"","or")+`</div>`:""}
+     ${S.txs.length?`<h3 style="margin:16px 0 8px">Gerçek işlem defteri <small class=mut style="font-weight:500">son 20</small></h3><div class="tw">`+table([{h:"Zaman",f:r=>ago(r.ts)+" önce"},{h:"Tür",f:r=>esc(r.kind)},{h:"Durum",f:r=>`<span class="${r.status=="confirmed"?"pos":r.status=="failed"||r.status=="expired"?"neg":"mut"}">${esc(r.status)}</span>`+(r.applied?" ✓":"")},{h:"İşlem",f:r=>`<a href="https://solscan.io/tx/${r.sig}" target="_blank" rel="noopener">${esc(r.sig.slice(0,10))}…</a>`},{h:"Hata",f:r=>esc((r.error||"").slice(0,60))}],S.txs,"","tx")+`</div>`:""}`
+    :`<p>Bot için henüz cüzdan yok. <b>Yeni bir cüzdan oluşturun</b> (ana cüzdanınızı kullanmayın).</p><div class="row"><button class="btn g" onclick="createWallet()">Yeni cüzdan oluştur</button><button class="btn" onclick="importWallet()">Mevcut bir bot cüzdanını içe aktar</button></div>`);
+  if(settingsDrawn)return;settingsDrawn=true;
+  const F=[["risk","size_pct","İşlem tutarı (kasanın %'si)"],["risk","min_size_sol","En küçük işlem (SOL)"],["risk","max_size_sol","En büyük işlem (SOL)"],["risk","max_exposure_pct","Toplam açık risk tavanı (%)"],
+    ["risk","daily_loss_pct","Günlük kayıp limiti (%)"],["risk","weekly_loss_pct","Haftalık kayıp limiti (%)"],["risk","dd_half_pct","Zirveden düşüşte tutarı yarıla (%)"],["risk","dd_pause_pct","Zirveden düşüşte kilitle (%)"],
+    ["live","start_balance_sol","Sanal kasa (SOL, sadece SİM)"],["scout","pool_max","Havuz büyüklüğü (trader)"],["notify","status_minutes","Telegram kasa + işlemler görseli (dk, 0=kapalı)"],["notify","daily_hour","Günlük rapor saati"]];
+  $("basic").innerHTML=F.map(([s,k,l])=>`<label>${l}<input data-s="${s}" data-k="${k}" value="${st[s][k]}"></label>`).join("");
+  const BF=[["explore","Keşif (ana sistem)"],["explore_real","Gerçek modda da keşif"],["crowd_skip_at","Kalabalık filtresi (0=kapalı, 1=başka trader almışsa girme)"],["max_chase_pct","Fiyat farkı tavanı (%, 0=kapalı)"],["min_liq_usd","Likidite alt sınırı ($, 0=kapalı)"],["max_liq_usd","Likidite üst sınırı ($, 0=kapalı)"],["live_stop","Süre yöntemlerinde stop (0.5 = %50, 0=kapalı)"]];
+  $("brainForm").innerHTML=BF.map(([k,l])=>typeof st.brain[k]=="boolean"?`<label>${l}<select data-bk="${k}"><option value="1" ${st.brain[k]?"selected":""}>açık</option><option value="0" ${st.brain[k]?"":"selected"}>kapalı</option></select></label>`:`<label>${l}<input data-bk="${k}" value="${st.brain[k]}"></label>`).join("");
+  const KF=[["enabled","Kopya sistemi"],["window_days","Trader seçimi: bakılan gün"],["min_trades","En az işlem"],["min_hold_sec","İlk satış medyanı en az (sn)"],["max_chase_pct","Fiyat kaçması tavanı (%)"],["stop_pct","Felaket stop'u (% düşüş, 0=kapalı)"],["warmup_trades","Isınma: ilk kaç işlem"],["warmup_mult","Isınma tutar çarpanı"],["kill_n","Askı: en az işlem"],["kill_loss_units","Askı: toplam zarar (pozisyon)"]];
+  $("kopyaForm").innerHTML=KF.map(([k,l])=>typeof st.copy[k]=="boolean"?`<label>${l}<select data-ck="${k}"><option value="1" ${st.copy[k]?"selected":""}>açık</option><option value="0" ${st.copy[k]?"":"selected"}>kapalı</option></select></label>`:`<label>${l}<input data-ck="${k}" value="${st.copy[k]}"></label>`).join("");
+  const K=[["fomo_api_key","fomoapi.io API anahtarı"],["jupiter_api_key","Jupiter API anahtarı"],["helius_rpc","Helius RPC adresi"],["rpc2_http","İkinci RPC (HTTPS, ör. Chainstack)"],["rpc2_ws","İkinci RPC (WSS)"],["telegram_token","Telegram bot token"],["telegram_chat_id","Telegram chat id"]];
+  $("keys").innerHTML=K.map(([k,l])=>`<label><span>${l} ${st.keys[k]?"<span class=pos>✓ kayıtlı</span>":"<span class=neg>yok</span>"}</span><input data-key="${k}" placeholder="${k=="telegram_chat_id"?esc(st.keys.telegram_chat_id_value):"değiştirmek için yapıştırın"}"></label>`).join("")}
+
+function render(){if(!S)return;const s=S.summary,h=s.health,st=S.settings,J=S.jup||{};
+  $("mode").className="badge "+(s.mode=="live"?"live":"sim");$("mode").textContent=s.mode=="live"?"CANLI · GERÇEK PARA":"SİMÜLASYON";
+  $("paused").style.display=s.paused?"":"none";$("pauseBtn").textContent=s.paused?"Devam et":"Durdur";$("pauseBtn").className="btn "+(s.paused?"g":"rd");
+  const d=(ok,warn)=>ok?"ok":warn?"warn":"bad";
+  $("dots").innerHTML=`<span title="Zincir aboneliği: izlenen cüzdan / toplam"><span class="dot ${d(h.connected)}"></span>Zincir ${h.subs}/${h.wallets}</span><span title="Jupiter: ${J.calls||0} istek · ${J.limited||0} sınır · ${J.skipped||0} atlanan · fiyat tekrar ${J.price_retry||0}, kayıp ${J.price_fail||0}"><span class="dot ${J.key?(J.limited?"warn":"ok"):"warn"}"></span>Jupiter</span><span><span class="dot ${d(S.feed.connected)}"></span>FOMO</span><span><span class="dot ${S.telegram.enabled?d(S.telegram.ok!==false,true):"bad"}"></span>Telegram</span><span><span class="dot ${st.rpc=="Helius"?"ok":"warn"}"></span>RPC ${st.rpc}</span><span title="Son bildirim">bildirim ${h.last_notification?ago(h.last_notification)+" önce":"-"}</span><span>SOL ${usd(s.sol_usd)}</span>`;
+  renderAkis();renderKopya();renderBrain();renderIslem();renderHavuz();renderKasa();renderSettings();renderLog()}
+
+async function saveBasic(){const p={};document.querySelectorAll("#basic input").forEach(i=>{(p[i.dataset.s]=p[i.dataset.s]||{})[i.dataset.k]=parseFloat(i.value.replace(",","."))});try{await api("/api/settings",p);toast("Kaydedildi, bota uygulandı");settingsDrawn=false}catch(e){toast(e.message,1)}}
+async function saveBrain(){const b={};document.querySelectorAll("#brainForm [data-bk]").forEach(i=>{b[i.dataset.bk]=i.tagName=="SELECT"?i.value=="1":parseFloat(i.value.replace(",","."))});try{await api("/api/settings",{brain:b});toast("Kaydedildi");settingsDrawn=false}catch(e){toast(e.message,1)}}
+async function saveKopya(){const b={};document.querySelectorAll("#kopyaForm [data-ck]").forEach(i=>{b[i.dataset.ck]=i.tagName=="SELECT"?i.value=="1":parseFloat(i.value.replace(",","."))});if(b.enabled===false&&!confirm("Kopya sistemi kapatılırsa canlı defter kararını eski beyin verir. Emin misiniz?"))return;try{await api("/api/settings",{copy:b});toast("Kaydedildi");settingsDrawn=false}catch(e){toast(e.message,1)}}
+async function saveKeys(){const k={};document.querySelectorAll("#keys input").forEach(i=>{if(i.value.trim())k[i.dataset.key]=i.value.trim()});if(!Object.keys(k).length)return toast("Değişiklik yok");try{await api("/api/settings",{keys:k});toast("Kaydedildi; bot yeni bağlantılarla yeniden başlayacak");settingsDrawn=false}catch(e){toast(e.message,1)}}
+async function shareTg(b){b.disabled=true;try{const j=await api("/api/telegram/report?kind=status",{});toast(j.sent?"Durum + kasa görseli Telegram'a gönderildi":"Gönderilemedi",!j.sent)}catch(e){toast(e.message,1)}finally{b.disabled=false}}
+async function testTg(){try{const j=await api("/api/telegram/test",{});toast(j.sent?"Telegram'a mesaj gitti":"Gönderilemedi",!j.sent)}catch(e){toast(e.message,1)}}
+async function togglePause(){try{await api("/api/settings",{paused:!S.summary.paused});refresh()}catch(e){toast(e.message,1)}}
+async function closePos(id){if(!confirm("Bu pozisyon şimdi satılsın mı?"))return;try{const j=await api(`/api/positions/${id}/close`,{});toast(j.message)}catch(e){toast(e.message,1)}}
+async function tRemove(id){if(!confirm("Havuzdan çıkarılsın mı? (geçmişi silinmez)"))return;try{const j=await api(`/api/traders/${id}`,{action:"remove"});toast(j.message);refresh()}catch(e){toast(e.message,1)}}
+async function addTrader(){const v=$("addHandle").value.trim();if(!v)return;const body=v.length>=32&&!v.startsWith("0x")?{wallet:v}:{handle:v};if(!body.wallet&&!confirm(`${v} için cüzdan fomoapi.io'dan sorgulanacak (2.500 kredi). Devam?`))return;
+  try{await api("/api/traders",body);toast(`${v} havuza eklendi`);$("addHandle").value="";refresh()}catch(e){toast(e.message,1)}}
+async function runScout(dry){try{const r=await api("/api/scout/run"+(dry?"?dry=1":""),{});toast(r.message)}catch(e){toast(e.message,1)}}
+async function createWallet(){if(!confirm("Bot için YENİ bir Solana cüzdanı oluşturulsun mu?"))return;try{const j=await api("/api/wallet/create",{});toast("Cüzdan oluşturuldu: "+j.pubkey);alert("Cüzdan oluşturuldu.\n\nŞimdi 'Yedek: private key'i göster' ile anahtarı yedekleyin. Bilgisayar bozulursa yedek olmadan para kurtarılamaz.");refresh()}catch(e){toast(e.message,1)}}
+async function importWallet(){const s=prompt("Bot cüzdanının private key'i (base58). Ana cüzdanınızı KULLANMAYIN:");if(!s)return;try{const j=await api("/api/wallet/import",{secret:s});toast("İçe aktarıldı: "+j.pubkey);refresh()}catch(e){toast(e.message,1)}}
+async function verifyKey(){const s=prompt("Kaydettiğiniz private key'i buraya yapıştırın (sadece bu bilgisayardaki bota gider):");if(!s)return;try{const j=await api("/api/wallet/verify",{secret:s.trim()});alert(""+j.message);refresh()}catch(e){alert(""+e.message)}}
+async function exportKey(){const c=prompt("Private key ekranda görünecek. Kimseyle paylaşmayın. Onaylamak için YEDEK yazın:");if(c!=="YEDEK")return;try{const j=await api("/api/wallet/export",{confirm:"YEDEK"});prompt("Private key (kopyalayıp güvenli bir yere kaydedin):",j.secret)}catch(e){toast(e.message,1)}}
+async function goLive(){if(!S.wallet.live_ready)return alert("Önce cüzdan oluşturup SOL gönderin ve 'Deneme işlemi'ni başarıyla tamamlayın.");const c=prompt("CANLI moda geçilince işlemler GERÇEK PARAYLA yapılır. Simülasyon defterindeki açık kâğıt pozisyonlar arşivlenir.\n\nOnaylamak için CANLI yazın:");if(c!=="CANLI")return;try{await api("/api/settings",{mode:"live",confirm:"CANLI"});toast("CANLI moda geçildi");refresh()}catch(e){toast(e.message,1)}}
+async function goSim(){if(!confirm("Simülasyona dönülsün mü? Yeni girişler kâğıt üzerinde olur; açık gerçek pozisyonlar yönetilmeye devam eder."))return;try{await api("/api/settings",{mode:"sim"});toast("Simülasyona dönüldü");refresh()}catch(e){toast(e.message,1)}}
+async function testTrade(){if(!confirm("Cüzdandan GERÇEK 0.01 SOL ile JUP alınıp hemen satılacak (maliyet ~0.0005 SOL). Devam?"))return;toast("Deneme işlemi gönderiliyor… (1 dakika sürebilir)");
+  try{const j=await api("/api/wallet/test",{});const r=j.report;alert(r.ok?`Deneme başarılı\nAlım ${(+r.buy_latency).toFixed(1).replace(".",",")} sn, satış ${(+r.sell_latency).toFixed(1).replace(".",",")} sn\nToplam maliyet: ${(+r.net_cost).toFixed(5)} SOL`:`Deneme başarısız (${r.step}: ${r.status} ${r.error||""})`);settingsDrawn=false;refresh()}catch(e){toast(e.message,1)}}
+async function sellOrphan(m){if(!confirm("Bu token cüzdandan satılsın mı?"))return;try{const j=await api(`/api/orphans/${m}/sell`,{});toast(j.message)}catch(e){toast(e.message,1)}}
+async function setAuto(on){try{const j=await api("/api/autostart",{on});toast(j.on?"Windows açılışında otomatik başlayacak":"Otomatik başlatma kapalı")}catch(e){toast(e.message,1)}}
+async function setVault(){const a=$("vaddr").value.trim();if(!a)return;const c=prompt("Kumbara adresi: "+a+"\nBaşı: "+a.slice(0,4)+"   Sonu: "+a.slice(-4)+"  ← Phantom'daki adresinizle karşılaştırın.\n\nOnaylamak için KUMBARA yazın:");if(c!=="KUMBARA")return;
+  try{await api("/api/vault/address",{address:a,confirm:"KUMBARA"});toast("Kumbara adresi kaydedildi");$("vaddr").value="";refresh()}catch(e){toast(e.message,1)}}
+async function withdraw(all){const a=all?"":$("wamt").value.trim();if(!all&&!a)return;const v=S.kasa.vault.address||"";const c=prompt((all?"Bot cüzdanındaki SOL'un TAMAMI":a+" SOL")+" kumbara adresinize gönderilecek:\n"+v.slice(0,4)+"…"+v.slice(-4)+"\nOnaylamak için CEK yazın:");if(c!=="CEK")return;toast("Gönderiliyor…");
+  try{const j=await api("/api/vault/withdraw",all?{all:true,confirm:"CEK"}:{sol:a,confirm:"CEK"});toast("Durum: "+j.status);refresh()}catch(e){toast(e.message,1)}}
+async function panic(){const c=prompt("ACİL DURUM: yeni giriş durur, tüm GERÇEK pozisyonlar satılır, serbest SOL kumbaraya aktarılır.\nOnaylamak için ACIL yazın:");if(c!=="ACIL")return;toast("Uygulanıyor… (1-2 dk)");try{const j=await api("/api/vault/panic",{confirm:"ACIL"});alert(j.message);refresh()}catch(e){toast(e.message,1)}}
+async function resumeRisk(){if(!confirm("Düşüş kilidi / durdurma kaldırılsın mı?"))return;try{await api("/api/risk/resume",{});toast("Devam ediliyor");refresh()}catch(e){toast(e.message,1)}}
+async function resetKasa(){const c=prompt("Kasa hesabı (pay, zirve, kumbara takibi) şimdiki değerden yeniden başlatılır. Eski kayıtlar arşivlenir, işlem geçmişi silinmez.\nOnaylamak için SIFIRLA yazın:");if(c!=="SIFIRLA")return;try{await api("/api/kasa/reset",{confirm:"SIFIRLA"});toast("Kasa yeniden başlatıldı");_kasaImgTs=0;refresh()}catch(e){toast(e.message,1)}}
+let LOGF={l:"",q:""};
+$("logLvl").onclick=e=>{const l=e.target.dataset.l;if(l===undefined)return;LOGF.l=l;document.querySelectorAll("#logLvl button").forEach(b=>b.classList.toggle("on",b.dataset.l===l));renderLog()};
+$("logQ").oninput=e=>{LOGF.q=e.target.value.trim().toLocaleLowerCase("tr-TR");renderLog()};
+function renderLog(){if(!S)return;const L=$("log"),bottom=L.scrollTop+L.clientHeight>=L.scrollHeight-30;
+  const rows=S.logs.filter(l=>(!LOGF.l||l.lvl==LOGF.l||(LOGF.l=="WARNING"&&l.lvl=="ERROR"))&&(!LOGF.q||l.msg.toLocaleLowerCase("tr-TR").includes(LOGF.q)));
+  const html=rows.length?rows.map(l=>`<div class="${l.lvl}">${new Date(l.t*1000).toLocaleTimeString("tr-TR")}  ${esc(l.msg)}</div>`).join(""):`<div class="empty">Filtreye uyan kayıt yok.</div>`;
+  if(L._last!==html){L._last=html;L.innerHTML=html;if(bottom)L.scrollTop=L.scrollHeight}}
+let _busy=false;
+async function refresh(){if(_busy)return;_busy=true;try{const j=await api("/api/state");if(UIV===null)UIV=j.ui_version;else if(j.ui_version&&j.ui_version!==UIV){location.reload();return}S=j;$("offline").classList.remove("on");render();document.title=`FomoKiller · ${nf(S.summary.equity_sol,3)} SOL`}catch(e){$("offline").classList.add("on");$("dots").innerHTML='<span><span class="dot bad"></span>Bağlantı yok</span>'}finally{_busy=false}}
+let _msTs=0;
+async function loadMeasure(force){if(!force&&!$("t-olcum").classList.contains("on"))return;if(!force&&Date.now()-_msTs<60000)return;_msTs=Date.now();
+  let M;try{M=await api("/api/measure")}catch(e){setHTML("msNote","Ölçüm okunamadı: "+esc(e.message));return}
+  const H=M.health||{},P=M.paths||{},B=(M.base||{})[10],C=M.cal||{};
+  const cov=H.cover24==null?"-":Math.round(H.cover24*100)+"%";
+  setHTML("msKv",[["Son 24 sa sinyal",H.sig24],["Ölçülebilen",cov],["Fiyat verisi bekleyen",H.pending24],["Havuz sorunu",(H.no_trade24||0)+(H.no_pool24||0)],
+    ["Ortalama ilk alım (10 dk)",B?`<span class="${cls(B.mean)}">${pct(B.mean*100)}</span>`:"-"],["İzlenen aday",(M.watch||[]).length]]
+    .map(([l,v])=>`<div><div class="l">${l}</div><div class="v">${v??"-"}</div></div>`).join(""));
+  const cost=Object.entries(C).map(([b,v])=>`${esc(b)} ${pct(v.offset*100)}`).join(", ");
+  const lc=Object.entries(H.lab_completion||{}).filter(([a,v])=>v<0.8).map(([a,v])=>`${esc(a)} %${Math.round(v*100)}`).join(", ");
+  setHTML("msNote",`Fiyat verisi: saatte ${Math.round(P.calls_h||0)} istek (aralık ${P.interval??"-"} sn), sırada ${P.backlog??"-"} token, sınır aşımı ${P.r429||0}, havuz yenileme ${P.repool||0} (${P.repool_changed||0} değişti) · `+
+    `ölçülen gerçek maliyet (likiditeye göre): ${cost||"veri birikiyor"} · son tarama ${M.scanned?ago(M.scanned)+" önce":"henüz yok (açılıştan ~7 dk sonra, sonra 6 saatte bir)"}`+
+    (lc?` · laboratuvarda eksik ölçülen yöntem: ${lc}`:"")+` · ${M.cells} sabit segment×ufuk (sürüm ${esc(M.ver)})`);
+  setHTML("msWhen",M.scanned?"son tarama "+ago(M.scanned)+" önce":"");
+  const ST={aday:"Aday",dogrulandi:"Doğrulandı",dustu:"Düştü"};
+  const w=(M.watch||[]).map(x=>({...x,o:x.state=="dogrulandi"?0:x.state=="aday"?1:2}));
+  setHTML("msWatch",table([{h:"Durum",f:r=>ST[r.state]||esc(r.state),v:r=>r.o},{h:"Ne",f:r=>esc(r.label),v:r=>r.label},{h:"Süre",f:r=>r.h+" dk",v:r=>r.h},
+    {h:"Geçmiş veride",f:r=>`<span class="${cls(r.hist.mean)}">${pct(r.hist.mean*100)}</span> <span class=mut>(${r.hist.n} işlem)</span>`,v:r=>r.hist.mean},
+    {h:"Aday olduktan sonra",f:r=>r.fwd.n?`<span class="${cls(r.fwd.mean)}">${pct((r.fwd.mean||0)*100)}</span> <span class=mut>(${r.fwd.n}/${M.fwd_need})</span>`:`<span class=mut>0/${M.fwd_need}</span>`,v:r=>r.fwd.n||0},
+    {h:"Kayıt",f:r=>ago(r.flagged_ts)+" önce",v:r=>r.flagged_ts}],w,"Henüz aday yok. Tarama 6 saatte bir yapılır; geçmiş veride tutarlı kârlı bir grup çıkarsa burada görünür.","msw"));
+  setHTML("msHarm",table([{h:"Ne",f:r=>esc(r.label),v:r=>r.label},{h:"10 dk sonra",f:r=>`<span class="neg">${pct(r.mean*100)}</span> <span class=mut>[${pct(r.lo*100)}, ${pct(r.hi*100)}]</span>`,v:r=>r.mean},
+    {h:"İşlem",f:r=>r.n,v:r=>r.n},{h:"Token",f:r=>r.mints,v:r=>r.mints}],M.harm||[],"Tutarlı zararlı grup yok (ya da tarama henüz yapılmadı).","msh"))}
+refresh();setInterval(refresh,3000);setInterval(()=>loadMeasure(false),15000);
+</script>
+</body>
+</html>
